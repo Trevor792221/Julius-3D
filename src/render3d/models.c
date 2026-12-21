@@ -50,6 +50,11 @@ int model_has_picture_colors(building_type type)
         case BUILDING_WEAPONS_WORKSHOP:
         case BUILDING_FURNITURE_WORKSHOP:
         case BUILDING_POTTERY_WORKSHOP:
+        case BUILDING_LARGE_TEMPLE_CERES:
+        case BUILDING_LARGE_TEMPLE_NEPTUNE:
+        case BUILDING_LARGE_TEMPLE_MERCURY:
+        case BUILDING_LARGE_TEMPLE_MARS:
+        case BUILDING_LARGE_TEMPLE_VENUS:
         case BUILDING_WHEAT_FARM:
         case BUILDING_VEGETABLE_FARM:
         case BUILDING_FRUIT_FARM:
@@ -123,7 +128,7 @@ float model_building_height(const building *b)
         case BUILDING_LARGE_TEMPLE_CERES: case BUILDING_LARGE_TEMPLE_NEPTUNE:
         case BUILDING_LARGE_TEMPLE_MERCURY: case BUILDING_LARGE_TEMPLE_MARS:
         case BUILDING_LARGE_TEMPLE_VENUS:
-            return 1.3f;
+            return 2.4f;
         case BUILDING_WAREHOUSE_SPACE: return 0.3f;
         default:
             if (b->type >= BUILDING_HOUSE_SMALL_INSULA && b->type <= BUILDING_HOUSE_GRAND_INSULA) {
