@@ -14,22 +14,42 @@
 #include "render3d/math3d.h"
 #include "render3d/raster.h"
 
+/** Triangle flags */
+enum {
+    MESH_DETAIL = 1  // small detail: left out far from the camera
+};
+
 typedef struct {
-    r3d_vertex *v;   // 3 per triangle
-    vec3 *normals;   // 1 per triangle
-    int count;       // number of vertices
+    r3d_vertex *v;          // 3 per triangle
+    vec3 *normals;          // 1 per triangle: the face's normal
+    vec3 *vertex_normals;   // 1 per vertex: the normal used for shading (smooth on curved shapes)
+    unsigned char *flags;   // 1 per triangle: MESH_* flags
+    int count;              // number of vertices
     int capacity;
     int double_sided;
+    int detail;             // flags given to new triangles (see mesh_set_detail)
 } mesh;
 
 void mesh_init(mesh *m);
 void mesh_clear(mesh *m);
 void mesh_free(mesh *m);
 
+/**
+ * Marks the triangles added from now on as small detail (1) or not (0). Detail is left out far
+ * from the camera, so use it for things that are hard to see from afar: window frames, props,
+ * ornaments. Returns the previous setting.
+ */
+int mesh_set_detail(mesh *m, int detail);
+
 /** Triangle in the given (counter-clockwise, outward) order */
 void mesh_tri(mesh *m, vec3 a, vec3 b, vec3 c, color_t color);
 /** Triangle with a colour per vertex */
 void mesh_tri3(mesh *m, vec3 a, vec3 b, vec3 c, color_t ca, color_t cb, color_t cc);
+/** Triangle with a shading normal per vertex, for smooth curved surfaces */
+void mesh_tri_smooth(mesh *m, vec3 a, vec3 b, vec3 c, vec3 na, vec3 nb, vec3 nc, color_t color);
+/** Quad with a shading normal per vertex */
+void mesh_quad_smooth(mesh *m, vec3 a, vec3 b, vec3 c, vec3 d, vec3 na, vec3 nb, vec3 nc, vec3 nd,
+    color_t color);
 /** Quad a-b-c-d, counter-clockwise seen from outside */
 void mesh_quad(mesh *m, vec3 a, vec3 b, vec3 c, vec3 d, color_t color);
 /** Quad that is turned to face away from the point `inside` */

@@ -1,0 +1,117 @@
+#ifndef RENDER3D_MODELS_INTERNAL_H
+#define RENDER3D_MODELS_INTERNAL_H
+
+/**
+ * @file
+ * Shared by the model files: palette, helpers and the builders of each group of buildings.
+ */
+
+#include "models.h"
+
+#include "building/building.h"
+#include "figure/formation.h"
+#include "game/resource.h"
+#include "map/grid.h"
+#include "map/terrain.h"
+#include "render3d/shapes.h"
+#include "scenario/property.h"
+
+#include <math.h>
+
+// Palette
+#define PLASTER 0xe6d9bc
+#define PLASTER_WARM 0xdcc59c
+#define MARBLE 0xf0ede4
+#define MARBLE_SHADE 0xd6d0c2
+#define TERRACOTTA 0xb4553a
+#define TERRACOTTA_DARK 0x8e3f2c
+#define WOOD 0x7a5634
+#define WOOD_DARK 0x553a22
+#define THATCH 0xbfa064
+#define CANVAS 0xd9cca6
+#define MUDBRICK 0xb89a70
+#define STONE 0xa9a397
+#define STONE_DARK 0x7f7a70
+#define SANDSTONE 0xcdb487
+#define PAVING 0xa39b8b
+#define DIRT 0x8f7452
+#define SOIL 0x6f5436
+#define SAND 0xd8c38e
+#define WATER 0x3f78a8
+#define GRASS 0x6e9443
+#define LEAF 0x4f7a32
+#define LEAF_DARK 0x3b5e26
+#define GOLD 0xd9b23c
+#define BRONZE 0xa97b45
+#define RED_CLOTH 0xa83232
+#define ROCK 0x8d877c
+#define SKIN 0xd7a27a
+#define IRON 0x5b5b60
+#define CLAY 0xa8573a
+#define WINDOW 0x3a3028
+#define SLATE 0x6e6a6a
+#define FLOWER_RED 0xc8414b
+#define FLOWER_YELLOW 0xe3c443
+
+#define INSET 0.06f
+
+enum {
+    ROOF_FLAT = 0,
+    ROOF_GABLE_X = 1,
+    ROOF_GABLE_Z = 2,
+    ROOF_HIP = 3
+};
+
+// helpers (models_common.c), with unique names
+#define hash models_hash
+#define rnd models_rnd
+#define resource_color models_resource_color
+#define god_color models_god_color
+#define add_windows models_add_windows
+#define add_door models_add_door
+#define house_block models_house_block
+#define crates models_crates
+#define banner models_banner
+#define chimney_smoke_stack models_chimney_smoke_stack
+#define small_tree models_small_tree
+#define statue_figure models_statue_figure
+#define colonnade_building models_colonnade_building
+#define small_service models_small_service
+#define workshop_building models_workshop_building
+#define crenellations models_crenellations
+
+unsigned int hash(unsigned int x);
+float rnd(unsigned int seed, int n);
+color_t resource_color(int resource);
+color_t god_color(int type);
+void add_windows(mesh *m, float x0, float z0, float x1, float z1, float y0, int floors,
+    float floor_height, float spacing);
+void add_door(mesh *m, float x, float z, float y, int facing_z);
+float house_block(mesh *m, float x0, float z0, float x1, float z1, float y, float wall_height,
+    color_t wall, color_t roof, int roof_type, float roof_height);
+void crates(mesh *m, float x0, float z0, float x1, float z1, int count, color_t color, unsigned int seed);
+void banner(mesh *m, float x, float z, float y, float height, color_t color);
+void chimney_smoke_stack(mesh *m, float x, float z, float y, float height);
+void small_tree(mesh *m, float x, float z, float y, float scale, color_t leaf);
+void statue_figure(mesh *m, float x, float z, float y, float scale, color_t color);
+void colonnade_building(mesh *m, int size, float height, color_t wall, color_t roof);
+void small_service(mesh *m, color_t wall, color_t roof, color_t accent, unsigned int seed);
+void workshop_building(mesh *m, int size, color_t wall, color_t roof, unsigned int seed);
+
+void crenellations(mesh *m, float x0, float z0, float x1, float z1, float y, color_t color);
+
+/**
+ * Builders of each group of buildings: build the model of `b` into `out` and return its MODEL_*
+ * value, or return -1 if the building is not of their group.
+ */
+int models_houses(mesh *out, const building *b);
+int models_religion(mesh *out, const building *b);
+int models_entertainment(mesh *out, const building *b);
+int models_industry(mesh *out, const building *b);
+int models_military(mesh *out, const building *b);
+int models_services(mesh *out, const building *b);
+
+/** Quarter turns that line up a passage building (gatehouse, arch) with its road */
+int models_passage_turns(const building *b);
+
+#endif // RENDER3D_MODELS_INTERNAL_H

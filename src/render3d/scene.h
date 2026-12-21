@@ -10,6 +10,7 @@
  */
 
 #include "render3d/math3d.h"
+#include "render3d/mesh.h"
 
 /** Makes sure the scene matches the map (cheap when nothing changed). */
 void scene3d_update(void);
@@ -52,6 +53,12 @@ void scene3d_set_use_art(int use_art);
 
 /** Whether the game's pictures are in use now */
 int scene3d_uses_art(void);
+
+/**
+ * Draws a model on its own, painted with the generated textures (the camera must be set):
+ * turned by quarter turns around (pivot_x, pivot_z), then moved to (x, y, z). For previews.
+ */
+void scene3d_draw_mesh(const mesh *m, float x, float y, float z, int turns, float pivot_x, float pivot_z);
 
 /** Number of triangles in the static geometry (for testing) */
 int scene3d_static_triangle_count(void);

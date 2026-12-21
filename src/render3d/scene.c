@@ -32,11 +32,13 @@
 #define PIXELS_TO_WORLD (1.0f / 60.0f)
 #define CHECK_INTERVAL_MILLIS 200
 #define MAX_BUILDING_TILES 5
+#define DETAIL_DISTANCE 28.0f
 
 // triangles of a chunk that share a texture
 typedef struct {
     int key;          // texture key (texture.h)
     int double_sided;
+    int detail;       // small detail, left out far away
     r3d_tvertex *v;
     int count;
     int capacity;
@@ -78,6 +80,9 @@ static struct {
     int art;          // game art is used now
     int orientation;  // 2D map orientation the art was drawn for
 } scene = { .use_art = 1 };
+
+// for scene3d_draw_mesh
+static chunk preview_chunk;
 
 #define FIT_CACHE_SIZE 2048
 
@@ -206,11 +211,12 @@ static void compute_heights(void)
 // ---------------------------------------------------------------------------------------------
 // Textured triangles
 
-static r3d_tvertex *batch_reserve(chunk *c, int key, int double_sided, int count)
+static r3d_tvertex *batch_reserve(chunk *c, int key, int double_sided, int detail, int count)
 {
     batch *b = 0;
     for (int i = c->batch_count - 1; i >= 0; i--) {
-        if (c->batches[i].key == key && c->batches[i].double_sided == double_sided) {
+        if (c->batches[i].key == key && c->batches[i].double_sided == double_sided &&
+            c->batches[i].detail == detail) {
             b = &c->batches[i];
             break;
         }
@@ -229,6 +235,7 @@ static r3d_tvertex *batch_reserve(chunk *c, int key, int double_sided, int count
         memset(b, 0, sizeof(batch));
         b->key = key;
         b->double_sided = double_sided;
+        b->detail = detail;
     }
     if (b->count + count > b->capacity) {
         int capacity = b->capacity ? b->capacity * 2 : 96;
@@ -320,8 +327,12 @@ static float emit_model(chunk *c, const mesh *src, float dx, float dy, float dz,
         rn = v3_normalize(rn);
         vec3 p[3];
         color_t base[3];
+        float vertex_light[3];
         for (int k = 0; k < 3; k++) {
             const r3d_vertex *s = &src->v[t * 3 + k];
+            vec3 sn = src->vertex_normals[t * 3 + k];
+            vec3 rsn = v3_normalize(v3(sn.x * ca + sn.z * sa, sn.y / height_scale, -sn.x * sa + sn.z * ca));
+            vertex_light[k] = mesh_light_factor(rsn);
             float x = s->x - pivot_x, z = s->z - pivot_z;
             p[k] = v3(x * ca + z * sa + pivot_x + dx, s->y * height_scale + dy, -x * sa + z * ca + pivot_z + dz);
             base[k] = s->color;
@@ -329,7 +340,6 @@ static float emit_model(chunk *c, const mesh *src, float dx, float dy, float dz,
                 top = p[k].y;
             }
         }
-        float light = mesh_light_factor(rn);
         const art_projection *art = 0;
         if (arts && rn.y > -0.3f) {
             int tx = (int) floorf((p[0].x + p[1].x + p[2].x) / 3 - dx);
@@ -360,8 +370,9 @@ static float emit_model(chunk *c, const mesh *src, float dx, float dy, float dz,
                 use_art = 0;
             }
         }
-        r3d_tvertex *out = use_art ? batch_reserve(c, art->key, src->double_sided, 3) :
-            batch_reserve(c, pattern_key(base[0], rn), src->double_sided, 3);
+        int detail = src->flags[t] & MESH_DETAIL;
+        r3d_tvertex *out = use_art ? batch_reserve(c, art->key, src->double_sided, detail, 3) :
+            batch_reserve(c, pattern_key(base[0], rn), src->double_sided, detail, 3);
         if (!out) {
             return top;
         }
@@ -369,7 +380,7 @@ static float emit_model(chunk *c, const mesh *src, float dx, float dy, float dz,
             out[k].x = p[k].x;
             out[k].y = p[k].y;
             out[k].z = p[k].z;
-            out[k].color = color_scale(base[k], light);
+            out[k].color = color_scale(base[k], vertex_light[k]);
             if (use_art) {
                 out[k].u = uv[k][0];
                 out[k].v = uv[k][1];
@@ -392,7 +403,7 @@ static void emit_surface(chunk *c, vec3 a, vec3 b, vec3 d, color_t color, const 
     float light = mesh_light_factor(n);
     const r3d_texture *texture = art ? texture3d_get(art->key) : 0;
     int key = texture ? art->key : TEXTURE3D_PATTERN | pattern;
-    r3d_tvertex *out = batch_reserve(c, key, 0, 3);
+    r3d_tvertex *out = batch_reserve(c, key, 0, 0, 3);
     if (!out) {
         return;
     }
@@ -1403,7 +1414,8 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
         }
         for (int b = 0; b < c->batch_count; b++) {
             const batch *tb = &c->batches[b];
-            if (tb->count) {
+            // small detail is only drawn near the camera
+            if (tb->count && (!tb->detail || order[i].distance < DETAIL_DISTANCE)) {
                 r3d_draw_textured(tb->v, tb->count, texture3d_get(tb->key), R3D_TEXTURE_FALLBACK, 0, 0, 0, 0,
                     tb->double_sided);
             }
@@ -1526,7 +1538,21 @@ void scene3d_free(void)
     scene.width = scene.height = 0;
     scene.border_width = scene.border_height = 0;
     reset_fit_cache();
+    free_batches(&preview_chunk);
     texture3d_free();
+}
+
+void scene3d_draw_mesh(const mesh *m, float x, float y, float z, int turns, float pivot_x, float pivot_z)
+{
+    clear_batches(&preview_chunk);
+    emit_model(&preview_chunk, m, x, y, z, turns, pivot_x, pivot_z, 1, 0, 1);
+    for (int b = 0; b < preview_chunk.batch_count; b++) {
+        const batch *tb = &preview_chunk.batches[b];
+        if (tb->count) {
+            r3d_draw_textured(tb->v, tb->count, texture3d_get(tb->key), R3D_TEXTURE_FALLBACK, 0, 0, 0, 0,
+                tb->double_sided);
+        }
+    }
 }
 
 void scene3d_set_use_art(int use_art)

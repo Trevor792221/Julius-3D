@@ -490,9 +490,19 @@ set(GRAPHICS_FILES
 )
 set(RENDER3D_FILES
     ${PROJECT_SOURCE_DIR}/src/render3d/artmap.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/shapes.c
     ${PROJECT_SOURCE_DIR}/src/render3d/camera.c
     ${PROJECT_SOURCE_DIR}/src/render3d/mesh.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_common.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_entertainment.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_figures.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_houses.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_industry.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_military.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_nature.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_religion.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_services.c
     ${PROJECT_SOURCE_DIR}/src/render3d/raster.c
     ${PROJECT_SOURCE_DIR}/src/render3d/scene.c
     ${PROJECT_SOURCE_DIR}/src/render3d/texture.c
