@@ -36,6 +36,9 @@ enum {
 /** Builds the model of a building, see the MODEL_* return values */
 int model_building(mesh *out, const building *b);
 
+/** Whether the model of this type of building was coloured from the game's picture by hand */
+int model_has_picture_colors(building_type type);
+
 /** Approximate height of a building's model (for picking and the camera) */
 float model_building_height(const building *b);
 

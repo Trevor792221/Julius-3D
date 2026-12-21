@@ -195,13 +195,6 @@ static void shrub(mesh *m, float x, float z, float y, float r, float h, color_t 
     shape_lathe(m, x, y, z, pr, ph, 4, 6, c, 0);
 }
 
-static void barrel_lo(mesh *m, float x, float z, float y, float r, float h, color_t c)
-{
-    float pr[] = { r * 0.86f, r, r * 0.86f };
-    float ph[] = { 0, h * 0.5f, h };
-    shape_lathe(m, x, y, z, pr, ph, 3, 6, c, 2);
-}
-
 static void amphora_lo(mesh *m, float x, float z, float y, float h, color_t c)
 {
     float pr[] = { 0, h * 0.17f, h * 0.2f, h * 0.07f, h * 0.08f };
@@ -297,8 +290,6 @@ static void person(mesh *m, float x, float z, float y, float h, color_t tunic)
 // ---------------------------------------------------------------------------------------------
 // Colours
 
-#define DOCTOR_GREEN 0x4f8a36
-#define BARBER_BLUE 0x3b5ba8
 #define SHUTTER 0x5d6e3e
 #define EARTH 0xa88f66
 #define TILLED 0x977650
@@ -308,9 +299,6 @@ static void person(mesh *m, float x, float z, float y, float h, color_t tunic)
 #define SOOT 0x4e4740
 #define EMBER 0xd0582a
 #define LEATHER 0x8a5a32
-#define LOG_END 0xc89a64
-#define STONE_BLOCK 0x948c7e
-#define DOME 0x9a9a8e
 #define MAIZE 0x6a8a32
 #define PARCHMENT 0xe6d8a8
 
@@ -318,30 +306,6 @@ static color_t tunic(unsigned int seed, int i)
 {
     static const color_t T[] = { 0xd8cfb8, 0xa85a3a, 0x5a6e9a, 0x8a9a5a, 0xc8a050, 0xe8e2d4 };
     return T[hash(seed + (unsigned int) i * 977u) % 6];
-}
-
-/** Four walls facing into a courtyard x0..x1, z0..z1 */
-static void court_walls(mesh *m, float x0, float z0, float x1, float z1, float y0, float y1, color_t c)
-{
-    mesh_quad_out(m, v3(x0, y0, z0), v3(x1, y0, z0), v3(x1, y1, z0), v3(x0, y1, z0), v3((x0 + x1) / 2, y0, z0 - 1), c);
-    mesh_quad_out(m, v3(x0, y0, z1), v3(x1, y0, z1), v3(x1, y1, z1), v3(x0, y1, z1), v3((x0 + x1) / 2, y0, z1 + 1), c);
-    mesh_quad_out(m, v3(x0, y0, z0), v3(x0, y0, z1), v3(x0, y1, z1), v3(x0, y1, z0), v3(x0 - 1, y0, (z0 + z1) / 2), c);
-    mesh_quad_out(m, v3(x1, y0, z0), v3(x1, y0, z1), v3(x1, y1, z1), v3(x1, y1, z0), v3(x1 + 1, y0, (z0 + z1) / 2), c);
-}
-
-/** Wheel with its axle along x, centre (x, y, z) */
-static void wheel_x(mesh *m, float x, float y, float z, float r, float thick, color_t c)
-{
-    hcyl(m, 0, x - thick / 2, x + thick / 2, y, z, r, 8, color_scale(c, 0.8f), c);
-    int old = mesh_set_detail(m, 1);
-    color_t dark = color_scale(c, 0.6f);
-    float d = thick / 2 + 0.003f;
-    for (int side = 0; side < 2; side++) {
-        float xs = side ? x + d : x - d;
-        beam(m, v3(xs, y - r * 0.8f, z), v3(xs, y + r * 0.8f, z), 0.005f, dark);
-        beam(m, v3(xs, y, z - r * 0.8f), v3(xs, y, z + r * 0.8f), 0.005f, dark);
-    }
-    mesh_set_detail(m, old);
 }
 
 /** Totem pole of carved, painted blocks with thunderbird wings */
@@ -408,322 +372,242 @@ static void fire_pit(mesh *m, float x, float z, float r, unsigned int seed)
 // ---------------------------------------------------------------------------------------------
 // Health
 
-static void doctor(mesh *m, unsigned int seed)
+/** The paved plot most small buildings stand on in the game's pictures: a cream kerb round pink paving */
+static void paved_plot(mesh *m, float x0, float z0, float x1, float z1, unsigned int seed)
 {
-    color_t wall = color_vary(0xeee8da, seed, 0.03f);
-    color_t roof = color_vary(TERRACOTTA, seed + 1, 0.06f);
-    const float x0 = 0.14f, z0 = 0.1f, x1 = 0.86f, z1 = 0.6f, wh = 0.34f;
-    mesh_flat(m, 0.08f, z1, 0.92f, 0.94f, 0.004f, PAVING);
-    walls(m, x0, z0, x1, z1, 0, wh, wall, PLINTH);
-    shape_roof(m, x0, z0, x1, z1, wh, 0.18f, (seed >> 3) & 1 ? SHAPE_ROOF_GABLE_Z : SHAPE_ROOF_GABLE_X, 0.04f,
-        roof, wall);
-    // porch: two columns under a tiled lean-to
-    const float py = 0.24f;
-    mesh_box(m, 0.22f, 0, z1, 0.78f, 0.03f, 0.9f, PLINTH, MARBLE_SHADE);
-    col(m, 0.28f, 0.85f, 0.03f, py, 0.02f, MARBLE);
-    col(m, 0.72f, 0.85f, 0.03f, py, 0.02f, MARBLE);
-    mesh_box(m, 0.24f, py, 0.825f, 0.76f, py + 0.03f, 0.875f, wall, wall);
-    shed_roof(m, 0.2f, z1, 0.8f, 0.92f, py + 0.07f, py + 0.04f, FACE_NORTH, roof);
-    door(m, 0.5f, z1, 0.03f, 0.1f, 0.17f, FACE_SOUTH, 0, MARBLE, 0x6a4428);
-    win(m, x0, 0.24f, 0.13f, 0.065f, 0.1f, FACE_WEST, 0, MARBLE, SHUTTER);
-    win(m, x0, 0.46f, 0.13f, 0.065f, 0.1f, FACE_WEST, 0, MARBLE, SHUTTER);
-    win(m, x1, 0.24f, 0.13f, 0.065f, 0.1f, FACE_EAST, 0, MARBLE, SHUTTER);
-    win(m, x1, 0.46f, 0.13f, 0.065f, 0.1f, FACE_EAST, 0, MARBLE, SHUTTER);
-    win(m, 0.33f, z0, 0.13f, 0.065f, 0.1f, FACE_NORTH, 0, MARBLE, SHUTTER);
-    win(m, 0.67f, z0, 0.13f, 0.065f, 0.1f, FACE_NORTH, 0, MARBLE, SHUTTER);
-    // herb planters by the porch
-    for (int s = 0; s < 2; s++) {
-        float px0 = s ? 0.81f : 0.08f;
-        mesh_box(m, px0, 0, 0.66f, px0 + 0.11f, 0.05f, 0.92f, CLAY, 0x6a5034);
-        int old = mesh_set_detail(m, 1);
-        for (int i = 0; i < 3; i++) {
-            color_t leaf = i == 1 ? 0x7f9a4a : color_vary(LEAF, seed + (unsigned int) (s * 3 + i), 0.12f);
-            shrub(m, px0 + 0.055f, 0.71f + 0.08f * i, 0.05f, 0.035f, 0.07f + 0.02f * (i & 1), leaf);
-        }
-        mesh_set_detail(m, old);
-    }
-    int old = mesh_set_detail(m, 1);
-    // green sign with the staff of Asclepius, a bench and a basin on the porch
-    wbox(m, 0.5f, 0.875f, FACE_SOUTH, -0.07f, 0.07f, py - 0.045f, py, 0, 0.008f, DOCTOR_GREEN, DOCTOR_GREEN);
-    wbox(m, 0.5f, 0.883f, FACE_SOUTH, -0.004f, 0.004f, py - 0.04f, py - 0.005f, 0, 0.004f, GOLD, GOLD);
-    mesh_box(m, 0.25f, 0.03f, 0.64f, 0.4f, 0.075f, 0.69f, WOOD, WOOD);
-    float br[] = { 0.012f, 0.012f, 0.035f, 0.03f };
-    float bh[] = { 0, 0.07f, 0.1f, 0.1f };
-    shape_lathe(m, 0.66f, 0.03f, 0.68f, br, bh, 4, 6, MARBLE_SHADE, 0);
-    disc(m, 0.66f, 0.125f, 0.68f, 0.03f, 6, WATER_LIGHT);
-    mesh_set_detail(m, old);
+    color_t kerb = color_vary(0xe0d4a4, seed, 0.03f);
+    color_t pink = color_vary(0xc89a8c, seed + 1, 0.04f);
+    box_faces(m, x0, 0, z0, x1, 0.04f, z1, color_scale(kerb, 0.88f), kerb, FACES_ALL | TOP_FACE);
+    box_faces(m, x0 + 0.05f, 0.04f, z0 + 0.05f, x1 - 0.05f, 0.045f, z1 - 0.05f, pink, pink, FACES_ALL | TOP_FACE);
 }
 
-static void barber(mesh *m, unsigned int seed)
+/**
+ * Doctor as the game draws it: a little cream stone clinic, its gable with a carved pediment and
+ * three arched openings to the south, a tiled porch on two columns on the east side.
+ */
+static void doctor(mesh *m, unsigned int seed)
 {
-    color_t wall = color_vary(PLASTER_WARM, seed, 0.05f);
-    color_t roof = color_vary(TERRACOTTA, seed + 3, 0.06f);
-    const float x0 = 0.12f, z0 = 0.1f, x1 = 0.88f, z1 = 0.6f, wh = 0.36f;
-    mesh_flat(m, 0.08f, z1, 0.92f, 0.94f, 0.004f, PAVING);
-    walls(m, x0, z0, x1, z1, 0, wh, wall, PLINTH);
-    shape_roof(m, x0, z0, x1, z1, wh, 0.17f, (seed >> 2) & 1 ? SHAPE_ROOF_HIP : SHAPE_ROOF_GABLE_X, 0.04f, roof,
-        wall);
-    // shop front: wide opening over a counter, and the door
-    wquad(m, 0.37f, z1, FACE_SOUTH, -0.17f, 0.17f, 0.05f, 0.25f, 0.003f, OPENING);
-    mesh_box(m, 0.19f, 0, z1, 0.55f, 0.09f, z1 + 0.05f, WOOD, WOOD_DARK);
-    door(m, 0.72f, z1, 0, 0.09f, 0.18f, FACE_SOUTH, 0, WOOD, WOOD_DARK);
-    win(m, x0, 0.35f, 0.14f, 0.065f, 0.1f, FACE_WEST, 0, PLASTER, WOOD);
-    win(m, x1, 0.35f, 0.14f, 0.065f, 0.1f, FACE_EAST, 0, PLASTER, WOOD);
-    win(m, 0.33f, z0, 0.14f, 0.065f, 0.1f, FACE_NORTH, 0, PLASTER, WOOD);
-    win(m, 0.67f, z0, 0.14f, 0.065f, 0.1f, FACE_NORTH, 0, PLASTER, WOOD);
-    // striped awning on two posts
-    color_t stripe = (seed >> 5) & 1 ? 0xf0ece0 : CANVAS;
-    shape_awning(m, x0 + 0.02f, z1, x1 - 0.02f, z1, 0.31f, 0.22f, 0.07f, FACE_SOUTH, BARBER_BLUE, stripe);
-    mesh_box_c(m, x0 + 0.04f, z1 + 0.21f, 0.01f, 0.01f, 0, 0.24f, WOOD_DARK, WOOD_DARK);
-    mesh_box_c(m, x1 - 0.04f, z1 + 0.21f, 0.01f, 0.01f, 0, 0.24f, WOOD_DARK, WOOD_DARK);
+    color_t stone = color_vary(0xd8cca2, seed, 0.03f);
+    color_t roof = color_vary(0xa0503a, seed + 1, 0.05f);
+    const float x0 = 0.14f, z0 = 0.12f, x1 = 0.74f, z1 = 0.86f, y0 = 0.045f, wh = 0.34f;
+    paved_plot(m, 0.04f, 0.04f, 0.96f, 0.96f, seed + 2);
+    box_faces(m, x0 - 0.03f, y0, z0 - 0.03f, x1 + 0.03f, y0 + 0.04f, z1 + 0.03f, color_scale(stone, 0.85f), stone,
+        FACES_ALL | TOP_FACE);
+    walls(m, x0, z0, x1, z1, y0 + 0.04f, wh - 0.04f, stone, color_scale(stone, 0.85f));
+    // three arches between pilasters on the south front
+    for (int i = 0; i < 3; i++) {
+        float sx = (i - 1) * 0.18f;
+        door(m, (x0 + x1) / 2 + sx, z1, y0 + 0.04f, 0.1f, 0.2f, FACE_SOUTH, 1, stone, OPENING);
+    }
+    for (int i = 0; i < 4; i++) {
+        float sx = -0.27f + 0.18f * i;
+        wbox(m, (x0 + x1) / 2, z1, FACE_SOUTH, sx - 0.02f, sx + 0.02f, y0 + 0.04f, y0 + wh, 0, 0.02f,
+            color_scale(stone, 0.92f), stone);
+    }
+    pediment_roof(m, x0, z0, x1, z1, y0 + wh, 0.05f, 0.2f, 1, roof, stone);
+    // the porch on the east side
+    const float py = 0.3f;
+    box_faces(m, x1, y0, 0.36f, 0.9f, y0 + 0.03f, 0.8f, color_scale(stone, 0.85f), stone, FACES_ALL | TOP_FACE);
+    col(m, 0.86f, 0.42f, y0 + 0.03f, py, 0.018f, stone);
+    col(m, 0.86f, 0.74f, y0 + 0.03f, py, 0.018f, stone);
+    box_faces(m, x1, py, 0.39f, 0.9f, py + 0.03f, 0.77f, stone, stone, FACES_ALL | TOP_FACE);
+    shed_roof(m, x1 - 0.01f, 0.36f, 0.93f, 0.8f, py + 0.12f, py + 0.04f, FACE_WEST, roof);
+    door(m, x1, 0.58f, y0 + 0.03f, 0.1f, 0.18f, FACE_EAST, 0, stone, 0x6a4428);
     int old = mesh_set_detail(m, 1);
-    // jambs and a sign board over the shop opening
-    wbox(m, 0.37f, z1, FACE_SOUTH, -0.19f, -0.17f, 0.05f, 0.25f, 0, 0.012f, WOOD_DARK, WOOD);
-    wbox(m, 0.37f, z1, FACE_SOUTH, 0.17f, 0.19f, 0.05f, 0.25f, 0, 0.012f, WOOD_DARK, WOOD);
-    wbox(m, 0.37f, z1, FACE_SOUTH, -0.2f, 0.2f, 0.25f, 0.27f, 0, 0.014f, WOOD_DARK, WOOD);
-    // the barber's chair with a customer, the barber, a basin and a stool
-    mesh_box(m, 0.3f, 0, 0.72f, 0.38f, 0.07f, 0.79f, WOOD, WOOD);
-    mesh_box(m, 0.3f, 0.07f, 0.775f, 0.38f, 0.16f, 0.79f, WOOD_DARK, WOOD);
-    person(m, 0.34f, 0.75f, 0.06f, 0.15f, 0xe8e2d4);
-    person(m, 0.45f, 0.74f, 0, 0.2f, tunic(seed, 1));
-    float br[] = { 0.01f, 0.01f, 0.035f, 0.03f };
-    float bh[] = { 0, 0.09f, 0.12f, 0.12f };
-    shape_lathe(m, 0.62f, 0, 0.72f, br, bh, 4, 6, BRONZE, 0);
-    disc(m, 0.62f, 0.115f, 0.72f, 0.03f, 6, WATER_LIGHT);
-    barrel_lo(m, 0.22f, 0.78f, 0, 0.025f, 0.06f, WOOD);
-    shrub(m, 0.82f, 0.86f, 0, 0.04f, 0.09f, LEAF);
+    wbox(m, (x0 + x1) / 2, z1 + 0.03f, FACE_SOUTH, -0.06f, 0.06f, y0 + wh + 0.1f, y0 + wh + 0.16f, 0, 0.006f,
+        color_scale(stone, 0.8f), stone);
     mesh_set_detail(m, old);
 }
 
 /**
- * Square ring roof around a courtyard: outer slopes from the eaves at half_out up to the ridge at
- * half_ridge, inner slopes down to half_in (all around the centre cx, cz)
+ * Barber as the game draws it: a flat-roofed L-shaped shop, a white arched wing and an ashlar wing
+ * either side of a dark doorway under a tiled canopy, towels laid out in front.
  */
-static void ring_roof(mesh *m, float cx, float cz, float half_out, float half_ridge, float half_in, float y_out,
-    float y_ridge, float y_in, color_t roof)
+static void barber(mesh *m, unsigned int seed)
 {
-    const float t = 0.022f;
-    color_t under = color_scale(roof, 0.6f);
-    for (int f = 0; f < 4; f++) {
-        vec3 n = face_n(f);
-        vec3 tg = v3(-n.z, 0, n.x);
-        float hs[3] = { half_out, half_ridge, half_in };
-        float ys[3] = { y_out, y_ridge, y_in };
-        vec3 p[3][2];
-        for (int k = 0; k < 3; k++) {
-            for (int e = 0; e < 2; e++) {
-                float s = e ? hs[k] : -hs[k];
-                p[k][e] = v3(cx + n.x * hs[k] + tg.x * s, ys[k], cz + n.z * hs[k] + tg.z * s);
-            }
-        }
-        for (int slope = 0; slope < 2; slope++) {
-            vec3 a = p[slope][0], b = p[slope][1], c = p[slope + 1][1], d = p[slope + 1][0];
-            float dir = slope ? -1.0f : 1.0f;
-            vec3 mid = v3_scale(v3_add(v3_add(a, b), v3_add(c, d)), 0.25f);
-            vec3 below = v3(mid.x - n.x * dir, mid.y - 1, mid.z - n.z * dir);
-            mesh_quad_out(m, a, b, c, d, below, roof);
-            vec3 ta = v3(a.x, a.y - t, a.z), tb = v3(b.x, b.y - t, b.z), tc = v3(c.x, c.y - t, c.z),
-                td = v3(d.x, d.y - t, d.z);
-            mesh_quad_out(m, ta, tb, tc, td, v3(mid.x + n.x * dir, mid.y + 1, mid.z + n.z * dir), under);
-        }
-        // fascias of the outer and inner eaves
-        mesh_quad_out(m, p[0][0], p[0][1], v3(p[0][1].x, y_out - t, p[0][1].z), v3(p[0][0].x, y_out - t, p[0][0].z),
-            v3(cx, y_out, cz), under);
-        mesh_quad_out(m, p[2][0], p[2][1], v3(p[2][1].x, y_in - t, p[2][1].z), v3(p[2][0].x, y_in - t, p[2][0].z),
-            v3(cx + n.x * 5, y_in, cz + n.z * 5), under);
-        int old = mesh_set_detail(m, 1);
-        vec3 r0 = p[1][0], r1 = p[1][1];
-        mesh_box(m, fminf(r0.x, r1.x) - 0.018f, y_ridge - 0.01f, fminf(r0.z, r1.z) - 0.018f,
-            fmaxf(r0.x, r1.x) + 0.018f, y_ridge + 0.018f, fmaxf(r0.z, r1.z) + 0.018f, color_scale(roof, 0.82f),
-            color_scale(roof, 0.82f));
-        mesh_set_detail(m, old);
+    color_t plaster = color_vary(0xece4d0, seed, 0.03f);
+    color_t ashlar = color_vary(0xc4b48c, seed + 1, 0.04f);
+    color_t top = color_vary(0xe0bc94, seed + 2, 0.04f);
+    color_t roof = color_vary(0xb85a3a, seed + 3, 0.05f);
+    const float y0 = 0.045f, h = 0.56f;
+    paved_plot(m, 0.04f, 0.04f, 0.96f, 0.96f, seed + 4);
+    // the back of the shop and its two wings
+    box_faces(m, 0.12f, y0, 0.14f, 0.86f, y0 + h, 0.52f, plaster, top, FACES_ALL | TOP_FACE);
+    box_faces(m, 0.12f, y0, 0.52f, 0.32f, y0 + h, 0.84f, plaster, top, FACES_ALL | TOP_FACE);
+    box_faces(m, 0.62f, y0, 0.52f, 0.86f, y0 + h, 0.84f, ashlar, top, FACES_ALL | TOP_FACE);
+    // parapets round the flat roofs
+    box_faces(m, 0.11f, y0 + h, 0.13f, 0.87f, y0 + h + 0.035f, 0.17f, color_scale(top, 0.9f), top, FACES_ALL | TOP_FACE);
+    box_faces(m, 0.83f, y0 + h, 0.13f, 0.87f, y0 + h + 0.035f, 0.85f, color_scale(top, 0.9f), top, FACES_ALL | TOP_FACE);
+    box_faces(m, 0.61f, y0 + h, 0.81f, 0.87f, y0 + h + 0.035f, 0.85f, color_scale(top, 0.9f), top, FACES_ALL | TOP_FACE);
+    box_faces(m, 0.11f, y0 + h, 0.13f, 0.15f, y0 + h + 0.035f, 0.85f, color_scale(top, 0.9f), top, FACES_ALL | TOP_FACE);
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 4; i++) {
+        // courses of the ashlar
+        float y = y0 + 0.12f + 0.12f * i;
+        box_faces(m, 0.615f, y, 0.515f, 0.865f, y + 0.008f, 0.845f, color_scale(ashlar, 0.8f), ashlar, FACES_ALL);
     }
+    mesh_set_detail(m, old);
+    // white arch on the west wing, the dark doorway under a tiled canopy
+    door(m, 0.22f, 0.84f, y0, 0.12f, 0.3f, FACE_SOUTH, 1, plaster, color_scale(plaster, 0.78f));
+    door(m, 0.47f, 0.52f, y0, 0.26f, 0.32f, FACE_SOUTH, 0, color_scale(plaster, 0.9f), OPENING);
+    shed_roof(m, 0.32f, 0.52f, 0.62f, 0.72f, y0 + 0.44f, y0 + 0.36f, FACE_NORTH, roof);
+    // towels and a stool in front
+    box_faces(m, 0.34f, y0, 0.78f, 0.58f, y0 + 0.05f, 0.92f, 0xf0f0ea, 0xf8f8f2, FACES_ALL | TOP_FACE);
+    old = mesh_set_detail(m, 1);
+    shrub(m, 0.58f, 0.62f, y0, 0.04f, 0.1f, LEAF);
+    mesh_box_c(m, 0.7f, 0.9f, 0.04f, 0.04f, y0, y0 + 0.08f, 0xd8c8a0, 0xe8dcc0);
+    mesh_set_detail(m, old);
 }
 
+/**
+ * Hospital as the game draws it: a tall plastered hall with a pedimented gable to the south, a lower
+ * colonnaded wing under a lean-to roof along its south side, and on the east side two rows of small
+ * windows, tall corner pilasters and an entrance porch over a half-round paved forecourt.
+ */
 static void hospital(mesh *m, unsigned int seed)
 {
-    color_t wall = color_vary(0xeee8da, seed, 0.03f);
-    color_t roof = color_vary(TERRACOTTA, seed + 2, 0.05f);
-    const float X0 = 0.12f, X1 = 2.88f, I0 = 0.82f, I1 = 2.18f, C0 = 0.98f, C1 = 2.02f;
-    const float base = 0.04f, top = 0.5f;
-    mesh_box(m, INSET, 0, INSET, 3 - INSET, base, 3 - INSET, PLINTH, MARBLE_SHADE);
-    // outer walls and the walls around the courtyard
-    walls(m, X0, X0, X1, X1, base, top - base, wall, PLINTH);
-    court_walls(m, I0, I0, I1, I1, base, top - 0.04f, color_scale(wall, 0.95f));
-    // courtyard garden: grass, paths, herb beds, a basin and a tree
-    mesh_flat(m, I0, I0, I1, I1, base + 0.005f, GRASS);
-    mesh_flat(m, 1.42f, I0, 1.58f, I1, base + 0.01f, PAVING);
-    mesh_flat(m, I0, 1.42f, I1, 1.58f, base + 0.01f, PAVING);
-    float br[] = { 0.15f, 0.15f, 0.13f, 0.13f };
-    float bh[] = { 0, 0.06f, 0.06f, 0.04f };
-    shape_lathe(m, 1.5f, base, 1.5f, br, bh, 4, 10, MARBLE, 0);
-    disc(m, 1.5f, base + 0.045f, 1.5f, 0.13f, 10, WATER_LIGHT);
-    // colonnade around the courtyard under the inner slopes of the roof
-    for (int f = 0; f < 4; f++) {
-        for (int i = 0; i < 3; i++) {
-            float t = C0 + (C1 - C0) * i / 3.0f;
-            float x = f == 0 ? t : (f == 1 ? C1 : (f == 2 ? C1 - (t - C0) : C0));
-            float z = f == 0 ? C0 : (f == 1 ? t : (f == 2 ? C1 : C1 - (t - C0)));
-            col(m, x, z, base, 0.385f, 0.026f, MARBLE);
+    color_t wall = color_vary(0xe6dcc2, seed, 0.03f);
+    color_t stone = color_vary(0xd8ccaa, seed + 1, 0.03f);
+    color_t roof = color_vary(0xa8543c, seed + 2, 0.05f);
+    const float y0 = 0.045f, x0 = 0.8f, z0 = 0.25f, x1 = 2.4f, z1 = 2.1f, wh = 1.22f;
+    paved_plot(m, 0.04f, 0.04f, 2.96f, 2.96f, seed + 3);
+    // the hall
+    walls(m, x0, z0, x1, z1, y0, wh, wall, stone);
+    pediment_roof(m, x0 - 0.02f, z0 - 0.02f, x1 + 0.02f, z1 + 0.02f, y0 + wh, 0.09f, 0.42f, 1, roof, stone);
+    for (int row = 0; row < 2; row++) {
+        float y = y0 + 0.5f + 0.45f * row;
+        for (int i = 0; i < 5; i++) {
+            float z = z0 + 0.25f + 0.3f * i;
+            if (row == 0 && i == 2) {
+                continue; // the porch
+            }
+            wquad(m, x1, z, FACE_EAST, -0.04f, 0.04f, y, y + 0.09f, 0.003f, OPENING);
+        }
+        win(m, x0 + 0.4f + 0.45f * row, z1, y0 + 0.6f + 0.1f * row, 0.12f, 0.28f, FACE_SOUTH, 1, stone, OPENING);
+    }
+    for (int i = 0; i < 2; i++) {
+        float z = i ? z1 - 0.06f : z0 + 0.06f;
+        col(m, x1 + 0.05f, z, y0, y0 + wh, 0.05f, stone);
+    }
+    // the colonnaded wing on the south side
+    const float wz0 = z1, wz1 = 2.7f, wx0 = 0.35f, wx1 = 1.95f, wy = 0.62f;
+    box_faces(m, wx0, y0, wz0, wx1, y0 + wy, wz1 - 0.14f, wall, wall, FACES_ALL);
+    for (int i = 0; i < 7; i++) {
+        float x = wx0 + 0.06f + (wx1 - wx0 - 0.12f) * i / 6;
+        col(m, x, wz1 - 0.05f, y0, y0 + wy - 0.05f, 0.035f, stone);
+        if (i < 6) {
+            door(m, x + (wx1 - wx0 - 0.12f) / 12, wz1 - 0.14f, y0, 0.12f, 0.4f, FACE_SOUTH, 1, wall, OPENING);
         }
     }
-    shape_low_wall(m, C0 - 0.035f, C0 - 0.035f, C1 + 0.035f, C1 + 0.035f, 0.385f, 0.03f, 0.07f, MARBLE);
-    ring_roof(m, 1.5f, 1.5f, 1.5f - X0 + 0.045f, 1.03f, 0.5f + 0.04f, top - 0.03f, top + 0.26f, 0.43f, roof);
-    // entrance: temple front with engaged columns and a pediment
-    pediment_roof(m, 1.08f, 2.3f, 1.92f, X1 + 0.03f, top, 0.06f, 0.2f, 1, roof, MARBLE);
-    for (int i = 0; i < 4; i++) {
-        col(m, 1.14f + 0.24f * i, X1 + 0.02f, base, top, 0.03f, MARBLE);
-    }
-    door(m, 1.5f, X1, base, 0.14f, 0.26f, FACE_SOUTH, 1, MARBLE, 0x5a3a22);
-    // windows all around, and doors from the colonnade into the wards
-    for (int i = 0; i < 5; i++) {
-        float t = X0 + (X1 - X0) * (i + 0.5f) / 5;
-        win(m, t, X0, base + 0.16f, 0.07f, 0.14f, FACE_NORTH, 0, MARBLE, 0);
-        win(m, X0, t, base + 0.16f, 0.07f, 0.14f, FACE_WEST, 0, MARBLE, 0);
-        win(m, X1, t, base + 0.16f, 0.07f, 0.14f, FACE_EAST, 0, MARBLE, 0);
-        if (i != 2) {
-            win(m, t, X1, base + 0.16f, 0.07f, 0.14f, FACE_SOUTH, 0, MARBLE, 0);
+    box_faces(m, wx0, y0 + wy - 0.05f, wz1 - 0.1f, wx1, y0 + wy, wz1, stone, stone, FACES_ALL);
+    box_faces(m, wx0, y0 + wy - 0.05f, wz0, wx0 + 0.06f, y0 + wy, wz1, stone, stone, FACES_ALL);
+    shed_roof(m, wx0 - 0.04f, wz0 - 0.05f, wx1 + 0.04f, wz1 + 0.06f, y0 + wy + 0.28f, y0 + wy, FACE_NORTH, roof);
+    // the entrance porch and its half-round forecourt on the east side
+    const float pc = 1.15f, py = 0.62f;
+    float fr[] = { 0.5f, 0.5f };
+    float fh[] = { 0, 0.03f };
+    int first = m->count;
+    shape_lathe(m, x1, y0, pc, fr, fh, 2, 16, color_vary(0xe8dcbc, seed + 4, 0.03f), 2);
+    // keep the half in front of the wall
+    for (int i = first; i < m->count; i++) {
+        if (m->v[i].x < x1) {
+            m->v[i].x = x1;
         }
     }
-    for (int f = 0; f < 4; f++) {
-        float s = (I1 - I0) / 2;
-        vec3 n = face_n(f);
-        // the inner walls face into the courtyard: the opposite way of their side of the ring
-        door(m, 1.5f + n.x * s, 1.5f + n.z * s, base, 0.09f, 0.18f, (f + 2) & 3, 0, MARBLE, 0x5a3a22);
-    }
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 4; i++) {
-        float x = i & 1 ? 1.78f : 1.22f, z = i & 2 ? 1.78f : 1.22f;
-        mesh_flat(m, x - 0.1f, z - 0.1f, x + 0.1f, z + 0.1f, base + 0.008f, 0x6a5034);
-        shrub(m, x, z, base, 0.07f, 0.1f, i & 1 ? 0x7f9a4a : color_vary(LEAF, seed + (unsigned int) i, 0.15f));
-    }
-    // green banners by the entrance
-    wbox(m, 1.0f, X1, FACE_SOUTH, -0.035f, 0.035f, 0.2f, 0.42f, 0, 0.006f, DOCTOR_GREEN, DOCTOR_GREEN);
-    wbox(m, 2.0f, X1, FACE_SOUTH, -0.035f, 0.035f, 0.2f, 0.42f, 0, 0.006f, DOCTOR_GREEN, DOCTOR_GREEN);
-    mesh_set_detail(m, old);
+    col(m, x1 + 0.28f, pc - 0.2f, y0 + 0.03f, py, 0.03f, stone);
+    col(m, x1 + 0.28f, pc + 0.2f, y0 + 0.03f, py, 0.03f, stone);
+    box_faces(m, x1, py, pc - 0.26f, x1 + 0.33f, py + 0.05f, pc + 0.26f, stone, stone, FACES_ALL | TOP_FACE);
+    shape_roof(m, x1, pc - 0.28f, x1 + 0.36f, pc + 0.28f, py + 0.05f, 0.14f, SHAPE_ROOF_GABLE_X, 0.02f, roof, stone);
+    door(m, x1, pc, y0, 0.2f, 0.42f, FACE_EAST, 1, stone, 0x5a3a24);
 }
 
+/**
+ * Bathhouse as the game draws it: an open-air pool with a statue fountain in the middle, ringed by
+ * columns under a red-brown beam, a small tiled bath building in the back corner, shrubs.
+ */
 static void bathhouse(mesh *m, unsigned int seed)
 {
-    color_t wall = color_vary(0xe8dcc0, seed, 0.03f);
-    color_t roof = color_vary(TERRACOTTA, seed + 4, 0.05f);
-    const float base = 0.04f;
-    mesh_box(m, INSET, 0, INSET, 2 - INSET, base, 2 - INSET, PLINTH, MARBLE_SHADE);
-    // frigidarium wing with a gabled front
-    walls(m, 0.12f, 0.12f, 0.74f, 1.0f, base, 0.44f, wall, PLINTH);
-    shape_roof(m, 0.12f, 0.12f, 0.74f, 1.0f, base + 0.44f, 0.17f, SHAPE_ROOF_GABLE_Z, 0.035f, roof, wall);
-    door(m, 0.43f, 1.0f, base, 0.11f, 0.2f, FACE_SOUTH, 1, MARBLE, 0x5a3a22);
-    win(m, 0.12f, 0.36f, base + 0.2f, 0.07f, 0.13f, FACE_WEST, 1, MARBLE, 0);
-    win(m, 0.12f, 0.76f, base + 0.2f, 0.07f, 0.13f, FACE_WEST, 1, MARBLE, 0);
-    win(m, 0.43f, 0.12f, base + 0.2f, 0.07f, 0.13f, FACE_NORTH, 1, MARBLE, 0);
-    // caldarium: flat roof, drum and dome, big lunette windows
-    walls(m, 0.74f, 0.12f, 1.88f, 1.0f, base, 0.46f, wall, PLINTH);
-    shape_roof(m, 0.74f, 0.12f, 1.88f, 1.0f, base + 0.46f, 0, SHAPE_ROOF_FLAT, 0.02f, color_scale(wall, 0.85f),
-        wall);
-    const float dx = 1.31f, dz = 0.56f;
-    mesh_cylinder(m, dx, dz, 0.31f, base + 0.48f, base + 0.58f, 10, wall, 0);
-    mesh_dome(m, dx, dz, 0.3f, base + 0.58f, 0.23f, 10, DOME);
-    float lr[] = { 0.06f, 0.06f, 0.075f, 0.0f };
-    float lh[] = { 0, 0.035f, 0.045f, 0.075f };
-    shape_lathe(m, dx, base + 0.79f, dz, lr, lh, 4, 6, MARBLE, 0);
-    for (int i = 0; i < 2; i++) {
-        float t = i ? 1.6f : 1.02f;
-        whalf_disc(m, t, 1.0f, FACE_SOUTH, 0, base + 0.26f, 0.12f, 0.003f, 6, OPENING);
-        whalf_disc(m, 1.88f, i ? 0.75f : 0.37f, FACE_EAST, 0, base + 0.26f, 0.11f, 0.003f, 6, OPENING);
-        win(m, t, 0.12f, base + 0.16f, 0.08f, 0.16f, FACE_NORTH, 1, MARBLE, 0);
+    color_t stone = color_vary(0xe2d8bc, seed, 0.03f);
+    color_t beam_c = color_vary(0xa85a3a, seed + 1, 0.05f);
+    color_t roof = color_vary(0xc0603e, seed + 2, 0.05f);
+    const float y0 = 0.05f, cy = 0.32f;
+    box_faces(m, 0.04f, 0, 0.04f, 1.96f, y0, 1.96f, color_scale(stone, 0.85f), stone, FACES_ALL | TOP_FACE);
+    // the pool: a white rim round blue water
+    box_faces(m, 0.26f, y0, 0.3f, 1.62f, y0 + 0.05f, 1.72f, stone, 0xf0ece0, FACES_ALL | TOP_FACE);
+    box_faces(m, 0.33f, y0 + 0.05f, 0.37f, 1.55f, y0 + 0.052f, 1.65f, 0x3a8ad8, 0x4a9ae8, TOP_FACE);
+    float pr[] = { 0.12f, 0.12f, 0.05f, 0.05f, 0.09f };
+    float ph[] = { 0, 0.06f, 0.08f, 0.22f, 0.25f };
+    shape_lathe(m, 0.94f, y0 + 0.05f, 1.0f, pr, ph, 5, 10, 0xe8e4d8, 2);
+    statue_figure(m, 0.94f, 1.0f, y0 + 0.3f, 0.9f, 0xe8e4d8);
+    // columns on three sides under a beam
+    for (int i = 0; i < 7; i++) {
+        float t = 0.14f + 1.68f * i / 6;
+        col(m, t, 1.86f, y0, y0 + cy, 0.03f, stone);
+        col(m, 0.14f, t, y0, y0 + cy, 0.03f, stone);
+        if (t < 1.25f) {
+            col(m, t, 0.14f, y0, y0 + cy, 0.03f, stone);
+        }
+        if (t > 0.85f) {
+            col(m, 1.86f, t, y0, y0 + cy, 0.03f, stone);
+        }
     }
+    box_faces(m, 0.1f, y0 + cy, 1.82f, 1.9f, y0 + cy + 0.07f, 1.9f, beam_c, beam_c, FACES_ALL | TOP_FACE);
+    box_faces(m, 0.1f, y0 + cy, 0.1f, 0.18f, y0 + cy + 0.07f, 1.82f, beam_c, beam_c, FACES_ALL | TOP_FACE);
+    box_faces(m, 0.18f, y0 + cy, 0.1f, 1.3f, y0 + cy + 0.07f, 0.18f, beam_c, beam_c, FACES_ALL | TOP_FACE);
+    box_faces(m, 1.82f, y0 + cy, 0.8f, 1.9f, y0 + cy + 0.07f, 1.82f, beam_c, beam_c, FACES_ALL | TOP_FACE);
+    // the bath building in the north-east corner
+    walls(m, 1.4f, 0.12f, 1.88f, 0.7f, y0, 0.4f, stone, color_scale(stone, 0.85f));
+    door(m, 1.64f, 0.7f, y0, 0.16f, 0.3f, FACE_SOUTH, 1, color_scale(stone, 1.05f), OPENING);
+    shape_roof(m, 1.37f, 0.09f, 1.91f, 0.73f, y0 + 0.4f, 0.2f, SHAPE_ROOF_GABLE_Z, 0.03f, roof, stone);
+    // shrubs in the corners
     int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 2; i++) {
-        float t = i ? 1.6f : 1.02f;
-        float z = i ? 0.75f : 0.37f;
-        wbox(m, t, 1.0f, FACE_SOUTH, -0.006f, 0.006f, base + 0.26f, base + 0.38f, 0, 0.006f, MARBLE_SHADE, MARBLE);
-        wbox(m, 1.88f, z, FACE_EAST, -0.006f, 0.006f, base + 0.26f, base + 0.37f, 0, 0.006f, MARBLE_SHADE, MARBLE);
-    }
-    // drum cornice
-    float cr[] = { 0.33f, 0.33f };
-    float ch[] = { 0, 0.02f };
-    shape_lathe(m, dx, base + 0.57f, dz, cr, ch, 2, 10, MARBLE, 0);
+    shrub(m, 0.2f, 0.2f, y0, 0.07f, 0.14f, LEAF);
+    shrub(m, 1.22f, 0.22f, y0, 0.07f, 0.16f, LEAF_DARK);
+    shrub(m, 0.2f, 1.8f, y0, 0.06f, 0.12f, LEAF);
     mesh_set_detail(m, old);
-    // furnace chimney with steam
-    mesh_box_c(m, 1.76f, 0.24f, 0.045f, 0.045f, base + 0.46f, base + 0.7f, color_vary(CLAY, seed, 0.05f), CHARRED);
-    old = mesh_set_detail(m, 1);
-    float sr[] = { 0.03f, 0.06f, 0.05f, 0.0f };
-    float sh[] = { 0, 0.04f, 0.09f, 0.12f };
-    shape_lathe(m, 1.76f, base + 0.71f, 0.23f, sr, sh, 4, 6, 0xe0e0dc, 0);
-    mesh_set_detail(m, old);
-    // palaestra: pool, colonnade on the west side, furnace and firewood on the east
-    shape_pool(m, 0.42f, 1.16f, 1.34f, 1.74f, base, 0.05f, MARBLE, 0x4a8cc0);
-    for (int i = 0; i < 3; i++) {
-        col(m, 0.26f, 1.14f + 0.33f * i, base, base + 0.3f, 0.022f, MARBLE);
-    }
-    mesh_box(m, 0.23f, base + 0.3f, 1.08f, 0.29f, base + 0.33f, 1.88f, MARBLE_SHADE, MARBLE);
-    shed_roof(m, INSET + 0.02f, 1.0f, 0.31f, 1.9f, base + 0.4f, base + 0.34f, FACE_WEST, roof);
-    walls(m, 1.52f, 1.08f, 1.88f, 1.4f, base, 0.2f, color_vary(MUDBRICK, seed, 0.05f), PLINTH);
-    shape_roof(m, 1.52f, 1.08f, 1.88f, 1.4f, base + 0.2f, 0.1f, SHAPE_ROOF_GABLE_X, 0.025f, roof, MUDBRICK);
-    wquad(m, 1.7f, 1.4f, FACE_SOUTH, -0.04f, 0.04f, base, base + 0.08f, 0.003f, 0x7a2e18);
-    whalf_disc(m, 1.7f, 1.4f, FACE_SOUTH, 0, base + 0.08f, 0.04f, 0.003f, 4, 0x7a2e18);
-    for (int i = 0; i < 2; i++) {
-        hcyl(m, 0, 1.55f, 1.86f, base + 0.035f, 1.6f + 0.07f * i, 0.033f, 5, WOOD, LOG_END);
-    }
-    hcyl(m, 0, 1.56f, 1.85f, base + 0.095f, 1.635f, 0.033f, 5, WOOD, LOG_END);
-    // low wall along the street with an opening
-    mesh_box(m, 0.31f, base, 1.88f, 0.8f, base + 0.09f, 1.93f, wall, MARBLE);
-    mesh_box(m, 1.1f, base, 1.88f, 1.93f, base + 0.09f, 1.93f, wall, MARBLE);
 }
 
 // ---------------------------------------------------------------------------------------------
 // Education
 
+/**
+ * School as the game draws it: white marble, a two-storey block on the east with arches below, a
+ * balcony and a flat roof terrace, and a lower west wing under a red-tiled roof, plants in front.
+ */
 static void school(mesh *m, unsigned int seed)
 {
-    color_t wall = color_vary(PLASTER, seed, 0.04f);
-    color_t roof = color_vary(TERRACOTTA, seed + 6, 0.06f);
-    const float x0 = 0.1f, z0 = 0.1f, x1 = 1.16f, z1 = 1.9f, wh = 0.36f;
-    mesh_flat(m, x1, INSET, 2 - INSET, 2 - INSET, 0.004f, SAND);
-    walls(m, x0, z0, x1, z1, 0, wh, wall, PLINTH);
-    shape_roof(m, x0, z0, x1, z1, wh, 0.2f, SHAPE_ROOF_GABLE_Z, 0.04f, roof, wall);
-    for (int i = 0; i < 4; i++) {
-        win(m, x0, 0.35f + 0.4f * i, 0.13f, 0.07f, 0.11f, FACE_WEST, 0, PLASTER_WARM, WOOD);
+    color_t marble = color_vary(0xeae8e0, seed, 0.02f);
+    color_t shade = color_scale(marble, 0.86f);
+    color_t roof = color_vary(0xb85a3c, seed + 1, 0.05f);
+    const float y0 = 0.045f;
+    paved_plot(m, 0.04f, 0.04f, 1.96f, 1.96f, seed + 2);
+    // the east block: two floors, a terrace on top
+    walls(m, 1.0f, 0.2f, 1.86f, 1.72f, y0, 0.5f, marble, shade);
+    for (int i = 0; i < 3; i++) {
+        door(m, 1.86f, 0.5f + 0.42f * i, y0, 0.18f, 0.34f, FACE_EAST, 1, marble, OPENING);
+        win(m, 1.86f, 0.5f + 0.42f * i, y0 + 0.62f, 0.1f, 0.16f, FACE_EAST, 1, marble, OPENING);
     }
-    win(m, 0.4f, z0, 0.13f, 0.07f, 0.11f, FACE_NORTH, 0, PLASTER_WARM, 0);
-    win(m, 0.86f, z0, 0.13f, 0.07f, 0.11f, FACE_NORTH, 0, PLASTER_WARM, 0);
-    win(m, 0.4f, z1, 0.13f, 0.07f, 0.11f, FACE_SOUTH, 0, PLASTER_WARM, 0);
-    door(m, 0.8f, z1, 0, 0.1f, 0.18f, FACE_SOUTH, 0, PLASTER_WARM, WOOD_DARK);
-    door(m, x1, 0.75f, 0, 0.1f, 0.18f, FACE_EAST, 0, PLASTER_WARM, WOOD_DARK);
-    win(m, x1, 1.55f, 0.13f, 0.07f, 0.11f, FACE_EAST, 0, PLASTER_WARM, WOOD);
-    // pergola classroom on the yard side
-    for (int i = 0; i < 4; i++) {
-        mesh_box_c(m, 1.56f, 0.2f + 0.33f * i, 0.018f, 0.018f, 0, 0.26f, WOOD, WOOD);
-    }
-    mesh_box(m, 1.53f, 0.26f, 0.16f, 1.59f, 0.29f, 1.24f, WOOD_DARK, WOOD);
-    shed_roof(m, x1, 0.14f, 1.64f, 1.26f, wh - 0.02f, 0.27f, FACE_WEST, roof);
-    // yard fence, a shade tree and a sundial
-    mesh_box(m, 1.93f - 0.02f, 0, 1.3f, 1.93f, 0.1f, 1.93f, WOOD, WOOD);
-    mesh_box(m, x1 + 0.1f, 0, 1.91f, 1.91f, 0.1f, 1.93f, WOOD, WOOD);
-    float tr[] = { 0.025f, 0.018f };
-    float th[] = { 0, 0.22f };
-    shape_lathe(m, 1.62f, 0, 1.62f, tr, th, 2, 5, WOOD_DARK, 0);
-    float cr[] = { 0.06f, 0.17f, 0.16f, 0.09f, 0.0f };
-    float ch[] = { 0, 0.06f, 0.14f, 0.2f, 0.23f };
-    shape_lathe(m, 1.62f, 0.17f, 1.62f, cr, ch, 5, 8, color_vary(LEAF, seed, 0.1f), 0);
+    door(m, 1.43f, 1.72f, y0, 0.2f, 0.34f, FACE_SOUTH, 1, marble, OPENING);
+    box_faces(m, 0.98f, y0 + 0.5f, 0.18f, 1.88f, y0 + 0.56f, 1.74f, shade, marble, FACES_ALL);
+    walls(m, 1.04f, 0.24f, 1.82f, 1.5f, y0 + 0.56f, 0.4f, marble, shade);
+    win(m, 1.43f, 1.5f, y0 + 0.64f, 0.14f, 0.2f, FACE_SOUTH, 1, marble, OPENING);
+    // balcony on the south of the upper floor
+    box_faces(m, 1.04f, y0 + 0.56f, 1.5f, 1.82f, y0 + 0.66f, 1.72f, shade, marble, FACES_ALL | TOP_FACE);
+    box_faces(m, 1.0f, y0 + 0.96f, 0.2f, 1.86f, y0 + 1.02f, 1.54f, shade, marble, FACES_ALL | TOP_FACE);
     int old = mesh_set_detail(m, 1);
-    float sr[] = { 0.03f, 0.022f, 0.022f, 0.04f };
-    float sh[] = { 0, 0.02f, 0.09f, 0.1f };
-    shape_lathe(m, 1.36f, 0, 1.72f, sr, sh, 4, 6, MARBLE_SHADE, 2);
-    // the master's chair, a board, benches with pupils
-    mesh_box(m, 1.3f, 0, 0.2f, 1.38f, 0.07f, 0.27f, WOOD, WOOD);
-    mesh_box(m, 1.3f, 0.07f, 0.2f, 1.38f, 0.2f, 0.215f, WOOD_DARK, WOOD);
-    person(m, 1.34f, 0.24f, 0.05f, 0.19f, 0xe8e2d4);
-    mesh_box(m, 1.44f, 0.06f, 0.2f, 1.5f, 0.2f, 0.21f, 0x3e3a30, 0x3e3a30);
-    for (int r = 0; r < 3; r++) {
-        float z = 0.52f + 0.22f * r;
-        mesh_box(m, 1.22f, 0, z - 0.02f, 1.5f, 0.045f, z + 0.02f, WOOD, WOOD);
-        for (int k = 0; k < 2; k++) {
-            if (r != 1 || k == 0) {
-                person(m, 1.29f + 0.13f * k + 0.03f * r, z, 0.04f, 0.13f, tunic(seed, r * 2 + k));
-            }
-        }
-    }
+    box_faces(m, 1.2f, y0 + 1.02f, 0.4f, 1.5f, y0 + 1.12f, 0.8f, shade, marble, FACES_ALL | TOP_FACE);
+    mesh_set_detail(m, old);
+    // the west wing under a tiled roof
+    walls(m, 0.14f, 0.5f, 1.0f, 1.72f, y0, 0.44f, marble, shade);
+    door(m, 0.57f, 1.72f, y0, 0.16f, 0.3f, FACE_SOUTH, 0, marble, OPENING);
+    win(m, 0.3f, 1.72f, y0 + 0.16f, 0.12f, 0.14f, FACE_SOUTH, 0, marble, OPENING);
+    win(m, 0.84f, 1.72f, y0 + 0.16f, 0.12f, 0.14f, FACE_SOUTH, 0, marble, OPENING);
+    shape_roof(m, 0.1f, 0.46f, 1.0f, 1.76f, y0 + 0.44f, 0.24f, SHAPE_ROOF_GABLE_Z, 0.03f, roof, marble);
+    // plants and a bench in front
+    old = mesh_set_detail(m, 1);
+    shrub(m, 0.9f, 1.84f, y0, 0.07f, 0.16f, LEAF_DARK);
+    shrub(m, 1.05f, 1.86f, y0, 0.06f, 0.2f, LEAF);
+    mesh_box(m, 0.3f, y0, 1.8f, 0.62f, y0 + 0.06f, 1.88f, shade, marble);
     mesh_set_detail(m, old);
 }
 
@@ -856,105 +740,63 @@ static void library(mesh *m, unsigned int seed)
 // ---------------------------------------------------------------------------------------------
 // Prefecture, engineers and mission
 
+/**
+ * Prefecture as the game draws it: a small dark timber watch house with a hipped tiled roof, an open
+ * front with the prefects' gear, a red banner on a tall pole, on a paved plot.
+ */
 static void prefecture(mesh *m, unsigned int seed)
 {
-    color_t wall = color_vary(PLASTER, seed, 0.04f);
-    color_t roof = color_vary(TERRACOTTA, seed + 5, 0.05f);
-    mesh_flat(m, INSET, INSET, 1 - INSET, 1 - INSET, 0.004f, PAVING);
-    walls(m, 0.1f, 0.12f, 0.64f, 0.62f, 0, 0.34f, wall, PLINTH);
-    shape_roof(m, 0.1f, 0.12f, 0.64f, 0.62f, 0.34f, 0.16f, SHAPE_ROOF_GABLE_Z, 0.035f, roof, wall);
-    // watch tower
-    walls(m, 0.6f, 0.1f, 0.9f, 0.42f, 0, 0.5f, wall, PLINTH);
-    shape_roof(m, 0.6f, 0.1f, 0.9f, 0.42f, 0.5f, 0.13f, SHAPE_ROOF_HIP, 0.035f, roof, wall);
-    win(m, 0.75f, 0.42f, 0.38f, 0.05f, 0.08f, FACE_SOUTH, 1, PLASTER_WARM, 0);
-    win(m, 0.9f, 0.26f, 0.38f, 0.05f, 0.08f, FACE_EAST, 1, PLASTER_WARM, 0);
-    win(m, 0.75f, 0.1f, 0.38f, 0.05f, 0.08f, FACE_NORTH, 1, PLASTER_WARM, 0);
-    win(m, 0.6f, 0.26f, 0.38f, 0.05f, 0.08f, FACE_WEST, 1, PLASTER_WARM, 0);
-    win(m, 0.9f, 0.26f, 0.14f, 0.055f, 0.09f, FACE_EAST, 0, PLASTER_WARM, RED_CLOTH);
-    door(m, 0.32f, 0.62f, 0, 0.1f, 0.19f, FACE_SOUTH, 1, STONE, 0x7a2a22);
-    win(m, 0.1f, 0.26f, 0.13f, 0.06f, 0.1f, FACE_WEST, 0, PLASTER_WARM, RED_CLOTH);
-    win(m, 0.1f, 0.48f, 0.13f, 0.06f, 0.1f, FACE_WEST, 0, PLASTER_WARM, RED_CLOTH);
-    win(m, 0.3f, 0.12f, 0.13f, 0.06f, 0.1f, FACE_NORTH, 0, PLASTER_WARM, RED_CLOTH);
+    color_t timber = color_vary(0x7a5a3c, seed, 0.04f);
+    color_t roof = color_vary(0xb0603a, seed + 1, 0.05f);
+    const float y0 = 0.045f;
+    paved_plot(m, 0.04f, 0.04f, 0.96f, 0.96f, seed + 2);
+    box_faces(m, 0.28f, y0, 0.24f, 0.78f, y0 + 0.36f, 0.74f, timber, timber, FACES_ALL);
+    door(m, 0.53f, 0.74f, y0, 0.24f, 0.26f, FACE_SOUTH, 1, color_scale(timber, 1.2f), OPENING);
+    shape_roof(m, 0.24f, 0.2f, 0.82f, 0.78f, y0 + 0.36f, 0.2f, SHAPE_ROOF_HIP, 0.04f, roof, roof);
     int old = mesh_set_detail(m, 1);
-    box_faces(m, 0.592f, 0.33f, 0.092f, 0.908f, 0.35f, 0.428f, RED_CLOTH, RED_CLOTH, FACES_ALL);
+    // buckets and axes in the doorway
+    bucket(m, 0.47f, 0.7f, y0, 0.03f, 0x8a6a42);
+    bucket(m, 0.59f, 0.7f, y0, 0.03f, 0x8a6a42);
+    beam(m, v3(0.52f, y0, 0.71f), v3(0.54f, y0 + 0.18f, 0.7f), 0.012f, WOOD_DARK);
     mesh_set_detail(m, old);
-    // water cart: a barrel on two wheels
-    wheel_x(m, 0.655f, 0.075f, 0.68f, 0.075f, 0.016f, WOOD);
-    wheel_x(m, 0.885f, 0.075f, 0.68f, 0.075f, 0.016f, WOOD);
-    mesh_box(m, 0.67f, 0.09f, 0.56f, 0.87f, 0.115f, 0.82f, WOOD_DARK, WOOD);
-    hcyl(m, 1, 0.58f, 0.8f, 0.2f, 0.77f, 0.08f, 8, WOOD, WOOD_DARK);
-    old = mesh_set_detail(m, 1);
-    hcyl(m, 1, 0.62f, 0.635f, 0.2f, 0.77f, 0.084f, 8, IRON, 0);
-    hcyl(m, 1, 0.745f, 0.76f, 0.2f, 0.77f, 0.084f, 8, IRON, 0);
-    beam(m, v3(0.71f, 0.1f, 0.82f), v3(0.71f, 0.035f, 0.93f), 0.008f, WOOD);
-    beam(m, v3(0.83f, 0.1f, 0.82f), v3(0.83f, 0.035f, 0.93f), 0.008f, WOOD);
-    beam(m, v3(0.64f, 0.075f, 0.68f), v3(0.9f, 0.075f, 0.68f), 0.008f, WOOD_DARK);
-    // fire buckets and a ladder
-    for (int i = 0; i < 4; i++) {
-        bucket(m, 0.14f + 0.08f * i, 0.74f, 0, 0.026f, LEATHER);
-    }
-    mesh_box(m, 0.1f, 0.0f, 0.8f, 0.46f, 0.02f, 0.84f, WOOD_DARK, WOOD);
-    beam(m, v3(0.48f, 0, 0.75f), v3(0.48f, 0.33f, 0.635f), 0.007f, WOOD);
-    beam(m, v3(0.58f, 0, 0.75f), v3(0.58f, 0.33f, 0.635f), 0.007f, WOOD);
-    for (int i = 1; i < 5; i++) {
-        float t = i / 5.0f;
-        beam(m, v3(0.48f, 0.33f * t, 0.75f - 0.115f * t), v3(0.58f, 0.33f * t, 0.75f - 0.115f * t), 0.005f, WOOD);
-    }
-    mesh_set_detail(m, old);
-    shape_flag(m, 0.12f, 0.9f, 0, 0.62f, WOOD_DARK, RED_CLOTH);
+    // a post in front, the banner pole behind the roof
+    beam(m, v3(0.62f, y0, 0.9f), v3(0.62f, y0 + 0.28f, 0.9f), 0.025f, 0x3a3028);
+    shape_flag(m, 0.42f, 0.4f, y0 + 0.4f, 0.75f, WOOD_DARK, 0xc02a20);
 }
 
+/**
+ * Engineer's post as the game draws it: a square cream stone office with columns along its south
+ * and east fronts, a flat roof with a red-tiled cornice, steps up on the south side and a blue flag.
+ */
 static void engineers_post(mesh *m, unsigned int seed)
 {
-    color_t wall = color_vary(PLASTER_WARM, seed, 0.05f);
-    color_t roof = color_vary(TERRACOTTA_DARK, seed + 7, 0.05f);
-    mesh_flat(m, INSET, INSET, 1 - INSET, 1 - INSET, 0.004f, EARTH);
-    walls(m, 0.1f, 0.36f, 0.6f, 0.9f, 0, 0.34f, wall, PLINTH);
-    shape_roof(m, 0.1f, 0.36f, 0.6f, 0.9f, 0.34f, 0.16f, SHAPE_ROOF_GABLE_Z, 0.035f, roof, wall);
-    door(m, 0.6f, 0.64f, 0, 0.1f, 0.18f, FACE_EAST, 0, WOOD, WOOD_DARK);
-    win(m, 0.1f, 0.5f, 0.13f, 0.065f, 0.1f, FACE_WEST, 0, WOOD, WOOD);
-    win(m, 0.1f, 0.76f, 0.13f, 0.065f, 0.1f, FACE_WEST, 0, WOOD, WOOD);
-    win(m, 0.35f, 0.9f, 0.13f, 0.065f, 0.1f, FACE_SOUTH, 0, WOOD, WOOD);
-    win(m, 0.35f, 0.36f, 0.13f, 0.065f, 0.1f, FACE_NORTH, 0, WOOD, WOOD);
-    // treadwheel crane
-    wheel_x(m, 0.78f, 0.14f, 0.2f, 0.13f, 0.06f, WOOD);
-    vec3 apex = v3(0.78f, 0.7f, 0.2f);
-    beam(m, v3(0.66f, 0, 0.12f), apex, 0.013f, WOOD);
-    beam(m, v3(0.9f, 0, 0.12f), apex, 0.013f, WOOD);
-    beam(m, v3(0.78f, 0, 0.07f), apex, 0.011f, WOOD_DARK);
-    vec3 tip = v3(0.8f, 0.76f, 0.56f);
-    beam(m, v3(0.78f, 0.62f, 0.17f), tip, 0.012f, WOOD);
+    color_t stone = color_vary(0xdccfaa, seed, 0.03f);
+    color_t top = color_vary(0xe8dcc0, seed + 1, 0.03f);
+    color_t tile = color_vary(0xb0503a, seed + 2, 0.05f);
+    const float y0 = 0.045f, x0 = 0.14f, z0 = 0.12f, x1 = 0.86f, z1 = 0.78f, yc = 0.46f;
+    paved_plot(m, 0.04f, 0.04f, 0.96f, 0.96f, seed + 3);
+    box_faces(m, x0 - 0.04f, y0, z0 - 0.04f, x1 + 0.04f, y0 + 0.07f, z1 + 0.04f, color_scale(stone, 0.85f), stone,
+        FACES_ALL | TOP_FACE);
+    shape_stairs(m, 0.24f, z1 + 0.04f, 0.46f, 0.94f, y0, y0 + 0.07f, FACE_SOUTH, 3, stone);
+    // the office behind the columns
+    walls(m, x0 + 0.06f, z0, x1 - 0.06f, z1 - 0.06f, y0 + 0.07f, yc - y0 - 0.07f, color_scale(stone, 0.92f), stone);
+    door(m, 0.4f, z1 - 0.06f, y0 + 0.07f, 0.12f, 0.26f, FACE_SOUTH, 1, stone, OPENING);
+    for (int i = 0; i < 5; i++) {
+        float t = (float) i / 4;
+        col(m, x0 + 0.02f + (x1 - x0 - 0.04f) * t, z1 - 0.02f, y0 + 0.07f, yc, 0.022f, stone);
+        if (i < 4) {
+            col(m, x1 - 0.02f, z0 + 0.02f + (z1 - z0 - 0.04f) * t, y0 + 0.07f, yc, 0.022f, stone);
+        }
+    }
+    // entablature, the red cornice and the flat roof
+    box_faces(m, x0, yc, z0, x1, yc + 0.07f, z1, color_scale(stone, 0.9f), stone, FACES_ALL);
+    box_faces(m, x0 - 0.025f, yc + 0.07f, z0 - 0.025f, x1 + 0.025f, yc + 0.1f, z1 + 0.025f, tile, top,
+        FACES_ALL | TOP_FACE);
     int old = mesh_set_detail(m, 1);
-    beam(m, tip, v3(0.8f, 0.3f, 0.56f), 0.003f, 0xc8b488);
-    beam(m, apex, tip, 0.003f, 0xc8b488);
-    mesh_box_c(m, 0.8f, 0.56f, 0.012f, 0.012f, 0.73f, 0.76f, IRON, IRON);
+    box_faces(m, x0 + 0.05f, yc + 0.1f, z0 + 0.05f, x1 - 0.05f, yc + 0.12f, z1 - 0.05f, color_scale(top, 0.9f),
+        color_scale(top, 0.96f), FACES_ALL | TOP_FACE);
     mesh_set_detail(m, old);
-    mesh_box_c(m, 0.8f, 0.56f, 0.035f, 0.035f, 0.24f, 0.3f, color_scale(STONE_BLOCK, 1.1f), SANDSTONE);
-    // timber stack and cut stone
-    for (int i = 0; i < 3; i++) {
-        hcyl(m, 1, 0.62f, 0.92f, 0.036f, 0.69f + 0.08f * i, 0.036f, 6, WOOD, LOG_END);
-    }
-    hcyl(m, 1, 0.63f, 0.91f, 0.1f, 0.73f, 0.036f, 6, WOOD, LOG_END);
-    hcyl(m, 1, 0.64f, 0.9f, 0.1f, 0.81f, 0.036f, 6, WOOD, LOG_END);
-    mesh_box(m, 0.12f, 0, 0.1f, 0.24f, 0.07f, 0.2f, STONE_BLOCK, SANDSTONE);
-    mesh_box(m, 0.26f, 0, 0.12f, 0.36f, 0.06f, 0.22f, STONE_BLOCK, SANDSTONE);
-    mesh_box(m, 0.14f, 0.07f, 0.12f, 0.23f, 0.13f, 0.19f, STONE_BLOCK, SANDSTONE);
-    // workbench with tools, and a groma for surveying
-    mesh_box(m, 0.38f, 0, 0.24f, 0.56f, 0.07f, 0.31f, WOOD_DARK, WOOD);
-    old = mesh_set_detail(m, 1);
-    mesh_box(m, 0.4f, 0.07f, 0.26f, 0.48f, 0.075f, 0.28f, IRON, IRON);
-    mesh_box(m, 0.5f, 0.07f, 0.26f, 0.52f, 0.09f, 0.29f, WOOD, WOOD);
-    beam(m, v3(0.5f, 0, 0.13f), v3(0.5f, 0.26f, 0.13f), 0.006f, WOOD_DARK);
-    beam(m, v3(0.44f, 0.26f, 0.13f), v3(0.56f, 0.26f, 0.13f), 0.004f, WOOD_DARK);
-    beam(m, v3(0.5f, 0.26f, 0.07f), v3(0.5f, 0.26f, 0.19f), 0.004f, WOOD_DARK);
-    for (int i = 0; i < 4; i++) {
-        float px = 0.5f + (i == 0 ? -0.06f : (i == 1 ? 0.06f : 0.0f));
-        float pz = 0.13f + (i == 2 ? -0.06f : (i == 3 ? 0.06f : 0.0f));
-        beam(m, v3(px, 0.26f, pz), v3(px, 0.17f, pz), 0.002f, 0x2a2420);
-        mesh_box_c(m, px, pz, 0.006f, 0.006f, 0.15f, 0.17f, IRON, IRON);
-    }
-    person(m, 0.45f, 0.18f, 0, 0.2f, 0x8a6a3e);
-    mesh_set_detail(m, old);
+    shape_flag(m, 0.3f, 0.3f, yc + 0.1f, 0.5f, WOOD_DARK, 0x2a44c8);
 }
 
 static void mission_post(mesh *m, unsigned int seed)
@@ -1449,15 +1291,15 @@ int models_services(mesh *out, const building *b)
 {
     unsigned int seed = (unsigned int) b->id * 747796405u + 12345u;
     switch (b->type) {
-        case BUILDING_DOCTOR: doctor(out, seed); return MODEL_ROTATABLE;
-        case BUILDING_HOSPITAL: hospital(out, seed); return MODEL_ROTATABLE;
-        case BUILDING_BATHHOUSE: bathhouse(out, seed); return MODEL_ROTATABLE;
-        case BUILDING_BARBER: barber(out, seed); return MODEL_ROTATABLE;
-        case BUILDING_SCHOOL: school(out, seed); return MODEL_ROTATABLE;
+        case BUILDING_DOCTOR: doctor(out, seed); return MODEL_FIXED;
+        case BUILDING_HOSPITAL: hospital(out, seed); return MODEL_FIXED;
+        case BUILDING_BATHHOUSE: bathhouse(out, seed); return MODEL_FIXED;
+        case BUILDING_BARBER: barber(out, seed); return MODEL_FIXED;
+        case BUILDING_SCHOOL: school(out, seed); return MODEL_FIXED;
         case BUILDING_ACADEMY: academy(out, seed); return MODEL_ROTATABLE;
         case BUILDING_LIBRARY: library(out, seed); return MODEL_ROTATABLE;
-        case BUILDING_PREFECTURE: prefecture(out, seed); return MODEL_ROTATABLE;
-        case BUILDING_ENGINEERS_POST: engineers_post(out, seed); return MODEL_ROTATABLE;
+        case BUILDING_PREFECTURE: prefecture(out, seed); return MODEL_FIXED;
+        case BUILDING_ENGINEERS_POST: engineers_post(out, seed); return MODEL_FIXED;
         case BUILDING_MISSION_POST: mission_post(out, seed); return MODEL_ROTATABLE;
         case BUILDING_NATIVE_HUT: native_hut(out, seed); return MODEL_ROTATABLE;
         case BUILDING_NATIVE_MEETING: native_meeting(out, seed); return MODEL_ROTATABLE;

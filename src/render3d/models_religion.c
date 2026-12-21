@@ -2,6 +2,8 @@
 
 #include "models_internal.h"
 
+#define PI_F 3.14159265f
+
 enum { GOD_CERES, GOD_NEPTUNE, GOD_MERCURY, GOD_MARS, GOD_VENUS };
 enum { COL_TUSCAN, COL_DORIC, COL_IONIC, COL_CORINTHIAN };
 enum { POSE_ORATOR, POSE_SPEAR, POSE_TRIDENT, POSE_CADUCEUS, POSE_TORCH, POSE_VENUS, POSE_VICTORY, POSE_PLAIN };
@@ -647,6 +649,133 @@ static void stoa_wing(mesh *m, float x0, float z0, float x1, float z1, int open,
     // fascia along the low edge
     mesh_quad_out(m, p[2], p[3], q[3], q[2], mid, color_scale(roof, 0.7f));
     mesh_set_detail(m, old);
+}
+
+/**
+ * Shrine of a small temple, facing south: a stepped podium, a tall cella with two columns between
+ * the side walls of its porch, a gabled roof with a pediment (rounded for Venus), stairs in front.
+ * (cx, cz) is the middle of the cella's front.
+ */
+static void shrine(mesh *m, float cx, float cz, float width, float depth, color_t wall, color_t roof, int rounded)
+{
+    color_t shade = color_scale(wall, 0.88f);
+    float x0 = cx - width / 2, x1 = cx + width / 2, z0 = cz - depth, z1 = cz;
+    const float y_pod = 0.3f, y_top = 1.02f, y_ent = 1.12f, ridge = 1.4f;
+    // podium in two steps
+    mesh_box(m, x0 - 0.12f, 0.04f, z0 - 0.12f, x1 + 0.12f, 0.16f, z1 + 0.02f, shade, wall);
+    mesh_box(m, x0 - 0.05f, 0.16f, z0 - 0.05f, x1 + 0.05f, y_pod, z1, shade, wall);
+    shape_stairs(m, x0 + 0.04f, z1, x1 - 0.04f, z1 + 0.3f, 0.04f, y_pod, FACE_SOUTH, 5, wall);
+    // the cella behind the porch, the porch's side walls, two columns
+    float zp = z1 - depth * 0.36f; // front wall of the cella
+    mesh_box(m, x0, y_pod, z0, x1, y_top, zp, wall, wall);
+    mesh_box(m, x0, y_pod, zp, x0 + 0.08f, y_top, z1 - 0.02f, wall, wall);
+    mesh_box(m, x1 - 0.08f, y_pod, zp, x1, y_top, z1 - 0.02f, wall, wall);
+    wall_quad(m, cx, zp, FACE_SOUTH, -width * 0.22f, width * 0.22f, y_pod, y_top - 0.2f, 0.004f, 0x262220);
+    for (int i = 0; i < 2; i++) {
+        column(m, cx + (i ? 1 : -1) * width * 0.18f, z1 - 0.06f, y_pod, y_top, 0.045f, COL_IONIC, wall);
+    }
+    // entablature and roof with its pediment over the porch
+    mesh_box(m, x0 - 0.02f, y_top, z0 - 0.02f, x1 + 0.02f, y_ent, z1 + 0.01f, shade, wall);
+    if (!rounded) {
+        shape_roof(m, x0 - 0.03f, z0 - 0.03f, x1 + 0.03f, z1 + 0.04f, y_ent, ridge - y_ent, SHAPE_ROOF_GABLE_Z, 0.03f,
+            roof, wall);
+    } else {
+        // a vaulted roof, its curved end over the porch
+        const int n = 7;
+        float hw = width / 2 + 0.03f;
+        for (int i = 0; i < n; i++) {
+            float a0 = PI_F * i / n, a1 = PI_F * (i + 1) / n;
+            float xa = cx - cosf(a0) * hw, xb = cx - cosf(a1) * hw;
+            float ya = y_ent + sinf(a0) * (ridge - y_ent - 0.05f), yb = y_ent + sinf(a1) * (ridge - y_ent - 0.05f);
+            vec3 inside = v3(cx, y_ent, (z0 + z1) / 2);
+            mesh_quad_out(m, v3(xa, ya, z0 - 0.03f), v3(xb, yb, z0 - 0.03f), v3(xb, yb, z1 + 0.04f),
+                v3(xa, ya, z1 + 0.04f), inside, roof);
+            mesh_tri_out(m, v3(cx, y_ent, z1 + 0.035f), v3(xa, ya, z1 + 0.035f), v3(xb, yb, z1 + 0.035f),
+                v3(cx, y_ent, z0), wall);
+            mesh_tri_out(m, v3(cx, y_ent, z0 - 0.025f), v3(xa, ya, z0 - 0.025f), v3(xb, yb, z0 - 0.025f),
+                v3(cx, y_ent, z1), wall);
+        }
+    }
+    int old = mesh_set_detail(m, 1);
+    acroterion(m, cx, ridge, z1 + 0.04f, 0.05f, GOLD);
+    mesh_set_detail(m, old);
+}
+
+/** Pedestal block for a small temple's sign: a relief on its south face */
+static void sign_block(mesh *m, float cx, float cz, float hw, float hd, float h, color_t stone)
+{
+    color_t shade = color_scale(stone, 0.88f);
+    mesh_box_c(m, cx, cz, hw + 0.02f, hd + 0.02f, 0.04f, 0.08f, shade, shade);
+    mesh_box_c(m, cx, cz, hw, hd, 0.08f, h - 0.03f, stone, stone);
+    mesh_box_c(m, cx, cz, hw + 0.015f, hd + 0.015f, h - 0.03f, h, shade, stone);
+}
+
+/**
+ * Small temple as the game draws it: a little shrine on a round pink-paved yard, with the god's sign
+ * beside it (Ceres' sheaf, Neptune's ship, Mercury's coin carved on a block; Mars and Venus as tall
+ * statues).
+ */
+static void small_temple(mesh *m, int god, unsigned int seed)
+{
+    static const color_t ROOFS[5] = { 0x3c6a4c, 0x4a5a8c, 0xd8a432, 0x4c4c54, 0xc4442e };
+    color_t marble = color_vary(god == GOD_MARS ? 0xd8b4a4 : (god == GOD_NEPTUNE ? 0xdce2e6 : 0xdcd8cc), seed, 0.02f);
+    color_t roof = color_vary(ROOFS[god], seed + 1, 0.04f);
+    // gravel round the yard, the pink brick paving with rounded corners
+    mesh_box(m, 0.03f, 0, 0.03f, 1.97f, 0.03f, 1.97f, 0x8a8070, color_vary(0xa49a84, seed + 2, 0.03f));
+    color_t brick = color_vary(0xc0806a, seed + 3, 0.04f);
+    mesh_box(m, 0.22f, 0.03f, 0.1f, 1.78f, 0.04f, 1.9f, brick, brick);
+    mesh_box(m, 0.1f, 0.03f, 0.22f, 1.9f, 0.04f, 1.78f, brick, brick);
+    int first = m->count;
+    switch (god) {
+        case GOD_CERES:
+            shrine(m, 0.65f, 1.14f, 0.66f, 0.76f, marble, roof, 0);
+            sign_block(m, 1.48f, 1.25f, 0.2f, 0.17f, 0.38f, color_vary(0xe8e4d8, seed + 4, 0.02f));
+            wall_quad(m, 1.48f, 1.42f, FACE_SOUTH, -0.1f, 0.1f, 0.14f, 0.3f, 0.004f, 0x4a8a3a);
+            break;
+        case GOD_NEPTUNE:
+            shrine(m, 1.05f, 1.02f, 0.66f, 0.72f, marble, roof, 0);
+            sign_block(m, 0.98f, 1.68f, 0.2f, 0.17f, 0.4f, color_vary(0xc8dce6, seed + 4, 0.02f));
+            wall_quad(m, 0.98f, 1.85f, FACE_SOUTH, -0.13f, 0.13f, 0.12f, 0.3f, 0.004f, 0x6a4a32);
+            break;
+        case GOD_MERCURY:
+            shrine(m, 1.3f, 1.02f, 0.62f, 0.72f, marble, roof, 0);
+            sign_block(m, 0.72f, 1.5f, 0.22f, 0.17f, 0.42f, color_vary(0xe4dccc, seed + 4, 0.02f));
+            {
+                float pr[] = { 0.12f, 0.12f, 0.1f };
+                float ph[] = { 0, 0.012f, 0.02f };
+                int t0 = m->count;
+                shape_lathe(m, 0.0f, 0, 0.0f, pr, ph, 3, 12, 0xc07a2a, 2);
+                // stand the coin up on the block's south face
+                for (int i = t0; i < m->count; i++) {
+                    r3d_vertex *v = &m->v[i];
+                    float y = v->y, z = v->z;
+                    v->x += 0.72f;
+                    v->y = 0.25f - z;
+                    v->z = 1.672f + y;
+                    vec3 n = m->vertex_normals[i];
+                    m->vertex_normals[i] = v3(n.x, -n.z, n.y);
+                }
+                for (int t = t0 / 3; t < m->count / 3; t++) {
+                    vec3 n = m->normals[t];
+                    m->normals[t] = v3(n.x, -n.z, n.y);
+                }
+            }
+            break;
+        case GOD_MARS:
+            shrine(m, 0.68f, 0.7f, 0.66f, 0.74f, marble, roof, 0);
+            mesh_turn(m, first, 1, 0.68f, 0.7f);
+            pedestal(m, 1.62f, 1.1f, 0.04f, 0.2f, 0.2f, 0.32f, color_vary(0xd8b4a4, seed + 4, 0.02f));
+            statue_fig(m, 1.62f, 1.1f, 0.36f, 1.35f, MARBLE, POSE_SPEAR, 2, MARBLE_SHADE);
+            // the big shield held in front of him
+            mesh_box(m, 1.5f, 0.42f, 1.24f, 1.74f, 0.98f, 1.28f, MARBLE_SHADE, MARBLE);
+            mesh_box(m, 1.6f, 0.62f, 1.28f, 1.64f, 0.78f, 1.3f, MARBLE_SHADE, MARBLE_SHADE);
+            break;
+        default:
+            shrine(m, 0.78f, 1.0f, 0.64f, 0.7f, marble, roof, 1);
+            pedestal(m, 1.58f, 1.1f, 0.04f, 0.18f, 0.18f, 0.3f, marble);
+            statue_fig(m, 1.58f, 1.1f, 0.34f, 1.05f, MARBLE, POSE_VENUS, 3, MARBLE_SHADE);
+            break;
+    }
 }
 
 static void temple(mesh *m, int size, int god, color_t accent, int large, unsigned int seed)
@@ -1675,8 +1804,8 @@ int models_religion(mesh *out, const building *b)
         case BUILDING_SMALL_TEMPLE_CERES: case BUILDING_SMALL_TEMPLE_NEPTUNE:
         case BUILDING_SMALL_TEMPLE_MERCURY: case BUILDING_SMALL_TEMPLE_MARS:
         case BUILDING_SMALL_TEMPLE_VENUS:
-            temple(out, size, god_of(b->type), god_color(b->type), 0, seed);
-            return MODEL_ROTATABLE;
+            small_temple(out, god_of(b->type), seed);
+            return MODEL_FIXED;
         case BUILDING_LARGE_TEMPLE_CERES: case BUILDING_LARGE_TEMPLE_NEPTUNE:
         case BUILDING_LARGE_TEMPLE_MERCURY: case BUILDING_LARGE_TEMPLE_MARS:
         case BUILDING_LARGE_TEMPLE_VENUS:

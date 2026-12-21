@@ -149,7 +149,7 @@ static void check_art(const char *dir)
 }
 #endif
 
-// RENDER3D_IMAGES=<group>[,<group>...]: writes the pictures of these image groups (for looking at)
+// RENDER3D_IMAGES=<group>[:<count>][,...]: writes the pictures of these image groups (for looking at)
 static void dump_images(const char *dir)
 {
     const char *list = getenv("RENDER3D_IMAGES");
@@ -164,6 +164,9 @@ static void dump_images(const char *dir)
         int count = tok[0] == 'i' ? 1 : (group + 1 < 400 ? image_group(group + 1) - first : 1);
         if (count <= 0 || count > 64) {
             count = 12;
+        }
+        if (strchr(tok, ':')) {
+            count = atoi(strchr(tok, ':') + 1); // <group>:<count>
         }
         for (int i = 0; i < count; i++) {
             const r3d_texture *t = texture3d_get(first + i);
@@ -588,7 +591,8 @@ static void compose_2d(const building *b, color_t *pixels, int w, int h, int xd,
 
 static void compare_building(const building *b, const char *dir)
 {
-    int size = b->size;
+    // the picture's own footprint (a warehouse's picture covers one of its nine tiles)
+    int size = map_property_multi_tile_size(b->grid_offset);
     int image_id = map_image_at(b->grid_offset);
     const image *img = image_get(image_id);
     if (!img || img->width <= 0) {

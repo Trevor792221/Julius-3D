@@ -35,6 +35,8 @@
 #define CHECK_INTERVAL_MILLIS 200
 #define MAX_BUILDING_TILES 5
 #define DETAIL_DISTANCE 28.0f
+
+static int solo_building; // only this building is shown, with nothing round it (comparing it with its picture)
 #define SHADOW_PIXEL_DISTANCE 24.0f
 
 // triangles of a chunk that share a texture
@@ -1058,6 +1060,9 @@ static void add_tile_features(chunk *c, int x, int y)
     if (terrain & TERRAIN_BUILDING) {
         return; // buildings are added separately
     }
+    if (solo_building && (terrain & (TERRAIN_WALL | TERRAIN_AQUEDUCT | TERRAIN_TREE | TERRAIN_ROCK | TERRAIN_SHRUB))) {
+        return; // nothing in the way of the building on its own
+    }
     // how the art may be fitted: 0 = do not use the art, else the allowed turns
     int fit = 0x1;
     if (map_is_bridge(grid_offset)) {
@@ -1181,8 +1186,6 @@ static void add_flat_building(chunk *c, const building *b)
     emit_model(c, m, (float) b->x, base, (float) b->y, 0, size / 2.0f, size / 2.0f, 1, 0, size, 0);
 }
 
-static int solo_building;
-
 void scene3d_set_solo_building(int building_id)
 {
     solo_building = building_id;
@@ -1264,7 +1267,7 @@ static void add_buildings(void)
             }
         }
         const artmap_palette *palette = 0;
-        if (scene.palette && has_art && one_image) {
+        if (scene.palette && has_art && one_image && !model_has_picture_colors(b->type)) {
             unsigned int signature = (unsigned int) b->type * 131u + (unsigned int) b->subtype.house_level;
             palette = matched_palette(&arts[0], m, (float) b->x, (float) b->y, size / 2.0f, signature, 0.45f);
         }
@@ -2270,7 +2273,7 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
         for (int b = 0; b < c->batch_count; b++) {
             const batch *tb = &c->batches[b];
             // small detail is only drawn near the camera
-            if (tb->count && (!(tb->detail & BATCH_DETAIL) || order[i].distance < DETAIL_DISTANCE)) {
+            if (tb->count && (!(tb->detail & BATCH_DETAIL) || solo_building || order[i].distance < DETAIL_DISTANCE)) {
                 if (baked && tb->baked_capacity >= tb->count) {
                     r3d_set_vertex_light(tb->baked);
                 }

@@ -11,7 +11,7 @@ static vec3 sun_direction(void)
     static vec3 sun;
     static int initialized;
     if (!initialized) {
-        sun = v3_normalize(v3(-0.5f, 0.74f, 0.36f));
+        sun = v3_normalize(v3(-0.3f, 0.7f, 0.62f));
         initialized = 1;
     }
     return sun;
@@ -469,6 +469,29 @@ void mesh_emit(mesh *dst, const mesh *src, float dx, float dy, float dz, int qua
 void mesh_emit_yaw(mesh *dst, const mesh *src, float dx, float dy, float dz, float yaw)
 {
     emit_transformed(dst, src, cosf(yaw), sinf(yaw), 0, 0, dx, dy, dz);
+}
+
+void mesh_turn(mesh *m, int first_vertex, int quarter_turns, float pivot_x, float pivot_z)
+{
+    static const float COS[4] = { 1, 0, -1, 0 };
+    static const float SIN[4] = { 0, 1, 0, -1 };
+    int q = ((quarter_turns % 4) + 4) % 4;
+    if (!q) {
+        return;
+    }
+    float ca = COS[q], sa = SIN[q];
+    first_vertex -= first_vertex % 3;
+    for (int i = first_vertex; i < m->count; i++) {
+        float x = m->v[i].x - pivot_x, z = m->v[i].z - pivot_z;
+        m->v[i].x = x * ca + z * sa + pivot_x;
+        m->v[i].z = -x * sa + z * ca + pivot_z;
+        vec3 n = m->vertex_normals[i];
+        m->vertex_normals[i] = v3(n.x * ca + n.z * sa, n.y, -n.x * sa + n.z * ca);
+    }
+    for (int t = first_vertex / 3; t < m->count / 3; t++) {
+        vec3 n = m->normals[t];
+        m->normals[t] = v3(n.x * ca + n.z * sa, n.y, -n.x * sa + n.z * ca);
+    }
 }
 
 void mesh_append(mesh *dst, const mesh *src, float dx, float dy, float dz)

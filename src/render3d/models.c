@@ -29,9 +29,38 @@ int model_building(mesh *out, const building *b)
     return MODEL_ROTATABLE;
 }
 
+int model_has_picture_colors(building_type type)
+{
+    // models built to match the game's picture, coloured from it by hand: they need no colours
+    // matched to the picture
+    switch (type) {
+        case BUILDING_GRANARY:
+        case BUILDING_WAREHOUSE:
+        case BUILDING_WAREHOUSE_SPACE:
+        case BUILDING_MARKET:
+        case BUILDING_SMALL_TEMPLE_CERES:
+        case BUILDING_SMALL_TEMPLE_NEPTUNE:
+        case BUILDING_SMALL_TEMPLE_MERCURY:
+        case BUILDING_SMALL_TEMPLE_MARS:
+        case BUILDING_SMALL_TEMPLE_VENUS:
+        case BUILDING_DOCTOR:
+        case BUILDING_HOSPITAL:
+        case BUILDING_BATHHOUSE:
+        case BUILDING_SCHOOL:
+        case BUILDING_BARBER:
+        case BUILDING_PREFECTURE:
+        case BUILDING_ENGINEERS_POST:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
 float model_building_height(const building *b)
 {
     switch (b->type) {
+        case BUILDING_GRANARY: return 2.7f;
+        case BUILDING_WAREHOUSE: return 1.36f;
         case BUILDING_SENATE: return 2.5f;
         case BUILDING_COLOSSEUM: return 1.4f;
         case BUILDING_TOWER: case BUILDING_GATEHOUSE: return 1.3f;
