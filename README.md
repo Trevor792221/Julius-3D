@@ -33,14 +33,18 @@ Notes:
 
 ## Getting the builds
 
-Every push runs the **Build Julius Trainer** workflow (GitHub → **Actions** tab). Open the latest
-successful run and download an artifact:
+Every push runs the **Build Julius Trainer** workflow (GitHub **Actions** tab). The finished
+files are published on this repository's **Releases** page as the pre-release
+**"Julius Trainer (latest build)"** (tag `trainer-latest`). It is replaced on every push:
 
-- `julius-trainer-android`: `julius-trainer-android.apk`. Install it on your phone (allow installs from
-  unknown sources). It installs **next to** the official Julius app (app id `com.github.bvschaik.julius.trainer`,
+- `julius-trainer-android.apk`: install it on your phone (allow installs from unknown sources).
+  It installs **next to** the official Julius app (app id `com.github.bvschaik.julius.trainer`,
   shown as "Julius Trainer"). On first start, select the folder that holds your Caesar III files.
-- `julius-trainer-windows-64bit`: `julius-trainer.exe` plus the SDL DLLs. Put them in your Caesar III folder.
-- `julius-trainer-linux-x64`: `julius-trainer` binary (needs SDL2 and SDL2_mixer installed).
+- `julius-trainer-windows-64bit.zip`: `julius-trainer.exe` plus the SDL DLLs. Extract into your Caesar III folder.
+- `julius-trainer-linux-x64`: Linux binary (needs SDL2 and SDL2_mixer installed).
+
+The same files are also uploaded as workflow artifacts when the account's artifact storage
+quota allows it.
 
 The APK is a debug-signed build, and each CI run signs it with a different key. If Android refuses
 to install a newer APK over an older one, uninstall the old one first. Your saves stay in your

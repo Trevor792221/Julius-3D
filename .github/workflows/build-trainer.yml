@@ -9,13 +9,41 @@ on:
       - '**.md'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+# only one build at a time per branch, so two pushes don't fight over the release
+concurrency:
+  group: build-trainer-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   SDL_VERSION: 2.32.8
   SDL_MIXER_VERSION: 2.8.1
+  # CMake 4 (current runners) refuses Julius' old cmake_minimum_required without this
+  CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+  # Builds are published as assets of this (pre-)release; release assets do not count
+  # against the Actions artifact storage quota
+  RELEASE_TAG: trainer-latest
+  GH_REPO: ${{ github.repository }}
+  GH_TOKEN: ${{ github.token }}
 
 jobs:
+  prepare-release:
+    name: Prepare release
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Recreate the trainer-latest pre-release for this commit
+        if: github.event_name != 'pull_request'
+        run: |
+          gh release delete "$RELEASE_TAG" --yes --cleanup-tag || true
+          gh release create "$RELEASE_TAG" --prerelease --target "$GITHUB_SHA" \
+            --title "Julius Trainer (latest build)" \
+            --notes "Automatic build of ${GITHUB_SHA::7} from branch ${GITHUB_REF_NAME}. Download the APK for Android, the zip for Windows or the binary for Linux. Files appear here as each build finishes."
+
   android:
     name: Android APK
+    needs: prepare-release
     runs-on: ubuntu-24.04
     env:
       BUILD_TARGET: android
@@ -47,14 +75,20 @@ jobs:
           mkdir -p deploy
           cp android/julius/build/outputs/apk/debug/*.apk deploy/julius-trainer-android.apk
           ls -la deploy
-      - name: Upload APK
+      - name: Publish APK to release
+        if: github.event_name != 'pull_request'
+        run: gh release upload "$RELEASE_TAG" deploy/julius-trainer-android.apk --clobber
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: julius-trainer-android
           path: deploy/
+          retention-days: 14
 
   linux:
     name: Linux x64 (build + tests)
+    needs: prepare-release
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -75,14 +109,22 @@ jobs:
         run: |
           mkdir -p deploy
           cp build/julius deploy/julius-trainer
-      - name: Upload binary
+      - name: Publish binary to release
+        if: github.event_name != 'pull_request'
+        run: |
+          cp deploy/julius-trainer julius-trainer-linux-x64
+          gh release upload "$RELEASE_TAG" julius-trainer-linux-x64 --clobber
+      - name: Upload binary artifact
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: julius-trainer-linux-x64
           path: deploy/
+          retention-days: 14
 
   windows:
     name: Windows 64-bit
+    needs: prepare-release
     runs-on: windows-latest
     env:
       COMPILER: mingw-64
@@ -107,8 +149,16 @@ jobs:
           cp build/julius.exe deploy/julius-trainer.exe
           cp "ext\SDL2\SDL2-${env:SDL_VERSION}\x86_64-w64-mingw32\bin\SDL2.dll" deploy/
           cp "ext\SDL2\SDL2_mixer-${env:SDL_MIXER_VERSION}\x86_64-w64-mingw32\bin\SDL2_mixer.dll" deploy/
-      - name: Upload files
+      - name: Publish zip to release
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path deploy\* -DestinationPath julius-trainer-windows-64bit.zip
+          gh release upload "$env:RELEASE_TAG" julius-trainer-windows-64bit.zip --clobber
+      - name: Upload files artifact
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: julius-trainer-windows-64bit
           path: deploy/
+          retention-days: 14
