@@ -176,6 +176,32 @@ static void dump_images(const char *dir)
     }
 }
 
+static int test_show_building(const building *b)
+{
+    return b->type == BUILDING_PREFECTURE || b->type == BUILDING_BURNING_RUIN;
+}
+
+static int test_column_height(const building *b)
+{
+    return b->house_size || b->type == BUILDING_WAREHOUSE ? b->id % 11 : -1; // every height
+}
+
+static int test_show_figure(const figure *f)
+{
+    return f->type == FIGURE_PREFECT;
+}
+
+static color_t test_tile_color(int grid_offset)
+{
+    return map_terrain_is(grid_offset, TERRAIN_RESERVOIR_RANGE) &&
+        !map_terrain_is(grid_offset, TERRAIN_ROAD | TERRAIN_TREE | TERRAIN_WATER | TERRAIN_SHRUB) ?
+        0x6a8ed8 : 0;
+}
+
+static const scene3d_overlay TEST_OVERLAY = {
+    1000, 0, test_show_building, test_column_height, 1, test_show_figure, test_tile_color
+};
+
 static void test_save(const char *file, const char *dir, int width, int height)
 {
     time_set_millis(0);
@@ -249,6 +275,23 @@ static void test_save(const char *file, const char *dir, int width, int height)
     camera3d camera;
     double fraction;
     dump_images(dir);
+    {
+        // an overlay like the fire risk one, with the ground coloured like the water one
+        scene3d_set_overlay(&TEST_OVERLAY);
+        scene3d_update();
+        int flat = scene3d_static_triangle_count();
+        CHECK(flat < triangles, "overlay lays the other buildings flat (%d triangles, %d without)", flat, triangles);
+        camera3d_init(&camera, cx, cz, 0.6f);
+        camera.distance = 22;
+        camera.orbit_pitch = 0.8f;
+        camera3d_clamp(&camera, map_width, map_height);
+        snprintf(name, sizeof(name), "%s-overlay", stem);
+        render(dir, name, &camera, pixels, width, height, &fraction);
+        CHECK(fraction > 0.3, "overlay view shows the city (%.0f%%)", fraction * 100);
+        scene3d_set_overlay(0);
+        scene3d_update();
+        CHECK(scene3d_static_triangle_count() == triangles, "the city is back after the overlay");
+    }
     if (getenv("RENDER3D_ANGLES")) {
         // close-ups of the smallest house from every side: for looking at, no checks
         int best = 0;

@@ -92,6 +92,19 @@ static struct {
 // for scene3d_draw_mesh
 static chunk preview_chunk;
 
+// the overlay shown now, or 0
+static const scene3d_overlay *overlay;
+
+void scene3d_set_overlay(const scene3d_overlay *o)
+{
+    overlay = o;
+}
+
+static color_t overlay_tile_color(int grid_offset)
+{
+    return overlay && overlay->tile_color ? overlay->tile_color(grid_offset) : 0;
+}
+
 #define FIT_CACHE_SIZE 2048
 
 static struct {
@@ -805,7 +818,15 @@ static void add_terrain_tile(chunk *c, int x, int y)
     // the ground under a building is hidden by its model: a pattern is enough there
     int has_art = 0;
     int house = map_terrain_is(grid_offset, TERRAIN_BUILDING) && is_house_tile(grid_offset);
-    if (scene.art && (house || !map_terrain_is(grid_offset, TERRAIN_BUILDING))) {
+    color_t tint = overlay_tile_color(grid_offset);
+    if (tint) {
+        // overlay colours (water coverage, desirability...): plain and even, like the 2D tiles
+        color = tint;
+        for (int i = 0; i < 4; i++) {
+            corner[i] = tint;
+        }
+        pattern = PATTERN_SAND;
+    } else if (scene.art && (house || !map_terrain_is(grid_offset, TERRAIN_BUILDING))) {
         if (!ART_ON_MODELS && (house || map_terrain_is(grid_offset, TERRAIN_TREE | TERRAIN_ROCK |
             TERRAIN_SHRUB | TERRAIN_GARDEN))) {
             // the picture of a tree or a rock laid flat would smudge the ground under its 3D
@@ -1009,6 +1030,9 @@ static void add_tile_features(chunk *c, int x, int y)
         model_bridge(m, along_x, sprite > 6, deck);
         feature_top = deck;
         fit = 0;
+    } else if ((terrain & (TERRAIN_WALL | TERRAIN_AQUEDUCT)) && overlay &&
+        !((terrain & TERRAIN_AQUEDUCT) && overlay->show_aqueducts)) {
+        return; // overlays show the ground where walls and aqueducts stand, like the 2D city
     } else if (terrain & TERRAIN_WALL) {
         model_wall(m, connections(x, y, connects_wall));
         feature_top = 0.8f;
@@ -1074,6 +1098,50 @@ static int chunk_of(int x, int y)
     return (y / CHUNK_SIZE) * scene.chunks_x + x / CHUNK_SIZE;
 }
 
+/** Highest ground corner under a building's tiles */
+static float building_base(const building *b, int size)
+{
+    float base = -1e9f;
+    for (int dy = 0; dy < size; dy++) {
+        for (int dx = 0; dx < size; dx++) {
+            if (inside(b->x + dx, b->y + dy)) {
+                float h = tile_at(b->x + dx, b->y + dy)->corner[0];
+                if (h > base) {
+                    base = h;
+                }
+            }
+        }
+    }
+    return base < -1e8f ? 0 : base;
+}
+
+#define FLAT_HEIGHT 0.05f
+
+/** A building the overlay is not about: a low slab on its footprint, like the flat 2D tiles */
+static void add_flat_building(chunk *c, const building *b)
+{
+    int size = b->size > 0 ? b->size : 1;
+    float base = building_base(b, size);
+    mesh *m = &scene.model;
+    mesh_clear(m);
+    color_t own = b->house_size ? 0xd8c8a4 : 0xa8a49c;
+    for (int dy = 0; dy < size; dy++) {
+        for (int dx = 0; dx < size; dx++) {
+            if (!inside(b->x + dx, b->y + dy)) {
+                continue;
+            }
+            color_t tint = overlay_tile_color(offset_of(b->x + dx, b->y + dy));
+            color_t color = tint ? tint : own;
+            // a small gap at the building's edges keeps neighbours apart
+            float x0 = dx + (dx == 0 ? 0.04f : 0), x1 = dx + 1 - (dx == size - 1 ? 0.04f : 0);
+            float z0 = dy + (dy == 0 ? 0.04f : 0), z1 = dy + 1 - (dy == size - 1 ? 0.04f : 0);
+            mesh_box(m, x0, 0, z0, x1, FLAT_HEIGHT, z1, color_scale(color, 0.78f), color);
+            raise_top(b->x + dx, b->y + dy, base + FLAT_HEIGHT);
+        }
+    }
+    emit_model(c, m, (float) b->x, base, (float) b->y, 0, size / 2.0f, size / 2.0f, 1, 0, size, 0);
+}
+
 static void add_buildings(void)
 {
     int highest = building_get_highest_id();
@@ -1091,6 +1159,10 @@ static void add_buildings(void)
         }
         mesh *m = &scene.model;
         mesh_clear(m);
+        if (overlay && !overlay->show_building(b)) {
+            add_flat_building(c, b);
+            continue;
+        }
         int result = model_building(m, b);
         if (result == MODEL_NONE || !m->count) {
             continue;
@@ -1509,6 +1581,7 @@ static unsigned int compute_chunk_hash(int cx, int cy)
 {
     unsigned int h = 0x12345u + (unsigned int) scene.climate;
     h = hash_combine(h, (unsigned int) (scene.palette * 32 + scene.art * 16 + scene.orientation));
+    h = hash_combine(h, overlay ? (unsigned int) overlay->type + 1 : 0);
     int x0 = cx * CHUNK_SIZE, y0 = cy * CHUNK_SIZE;
     for (int y = y0; y < y0 + CHUNK_SIZE && y < scene.height; y++) {
         for (int x = x0; x < x0 + CHUNK_SIZE && x < scene.width; x++) {
@@ -1516,10 +1589,16 @@ static unsigned int compute_chunk_hash(int cx, int cy)
             h = hash_combine(h, (unsigned int) map_terrain_get(grid_offset));
             h = hash_combine(h, (unsigned int) map_image_at(grid_offset));
             h = hash_combine(h, (unsigned int) map_elevation_at(grid_offset));
+            if (overlay) {
+                h = hash_combine(h, overlay_tile_color(grid_offset));
+            }
             int building_id = map_building_at(grid_offset);
             if (building_id) {
                 building *b = building_get(building_id);
                 h = hash_combine(h, (unsigned int) building_id);
+                if (overlay && b->x == x && b->y == y) {
+                    h = hash_combine(h, (unsigned int) overlay->show_building(b));
+                }
                 if (b->x == x && b->y == y) {
                     h = hash_combine(h, (unsigned int) b->type);
                     h = hash_combine(h, (unsigned int) b->size);
@@ -1885,6 +1964,9 @@ static void draw_figure(const figure *f, vec3 eye)
     if (f->is_ghost && !f->height_adjusted_ticks) {
         return;
     }
+    if (overlay && overlay->show_figure && !overlay->show_figure(f)) {
+        return;
+    }
     // walkers are 3D models in both looks: their flat pictures only match one viewing angle
     if (ART_ON_MODELS && scene.art && draw_figure_art(f, eye)) {
         return;
@@ -1924,6 +2006,26 @@ int scene3d_figure_position(int figure_id, vec3 *position, float *yaw)
     return 1;
 }
 
+/** The overlay's value for a flat building: a column standing on it, red for risks, blue for coverage */
+static void draw_overlay_column(const building *b, int phase)
+{
+    int height = overlay->column_height(b);
+    if (height < 0) {
+        return;
+    }
+    if (height > 10) {
+        height = 10;
+    }
+    int size = b->size > 0 ? b->size : 1;
+    float cx = b->x + size / 2.0f, cz = b->y + size / 2.0f;
+    float base = building_base(b, size) + FLAT_HEIGHT;
+    mesh *m = &scene.model;
+    mesh_clear(m);
+    model_overlay_column(m, height, overlay->risk_columns);
+    r3d_draw(m->v, m->count, cx, base, cz, 0, 0);
+    (void) phase;
+}
+
 static void draw_chunk_dynamic(int cx, int cy, int draw_figures, int phase, vec3 eye)
 {
     int x0 = cx * CHUNK_SIZE, y0 = cy * CHUNK_SIZE;
@@ -1945,6 +2047,9 @@ static void draw_chunk_dynamic(int cx, int cy, int draw_figures, int phase, vec3
             int building_id = map_building_at(grid_offset);
             if (building_id) {
                 building *b = building_get(building_id);
+                if (overlay && overlay->column_height && b->x == x && b->y == y && !overlay->show_building(b)) {
+                    draw_overlay_column(b, phase);
+                }
                 if (b->type == BUILDING_BURNING_RUIN && b->x == x && b->y == y) {
                     mesh *m = &scene.model;
                     mesh_clear(m);

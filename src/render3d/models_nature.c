@@ -1690,3 +1690,22 @@ void model_fire(mesh *out, float cx, float cz, float size, unsigned int seed, in
         }
     }
 }
+
+void model_overlay_column(mesh *out, int height, int is_risk)
+{
+    // like the 2D overlay columns: a plinth, a fluted shaft one drum per point and a capital
+    color_t main = is_risk ? 0xc8402e : 0x3f74c8;
+    color_t light = color_scale(main, 1.25f), dark = color_scale(main, 0.7f);
+    mesh_box_c(out, 0, 0, 0.2f, 0.2f, 0, 0.07f, 0xb8b0a0, 0xd8d0c0);
+    if (height <= 0) {
+        return;
+    }
+    const float drum = 0.13f;
+    float y = 0.07f;
+    for (int i = 0; i < height; i++) {
+        mesh_cylinder(out, 0, 0, 0.11f, y, y + drum - 0.014f, 10, i & 1 ? main : light, main);
+        mesh_cylinder(out, 0, 0, 0.1f, y + drum - 0.014f, y + drum, 10, dark, dark);
+        y += drum;
+    }
+    mesh_box_c(out, 0, 0, 0.16f, 0.16f, y, y + 0.06f, dark, light);
+}

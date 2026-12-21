@@ -10,6 +10,7 @@
 #include "game/state.h"
 #include "graphics/image.h"
 #include "map/bridge.h"
+#include "map/desirability.h"
 #include "map/building.h"
 #include "map/figure.h"
 #include "map/grid.h"
@@ -582,4 +583,131 @@ int city_with_overlay_get_tooltip_text(tooltip_context *c, int grid_offset)
         return overlay->get_tooltip_for_grid_offset(c, grid_offset);
     }
     return 0;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The overlay in the 3D city
+
+static int show_building_3d(const building *b)
+{
+    if (overlay->type == OVERLAY_PROBLEMS) {
+        city_overlay_problems_prepare_building((building *) b);
+    }
+    return overlay->show_building(b);
+}
+
+static int column_height_3d(const building *b)
+{
+    if (!overlay->get_column_height) {
+        return NO_COLUMN;
+    }
+    return overlay->get_column_height(b);
+}
+
+static int show_figure_3d(const figure *f)
+{
+    return overlay->show_figure(f);
+}
+
+static color_t water_tile_color(int grid_offset)
+{
+    int terrain = map_terrain_get(grid_offset);
+    if (terrain & (TERRAIN_TREE | TERRAIN_ROCK | TERRAIN_WATER | TERRAIN_SHRUB | TERRAIN_GARDEN | TERRAIN_ROAD |
+        TERRAIN_AQUEDUCT | TERRAIN_ELEVATION | TERRAIN_ACCESS_RAMP | TERRAIN_RUBBLE)) {
+        return 0;
+    }
+    if (terrain & TERRAIN_BUILDING) {
+        building *b = building_get(map_building_at(grid_offset));
+        if (b->id && (b->has_well_access || (b->house_size && b->has_water_access))) {
+            terrain |= TERRAIN_FOUNTAIN_RANGE;
+        }
+    }
+    switch (terrain & (TERRAIN_RESERVOIR_RANGE | TERRAIN_FOUNTAIN_RANGE)) {
+        case TERRAIN_RESERVOIR_RANGE | TERRAIN_FOUNTAIN_RANGE:
+            return 0x3a64c8;
+        case TERRAIN_RESERVOIR_RANGE:
+            return 0x6a8ed8;
+        case TERRAIN_FOUNTAIN_RANGE:
+            return 0x58b8e0;
+        default:
+            return 0;
+    }
+}
+
+static color_t desirability_tile_color(int grid_offset)
+{
+    // the colours of the 2D desirability tiles: reds below zero, through yellow to deep green
+    static const color_t COLORS[10] = {
+        0xa82a22, 0xc84a2a, 0xe08a3a, 0xd8d070, 0xb8d060, 0x90c050, 0x6aae46, 0x4a9a3e, 0x2e863a, 0x1a6e34
+    };
+    if (map_terrain_is(grid_offset, TERRAIN_TREE | TERRAIN_ROCK | TERRAIN_WATER | TERRAIN_SHRUB | TERRAIN_GARDEN |
+        TERRAIN_ROAD | TERRAIN_ELEVATION | TERRAIN_ACCESS_RAMP | TERRAIN_RUBBLE) &&
+        !map_terrain_is(grid_offset, TERRAIN_BUILDING)) {
+        return 0;
+    }
+    int d = map_desirability_get(grid_offset);
+    if (!d && !map_terrain_is(grid_offset, TERRAIN_BUILDING)) {
+        return 0;
+    }
+    int i;
+    if (d < -10) {
+        i = 0;
+    } else if (d < -5) {
+        i = 1;
+    } else if (d < 0) {
+        i = 2;
+    } else if (d == 1) {
+        i = 3;
+    } else if (d < 5) {
+        i = 4;
+    } else if (d < 10) {
+        i = 5;
+    } else if (d < 15) {
+        i = 6;
+    } else if (d < 20) {
+        i = 7;
+    } else if (d < 25) {
+        i = 8;
+    } else {
+        i = 9;
+    }
+    return COLORS[i];
+}
+
+static color_t native_tile_color(int grid_offset)
+{
+    if (map_terrain_is(grid_offset, TERRAIN_BUILDING | TERRAIN_TREE | TERRAIN_ROCK | TERRAIN_WATER |
+        TERRAIN_SHRUB | TERRAIN_GARDEN | TERRAIN_ELEVATION | TERRAIN_ACCESS_RAMP | TERRAIN_RUBBLE)) {
+        return 0;
+    }
+    return map_property_is_native_land(grid_offset) ? 0xc84a2a : 0;
+}
+
+const scene3d_overlay *city_with_overlay_for_3d(void)
+{
+    static scene3d_overlay result;
+    if (!select_city_overlay()) {
+        return 0;
+    }
+    result.type = overlay->type;
+    result.show_aqueducts = overlay->type == OVERLAY_WATER;
+    result.show_building = show_building_3d;
+    result.column_height = column_height_3d;
+    result.risk_columns = overlay->column_type == COLUMN_TYPE_RISK;
+    result.show_figure = overlay->show_figure ? show_figure_3d : 0;
+    switch (overlay->type) {
+        case OVERLAY_WATER:
+            result.tile_color = water_tile_color;
+            break;
+        case OVERLAY_DESIRABILITY:
+            result.tile_color = desirability_tile_color;
+            break;
+        case OVERLAY_NATIVE:
+            result.tile_color = native_tile_color;
+            break;
+        default:
+            result.tile_color = 0;
+            break;
+    }
+    return &result;
 }

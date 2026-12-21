@@ -21,6 +21,7 @@
 #include "render3d/view3d.h"
 #include "sound/effect.h"
 #include "widget/city.h"
+#include "widget/city_with_overlay.h"
 #include "widget/minimap.h"
 #include "window/building_info.h"
 #include "window/city.h"
@@ -149,6 +150,7 @@ static float yaw_for_orientation(void)
 static void sync_from_2d(int reset_angle)
 {
     int x, y;
+    scene3d_set_overlay(city_with_overlay_for_3d());
     scene3d_update();
     if (!center_tile_of_2d_view(&x, &y)) {
         int w, h;
@@ -1091,6 +1093,7 @@ void widget_city_3d_draw(void)
         data.yaw_remaining -= step;
     }
     update_follow();
+    scene3d_set_overlay(city_with_overlay_for_3d());
     scene3d_update();
     int map_width, map_height;
     scene3d_map_size(&map_width, &map_height);

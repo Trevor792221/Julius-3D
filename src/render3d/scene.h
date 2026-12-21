@@ -9,8 +9,29 @@
  * its tiles changes; walkers are drawn fresh every frame.
  */
 
+#include "building/building.h"
+#include "figure/figure.h"
+#include "graphics/color.h"
 #include "render3d/math3d.h"
 #include "render3d/mesh.h"
+
+/**
+ * An overlay (water, fire risk, education...) as the 3D city shows it, like the 2D city does:
+ * buildings it is not about lie flat on the ground with a column for their value, the ground can
+ * be coloured per tile, and only the walkers it is about are drawn.
+ */
+typedef struct {
+    int type;                                 /**< the game's overlay id, for the chunk cache */
+    int show_aqueducts;                       /**< keep aqueducts standing (water overlay) */
+    int (*show_building)(const building *b);  /**< 1: the full model, 0: flat on the ground */
+    int (*column_height)(const building *b);  /**< 0-10, or -1 for none (flat buildings only) */
+    int risk_columns;                         /**< red risk columns, else blue coverage columns */
+    int (*show_figure)(const figure *f);
+    color_t (*tile_color)(int grid_offset);   /**< 0: the ground as it is */
+} scene3d_overlay;
+
+/** Sets the overlay to show, or 0 for none. Call before scene3d_update(). */
+void scene3d_set_overlay(const scene3d_overlay *overlay);
 
 /** Makes sure the scene matches the map (cheap when nothing changed). */
 void scene3d_update(void);
