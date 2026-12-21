@@ -92,6 +92,10 @@ android {
     buildFeatures {
         prefab true
     }
+    lint {
+        // the trainer's release build is only signed, not published: don't fail it on lint warnings
+        checkReleaseBuilds false
+    }
     signingConfigs {
         release {
             def isCI = System.getenv("CI") == "true"

@@ -80,13 +80,32 @@ jobs:
           mkdir -p deps
           ./.ci_scripts/install_dependencies.sh
       - name: Build APK
-        run: |
-          cd android
-          TERM=dumb ./gradlew assembleDebug
-      - name: Collect APK
+        env:
+          # Optional repository secrets. With them the APK is signed with your own fixed key, so every
+          # new build installs over the previous one. Without them it is a debug build with a random key.
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEYSTORE_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_KEY_PASSWORD }}
         run: |
           mkdir -p deploy
-          cp android/julius/build/outputs/apk/debug/*.apk deploy/julius-trainer-android.apk
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            if [ -z "$ANDROID_KEYSTORE_KEY_PASSWORD" ]; then
+              export ANDROID_KEYSTORE_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+            fi
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/julius.keystore
+            echo "Signing with the repository's release key"
+            (cd android && TERM=dumb ./gradlew assembleRelease)
+            cp android/julius/build/outputs/apk/release/*-release.apk deploy/julius-trainer-android.apk
+            rm -f android/julius.keystore
+          else
+            echo "::warning::No ANDROID_KEYSTORE_* secrets: building a debug APK signed with a random key"
+            (cd android && TERM=dumb ./gradlew assembleDebug)
+            cp android/julius/build/outputs/apk/debug/*.apk deploy/julius-trainer-android.apk
+          fi
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs deploy/julius-trainer-android.apk | grep -i "SHA-256"
+          fi
           ls -la deploy
       - name: Publish APK to release
         if: github.event_name != 'pull_request'

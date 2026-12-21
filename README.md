@@ -69,9 +69,20 @@ files are published on this repository's **Releases** page as the pre-release
 The same files are also uploaded as workflow artifacts when the account's artifact storage
 quota allows it.
 
-The APK is a debug-signed build, and each CI run signs it with a different key. If Android refuses
-to install a newer APK over an older one, uninstall the old one first. Your saves stay in your
-Caesar III folder.
+### APK signing key
+
+Android only installs an update over an app signed with the same key. Add these three repository
+secrets (Settings > Secrets and variables > Actions > New repository secret) and every build is
+signed with your own fixed key, so new APKs install over old ones:
+
+- `ANDROID_KEYSTORE_BASE64`: the keystore file (key alias `julius`), base64-encoded on one line
+- `ANDROID_KEYSTORE_PASSWORD`: the keystore password
+- `ANDROID_KEYSTORE_KEY_PASSWORD`: the key password (for a PKCS12 keystore, the same as the keystore password)
+
+Never commit the keystore file itself. Keep a copy somewhere safe: if it is lost, the next APK
+needs an uninstall first. Without the secrets the workflow builds a debug APK with a random key
+each time; if Android then refuses to install a newer APK over an older one, uninstall the old one
+first. Your saves stay in your Caesar III folder either way.
 
 ## Code
 
