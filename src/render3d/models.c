@@ -29,12 +29,22 @@ int model_building(mesh *out, const building *b)
     return MODEL_ROTATABLE;
 }
 
+int model_has_own_ground(building_type type)
+{
+    // dug into the ground: the model draws the ground around its pit
+    return type == BUILDING_MARBLE_QUARRY || type == BUILDING_CLAY_PIT;
+}
+
 int model_has_picture_colors(building_type type)
 {
     // models built to match the game's picture, coloured from it by hand: they need no colours
     // matched to the picture
     switch (type) {
         case BUILDING_GRANARY:
+        case BUILDING_MARBLE_QUARRY:
+        case BUILDING_IRON_MINE:
+        case BUILDING_TIMBER_YARD:
+        case BUILDING_CLAY_PIT:
         case BUILDING_WHEAT_FARM:
         case BUILDING_VEGETABLE_FARM:
         case BUILDING_FRUIT_FARM:

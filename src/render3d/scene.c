@@ -845,9 +845,26 @@ static color_t corner_color(int cx, int cy, int pattern, color_t own)
     return ((color_t) (r / count) << 16) | ((color_t) (g / count) << 8) | (color_t) (b / count);
 }
 
+/** Whether a tile's ground is drawn by the building on it (a quarry's pit goes below the ground) */
+static int ground_in_model(int grid_offset)
+{
+    if (!map_terrain_is(grid_offset, TERRAIN_BUILDING)) {
+        return 0;
+    }
+    building *b = building_main(building_get(map_building_at(grid_offset)));
+    if (!b->id || b->state != BUILDING_STATE_IN_USE || !model_has_own_ground(b->type)) {
+        return 0;
+    }
+    if ((overlay && !overlay->show_building(b)) || (solo_building && b->id != solo_building)) {
+        return 0;
+    }
+    return 1;
+}
+
 static void add_terrain_tile(chunk *c, int x, int y)
 {
     int grid_offset = offset_of(x, y);
+    int own_ground = ground_in_model(grid_offset); // only the skirts: the building draws the top
     tile_info *t = tile_at(x, y);
     color_t color = terrain_color(x, y, grid_offset);
     int pattern = terrain_pattern(grid_offset);
@@ -887,7 +904,9 @@ static void add_terrain_tile(chunk *c, int x, int y)
     vec3 p2 = v3((float) x + 1, t->corner[2], (float) y + 1);
     vec3 p3 = v3((float) x, t->corner[3], (float) y + 1);
     // counter-clockwise seen from above: p0, p3, p2, p1
-    if (t->corner[0] == t->corner[2]) {
+    if (own_ground) {
+        // nothing: the building's model has the ground with its pit
+    } else if (t->corner[0] == t->corner[2]) {
         const color_t first[3] = { corner[0], corner[3], corner[2] }, second[3] = { corner[0], corner[2], corner[1] };
         emit_surface(c, p0, p3, p2, first, top_art, pattern);
         emit_surface(c, p0, p2, p1, second, top_art, pattern);
