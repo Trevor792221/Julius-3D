@@ -33,13 +33,26 @@ jobs:
     name: Prepare release
     runs-on: ubuntu-24.04
     steps:
-      - name: Recreate the trainer-latest pre-release for this commit
+      - name: Point the trainer-latest pre-release at this commit
         if: github.event_name != 'pull_request'
         run: |
-          gh release delete "$RELEASE_TAG" --yes --cleanup-tag || true
-          gh release create "$RELEASE_TAG" --prerelease --target "$GITHUB_SHA" \
-            --title "Julius Trainer (latest build)" \
-            --notes "Automatic build of ${GITHUB_SHA::7} from branch ${GITHUB_REF_NAME}. Download the APK for Android, the zip for Windows or the binary for Linux. Files appear here as each build finishes."
+          NOTES="Automatic build of ${GITHUB_SHA::7} from branch ${GITHUB_REF_NAME}. Download the APK for Android, the zip for Windows or the binary for Linux. Files are replaced as each build finishes."
+          # Update the existing release in place: deleting and recreating it races with
+          # GitHub's tag cleanup and can leave the new release stuck as a draft.
+          RELEASE_ID=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | .id" | head -n1)
+          if gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$RELEASE_TAG" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+          else
+            gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$RELEASE_TAG" -f sha="$GITHUB_SHA" > /dev/null
+          fi
+          if [ -n "$RELEASE_ID" ]; then
+            gh api -X PATCH "repos/$GH_REPO/releases/$RELEASE_ID" -f tag_name="$RELEASE_TAG" \
+              -f name="Julius Trainer (latest build)" -f body="$NOTES" -F draft=false -F prerelease=true > /dev/null
+          else
+            gh release create "$RELEASE_TAG" --prerelease --verify-tag \
+              --title "Julius Trainer (latest build)" --notes "$NOTES"
+          fi
+          gh release view "$RELEASE_TAG" --json isDraft,isPrerelease,url
 
   android:
     name: Android APK
