@@ -669,6 +669,28 @@ static inline float near_distance(const clip_vertex *v)
     return d1 < d2 ? d1 : d2;
 }
 
+/**
+ * Cheap test on the corners alone, before their colours and texture are worked out:
+ * leaves out triangles that are off the screen or face away
+ */
+static inline int early_reject(const clip_vertex *tri, int double_sided)
+{
+    if ((tri[0].x > tri[0].w && tri[1].x > tri[1].w && tri[2].x > tri[2].w) ||
+        (tri[0].x < -tri[0].w && tri[1].x < -tri[1].w && tri[2].x < -tri[2].w) ||
+        (tri[0].y > tri[0].w && tri[1].y > tri[1].w && tri[2].y > tri[2].w) ||
+        (tri[0].y < -tri[0].w && tri[1].y < -tri[1].w && tri[2].y < -tri[2].w)) {
+        return 1;
+    }
+    if (double_sided || tri[0].w <= NEAR_W || tri[1].w <= NEAR_W || tri[2].w <= NEAR_W) {
+        return 0;
+    }
+    // with every w above zero, this has the sign of the area on the screen (y points up here)
+    float det = tri[0].x * (tri[1].y * tri[2].w - tri[2].y * tri[1].w) -
+        tri[1].x * (tri[0].y * tri[2].w - tri[2].y * tri[0].w) +
+        tri[2].x * (tri[0].y * tri[1].w - tri[1].y * tri[0].w);
+    return det <= 0;
+}
+
 static void draw_clip_triangle(clip_vertex *tri, int double_sided)
 {
     r3d.stats.triangles_submitted++;
@@ -786,6 +808,13 @@ void r3d_draw_tinted(const r3d_vertex *vertices, int vertex_count, float dx, flo
                 z = rz;
             }
             transform(m, x + dx, v->y + dy, z + dz, &tri[k]);
+        }
+        if (early_reject(tri, double_sided)) {
+            r3d.stats.triangles_submitted++;
+            continue;
+        }
+        for (int k = 0; k < 3; k++) {
+            const r3d_vertex *v = &vertices[i + k];
             tri[k].r = (float) ((v->color >> 16) & 0xff);
             tri[k].g = (float) ((v->color >> 8) & 0xff);
             tri[k].b = (float) (v->color & 0xff);
@@ -830,6 +859,13 @@ void r3d_draw_textured(const r3d_tvertex *vertices, int vertex_count, const r3d_
                 z = rz;
             }
             transform(m, x + dx, v->y + dy, z + dz, &tri[k]);
+        }
+        if (early_reject(tri, double_sided)) {
+            r3d.stats.triangles_submitted++;
+            continue;
+        }
+        for (int k = 0; k < 3; k++) {
+            const r3d_tvertex *v = &vertices[i + k];
             tri[k].r = (float) ((v->color >> 16) & 0xff);
             tri[k].g = (float) ((v->color >> 8) & 0xff);
             tri[k].b = (float) (v->color & 0xff);

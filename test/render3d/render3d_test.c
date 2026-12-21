@@ -86,12 +86,16 @@ static void render(const char *dir, const char *name, const camera3d *camera, co
     int width, int height, double *fraction)
 {
     memset(pixels, 0, (size_t) width * height * sizeof(color_t));
+    // the first frame from a new place also builds simpler far chunks and their shadows
     double start = now_ms();
+    view3d_render(pixels, width, 0, 0, width, height, camera, 0);
+    double first = now_ms() - start;
+    start = now_ms();
     view3d_render(pixels, width, 0, 0, width, height, camera, 0);
     double elapsed = now_ms() - start;
     const r3d_stats *stats = r3d_get_stats();
-    printf("  %s: %.1f ms, %d triangles submitted, %d drawn\n", name, elapsed,
-        stats->triangles_submitted, stats->triangles_drawn);
+    printf("  %s: %.1f ms (first frame %.1f ms), %d triangles submitted, %d drawn\n", name, elapsed,
+        first, stats->triangles_submitted, stats->triangles_drawn);
     *fraction = city_fraction(pixels, width * height);
     write_ppm(dir, name, pixels, width, height);
 }

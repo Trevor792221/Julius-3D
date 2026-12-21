@@ -47,7 +47,7 @@ typedef struct {
     int baked_capacity;
 } batch;
 
-typedef struct {
+typedef struct chunk {
     mesh geometry;    // plain coloured triangles
     batch *batches;   // textured triangles
     int batch_count;
@@ -57,6 +57,8 @@ typedef struct {
     unsigned int hash;
     int valid;
     int baked;        // shadows of the vertices are up to date
+    struct chunk *lod[2]; // simpler copies for far away, made when needed
+    int lod_valid[2];
 } chunk;
 
 typedef struct {
@@ -257,9 +259,20 @@ static r3d_tvertex *batch_reserve(chunk *c, int key, int double_sided, int detai
     return out;
 }
 
-static void clear_batches(chunk *c)
+static void unbake(chunk *c)
 {
     c->baked = 0;
+    for (int i = 0; i < 2; i++) {
+        if (c->lod[i]) {
+            c->lod[i]->baked = 0;
+        }
+    }
+}
+
+static void clear_batches(chunk *c)
+{
+    unbake(c);
+    c->lod_valid[0] = c->lod_valid[1] = 0;
     for (int i = 0; i < c->batch_count; i++) {
         c->batches[i].count = 0;
     }
@@ -1262,18 +1275,18 @@ static void shadow_update(void)
     shadow_compute(x0, z0, x1, z1);
     for (int cz = z0 / CHUNK_SIZE; cz <= (z1 - 1) / CHUNK_SIZE && cz < scene.chunks_y; cz++) {
         for (int cx = x0 / CHUNK_SIZE; cx <= (x1 - 1) / CHUNK_SIZE && cx < scene.chunks_x; cx++) {
-            scene.chunks[cz * scene.chunks_x + cx].baked = 0;
+            unbake(&scene.chunks[cz * scene.chunks_x + cx]);
         }
     }
     // triangles may stick into the chunks below and right of their own
     for (int cz = (z0 - SHADOW_REACH) / CHUNK_SIZE; cz < z0 / CHUNK_SIZE; cz++) {
         for (int cx = 0; cz >= 0 && cx < scene.chunks_x; cx++) {
-            scene.chunks[cz * scene.chunks_x + cx].baked = 0;
+            unbake(&scene.chunks[cz * scene.chunks_x + cx]);
         }
     }
     for (int cx = (x0 - SHADOW_REACH) / CHUNK_SIZE; cx >= 0 && cx < x0 / CHUNK_SIZE; cx++) {
         for (int cz = 0; cz < scene.chunks_y; cz++) {
-            scene.chunks[cz * scene.chunks_x + cx].baked = 0;
+            unbake(&scene.chunks[cz * scene.chunks_x + cx]);
         }
     }
     shadows.valid = 1;
@@ -1322,6 +1335,28 @@ static void reset_chunks(void)
 // the land around the map
 static chunk border_chunk;
 
+/** Lines across the border: from -far to 0, along the map, and on to size + far */
+static int border_lines(float *lines, float size, float far)
+{
+    const float step = 30;
+    int count = 0;
+    int outside = (int) ceilf(far / step);
+    for (int i = 0; i < outside; i++) {
+        lines[count++] = -far + i * far / outside;
+    }
+    int inside = (int) ceilf(size / step);
+    if (inside < 1) {
+        inside = 1;
+    }
+    for (int i = 0; i < inside; i++) {
+        lines[count++] = i * size / inside;
+    }
+    for (int i = 0; i <= outside; i++) {
+        lines[count++] = size + i * far / outside;
+    }
+    return count;
+}
+
 static void build_border(void)
 {
     clear_batches(&border_chunk);
@@ -1332,14 +1367,20 @@ static void build_border(void)
     color_t c = color_scale(grass_color(), 0.82f);
     int pattern = scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS;
     const color_t colors[3] = { c, c, c };
-    const float quads[4][4] = { { -far, -far, w + far, 0 }, { -far, h, w + far, h + far }, { -far, 0, 0, h },
-        { w, 0, w + far, h } };
-    for (int i = 0; i < 4; i++) {
-        vec3 a = v3(quads[i][0], y, quads[i][1]), b = v3(quads[i][2], y, quads[i][1]);
-        vec3 d = v3(quads[i][2], y, quads[i][3]), e = v3(quads[i][0], y, quads[i][3]);
-        // counter-clockwise seen from above
-        emit_surface(&border_chunk, a, e, d, colors, 0, pattern);
-        emit_surface(&border_chunk, a, d, b, colors, 0, pattern);
+    // small squares, so the fog and the light change smoothly across the ground
+    float xs[64], zs[64];
+    int nx = border_lines(xs, w, far), nz = border_lines(zs, h, far);
+    for (int j = 0; j + 1 < nz; j++) {
+        for (int i = 0; i + 1 < nx; i++) {
+            if (xs[i] >= 0 && xs[i + 1] <= w && zs[j] >= 0 && zs[j + 1] <= h) {
+                continue;
+            }
+            vec3 a = v3(xs[i], y, zs[j]), b = v3(xs[i + 1], y, zs[j]);
+            vec3 d = v3(xs[i + 1], y, zs[j + 1]), e = v3(xs[i], y, zs[j + 1]);
+            // counter-clockwise seen from above
+            emit_surface(&border_chunk, a, e, d, colors, 0, pattern);
+            emit_surface(&border_chunk, a, d, b, colors, 0, pattern);
+        }
     }
     scene.border_width = scene.width;
     scene.border_height = scene.height;
@@ -1702,6 +1743,63 @@ static int compare_chunk_order(const void *a, const void *b)
     return da < db ? -1 : (da > db ? 1 : 0);
 }
 
+#define LOD_NEAR_DISTANCE 34.0f
+#define LOD_FAR_DISTANCE 70.0f
+
+static inline float snap(float value, float cells)
+{
+    return floorf(value * cells + 0.5f) / cells;
+}
+
+/**
+ * Makes a simpler copy of a chunk for far away: corners are snapped to a grid (`cells` a tile)
+ * and the triangles that collapse are left out. Small detail is left out too.
+ */
+static chunk *chunk_lod(chunk *c, int level)
+{
+    if (!c->lod[level]) {
+        c->lod[level] = calloc(1, sizeof(chunk));
+        if (!c->lod[level]) {
+            return 0;
+        }
+    }
+    chunk *d = c->lod[level];
+    if (c->lod_valid[level]) {
+        return d;
+    }
+    clear_batches(d);
+    const float cells = level ? 8.0f : 16.0f;
+    for (int b = 0; b < c->batch_count; b++) {
+        const batch *tb = &c->batches[b];
+        if (tb->detail) {
+            continue;
+        }
+        for (int t = 0; t + 2 < tb->count; t += 3) {
+            r3d_tvertex v[3];
+            for (int k = 0; k < 3; k++) {
+                v[k] = tb->v[t + k];
+                v[k].x = snap(v[k].x, cells);
+                v[k].y = snap(v[k].y, cells);
+                v[k].z = snap(v[k].z, cells);
+            }
+            if ((v[0].x == v[1].x && v[0].y == v[1].y && v[0].z == v[1].z) ||
+                (v[0].x == v[2].x && v[0].y == v[2].y && v[0].z == v[2].z) ||
+                (v[1].x == v[2].x && v[1].y == v[2].y && v[1].z == v[2].z)) {
+                continue;
+            }
+            r3d_tvertex *out = batch_reserve(d, tb->key, tb->double_sided, 0, 3);
+            if (!out) {
+                return 0;
+            }
+            out[0] = v[0];
+            out[1] = v[1];
+            out[2] = v[2];
+        }
+    }
+    c->lod_valid[level] = 1;
+    return d;
+}
+
 /** Looks up the shadows of each vertex of a chunk once: cheaper than the shadow map far away */
 static void bake_shadows(chunk *c)
 {
@@ -1765,6 +1863,13 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
         // shadows: looked up for each pixel nearby, for each vertex far away
         int near = order[i].distance < SHADOW_PIXEL_DISTANCE;
         int baked = !near && shadows.valid;
+        chunk *full = c;
+        if (order[i].distance >= LOD_NEAR_DISTANCE) {
+            chunk *lod = chunk_lod(c, order[i].distance >= LOD_FAR_DISTANCE);
+            if (lod) {
+                c = lod;
+            }
+        }
         if (baked && !c->baked) {
             bake_shadows(c);
         }
@@ -1781,6 +1886,7 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
             }
         }
         r3d_use_shadows(0);
+        c = full;
         int cx = order[i].index % scene.chunks_x;
         int cy = order[i].index / scene.chunks_x;
         // walkers far away are too small to see
@@ -1889,6 +1995,14 @@ void scene3d_free(void)
     for (int i = 0; i < MAX_CHUNKS_PER_SIDE * MAX_CHUNKS_PER_SIDE; i++) {
         mesh_free(&scene.chunks[i].geometry);
         free_batches(&scene.chunks[i]);
+        for (int l = 0; l < 2; l++) {
+            if (scene.chunks[i].lod[l]) {
+                free_batches(scene.chunks[i].lod[l]);
+                free(scene.chunks[i].lod[l]);
+                scene.chunks[i].lod[l] = 0;
+            }
+            scene.chunks[i].lod_valid[l] = 0;
+        }
         scene.chunks[i].valid = 0;
     }
     mesh_free(&scene.scratch);
