@@ -189,3 +189,28 @@ add_test(NAME trainer COMMAND trainertest)
 
 # Map zoom
 add_test(NAME zoom COMMAND zoomtest)
+
+# Generator for the "one of everything" showcase save (not a test; run by hand)
+add_executable(citygen
+    citygen/citygen.c
+    stub/image.c
+    stub/input.c
+    stub/lang.c
+    stub/log.c
+    stub/model.c
+    stub/sound_device.c
+    stub/ui.c
+    stub/video.c
+    ${PROJECT_SOURCE_DIR}/src/platform/file_manager.c
+    ${TEST_CORE_FILES}
+    ${TEST_BUILDING_FILES}
+    ${CITY_FILES}
+    ${EMPIRE_FILES}
+    ${FIGURE_FILES}
+    ${FIGURETYPE_FILES}
+    ${GAME_FILES}
+    ${MAP_FILES}
+    ${SCENARIO_FILES}
+    ${SOUND_FILES}
+    ${EDITOR_FILES}
+)
