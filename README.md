@@ -58,7 +58,15 @@ banner, drag or scroll the map yourself, or press Esc. It also stops when the wa
 
 A full 3D view of the city, drawn by a small software 3D engine (`src/render3d`) into the same
 screen the game already uses, so it works the same on Android, Windows and Linux. Every building,
-tree, rock, wall, aqueduct, bridge, walker, animal, boat and fire has a 3D model made in code.
+tree, rock, wall, aqueduct, bridge, walker, animal, boat and fire has a detailed 3D model made in
+code: columns with bases and capitals, tiled roofs with ridges and eaves, porticoes, courtyards with
+gardens and pools, arena seating, market stalls with goods, workshops with their tools, every house
+level from tent to palace, and walkers with arms, legs and what they carry.
+
+**Light and shadow.** The sun casts soft shadows from buildings, trees and walls onto the ground
+and onto each other, corners and narrow streets get darker (ambient occlusion), and the sky has a
+glowing sun and drifting clouds. Far away the engine draws simpler copies of the models, so large
+cities stay smooth.
 
 **The game's own art on the models.** The 3D view paints the models with the pictures from your
 own Caesar III files, the same ones the 2D map shows. Each picture was drawn from one fixed
@@ -147,14 +155,16 @@ first. Your saves stay in your Caesar III folder either way.
   also tested by `test/zoom/zoom_test.c`
 - Follow cam: `src/widget/city.c` (camera and banner), `src/widget/city_figure.c` (where the walker was drawn),
   `src/window/building/figures.c` (Follow button)
-- 3D view: `src/render3d/` (`raster.c` triangle drawing with depth buffer, fog and perspective-correct
-  textures, `mesh.c` shapes, `models.c` the 3D models, `texture.c` textures from the game's pictures and
+- 3D view: `src/render3d/` (`raster.c` triangle drawing with depth buffer, fog, shadows and perspective-correct
+  textures, `mesh.c` basic shapes, `shapes.c` building parts (columns, roofs, windows, stairs, trees...),
+  `models_*.c` the 3D models by group, `texture.c` textures from the game's pictures and
   generated patterns, `artmap.c` projecting the pictures onto the models and fitting the models to them,
   `scene.c` terrain and city in 16x16 tile chunks, `camera.c` aerial and street cameras, `view3d.c` sky
   and frame), `src/widget/city_3d.c` (input, buttons, building in 3D), tested by
   `test/render3d/render3d_test.c` (renders real saves from several angles and checks walking and picking).
   `render3dart <Caesar III folder> [save] [output folder]` (built with the tests) does the same with the
-  game's pictures, for anyone who has the game files.
+  game's pictures, for anyone who has the game files. `modelgallery <output folder> [all|houses|buildings|nature|figures]`
+  or `modelgallery <output folder> building <type> [size] [level]` renders contact sheets of the models.
 
 The original Julius README follows.
 
