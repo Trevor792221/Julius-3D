@@ -66,15 +66,6 @@ static void window(mesh *m, float x, float z, float y, float w, float h, shape_f
     mesh_set_detail(m, old);
 }
 
-static void windows_on(mesh *m, float x0, float z0, float x1, float z1, shape_face face, float y, int n,
-    float w, float h, color_t shutter)
-{
-    for (int i = 0; i < n; i++) {
-        float t = (i + 0.5f) / n;
-        window(m, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, y, w, h, face, shutter);
-    }
-}
-
 /** Door raised on the plinth with a stone step in front */
 static void entry(mesh *m, float x, float z, float w, float h, shape_face face, int arched, color_t door)
 {
@@ -1321,227 +1312,296 @@ static void clay_pit(mesh *m, unsigned int seed)
 // Workshops
 
 /** Hall with a tiled roof on the west part, yard with a lean-to in the east. */
-static void workshop_hall(mesh *m, unsigned int seed, color_t shutter)
+// Each workshop as the game draws it: wine with its grape vat and press, oil with its arcade and
+// olive press, weapons with its forge yard, furniture with its sheds and timber, pottery with its kiln.
+
+#define SHOP_PLASTER 0xe6d8b4
+#define SHOP_STONE 0xd8ccb0
+
+/** Bare yard: trampled earth with a grass edge */
+static void shop_yard(mesh *m, color_t earth, unsigned int seed)
 {
-    color_t wall = color_vary(PLASTER_WARM, seed, 0.05f);
-    color_t roof = color_vary(TERRACOTTA, seed + 1, 0.07f);
-    mesh_flat(m, 1.2f, 0.06f, 1.94f, 1.94f, 0.008f, color_vary(DIRT, seed + 2, 0.04f));
-    block(m, 0.1f, 0.1f, 1.2f, 1.9f, 0, 0.36f, wall, roof, SHAPE_ROOF_GABLE_Z, 0.24f);
-    entry(m, 1.2f, 1.08f, 0.12f, 0.2f, FACE_EAST, 1, WOOD_DARK);
-    window(m, 1.2f, 1.5f, 0.15f, 0.07f, 0.1f, FACE_EAST, shutter);
-    windows_on(m, 0.1f, 0.3f, 0.1f, 1.7f, FACE_WEST, 0.15f, 2, 0.07f, 0.1f, 0);
-    entry(m, 0.45f, 1.9f, 0.1f, 0.18f, FACE_SOUTH, 0, WOOD_DARK);
-    window(m, 0.88f, 1.9f, 0.15f, 0.07f, 0.1f, FACE_SOUTH, shutter);
-    window(m, 0.65f, 0.1f, 0.15f, 0.07f, 0.1f, FACE_NORTH, 0);
-    // lean-to over the work area
-    lean_to(m, 1.2f, 0.12f, 1.62f, 0.9f, 0.3f, 0.24f, FACE_EAST, roof, WOOD, 3);
-    // yard wall with a gate
-    color_t yw = color_vary(STONE, seed + 3, 0.04f);
-    mesh_box(m, 1.89f, 0, 0.06f, 1.94f, 0.1f, 1.94f, yw, color_scale(yw, 1.08f));
-    mesh_box(m, 1.2f, 0, 0.06f, 1.89f, 0.1f, 0.1f, yw, color_scale(yw, 1.08f));
-    mesh_box(m, 1.2f, 0, 1.9f, 1.42f, 0.1f, 1.94f, yw, color_scale(yw, 1.08f));
-    mesh_box(m, 1.68f, 0, 1.9f, 1.89f, 0.1f, 1.94f, yw, color_scale(yw, 1.08f));
+    mesh_flat(m, 0.01f, 0.01f, 1.99f, 1.99f, 0.006f, 0x7e9a48);
+    mesh_flat(m, 0.06f, 0.06f, 1.94f, 1.94f, 0.008f, color_vary(earth, seed, 0.03f));
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 6; i++) {
+        float x = 0.2f + 1.6f * rnd(seed, 90 + i), z = 0.2f + 1.6f * rnd(seed, 96 + i);
+        disc(m, x, z, 0.1f, 0.07f, 0.01f, 6, color_vary(earth, seed + 20 + i, 0.08f));
+    }
+    mesh_set_detail(m, old);
 }
 
 static void wine_workshop(mesh *m, unsigned int seed)
 {
-    workshop_hall(m, seed, color_vary(0x6e3a4e, seed + 4, 0.06f));
-    // lever press: basin, basket, beam and weight
-    mesh_cylinder(m, 1.42f, 0.5f, 0.12f, 0, 0.05f, 8, STONE, 0);
-    disc(m, 1.42f, 0.5f, 0.1f, 0.1f, 0.046f, 8, 0x5a2240);
-    mesh_cylinder(m, 1.42f, 0.5f, 0.06f, 0.046f, 0.1f, 7, 0x6e5232, 0x4a1a34);
-    post(m, 1.36f, 0.2f, 0, 0.22f, 0.016f, WOOD_DARK);
-    post(m, 1.48f, 0.2f, 0, 0.22f, 0.016f, WOOD_DARK);
-    beam(m, v3(1.42f, 0.17f, 0.18f), v3(1.42f, 0.11f, 0.84f), 0.03f, 0.03f, WOOD);
-    mesh_box_c(m, 1.42f, 0.84f, 0.04f, 0.04f, 0, 0.07f, ROCK, ROCK);
-    int old = mesh_set_detail(m, 1);
-    beam(m, v3(1.42f, 0.11f, 0.84f), v3(1.42f, 0.07f, 0.84f), 0.006f, 0.006f, 0x8a7a5a);
-    mesh_set_detail(m, old);
-    // dolia half sunk in the ground
+    shop_yard(m, 0xb0946a, seed);
+    color_t wall = color_vary(SHOP_STONE, seed + 1, 0.03f), roof = color_vary(TERRACOTTA, seed + 2, 0.05f);
+    // the long stone house, its west end an open shed
+    const float hz0 = 0.1f, hz1 = 0.74f, wall_h = 0.72f;
+    mesh_box(m, 0.85f, 0, hz0, 1.82f, wall_h, hz1, wall, wall);
+    mesh_box(m, 0.2f, 0, hz0, 0.85f, wall_h, hz0 + 0.06f, wall, wall);
+    mesh_box(m, 0.2f, 0, hz0, 0.26f, wall_h, hz1, wall, wall);
+    mesh_flat(m, 0.26f, hz0 + 0.06f, 0.85f, hz1, 0.012f, 0x5a4a3a);
+    wquad(m, 0.85f, 0.42f, FACE_WEST, -0.3f, 0.3f, 0.02f, 0.66f, 0.004f, 0x3a2e24);
     for (int i = 0; i < 3; i++) {
-        jar(m, 1.76f, 0.3f + 0.24f * i, -0.04f, 0.2f, 0.08f, color_vary(0xa8673f, seed + i, 0.06f));
+        post(m, 0.3f + 0.27f * i, hz1 - 0.02f, 0, wall_h, 0.022f, 0x8a6a48);
     }
-    // amphora rack
-    post(m, 1.3f, 1.25f, 0, 0.16f, 0.012f, WOOD_DARK);
-    post(m, 1.3f, 1.75f, 0, 0.16f, 0.012f, WOOD_DARK);
-    beam(m, v3(1.3f, 0.13f, 1.24f), v3(1.3f, 0.13f, 1.76f), 0.018f, 0.018f, WOOD);
-    for (int i = 0; i < 4; i++) {
-        amphora(m, 1.36f, 1.3f + 0.13f * i, -0.01f, 0.2f, color_vary(0x9a5e3c, seed + 10 + i, 0.06f));
+    shape_roof(m, 0.2f, hz0, 1.82f, hz1, wall_h, 0.24f, SHAPE_ROOF_GABLE_X, 0.05f, roof, wall);
+    window(m, 1.12f, hz1, 0.46f, 0.06f, 0.1f, FACE_SOUTH, 0);
+    window(m, 1.52f, hz1, 0.46f, 0.06f, 0.1f, FACE_SOUTH, 0);
+    entry(m, 1.52f, hz1, 0.14f, 0.28f, FACE_SOUTH, 0, 0x8a4a22);
+    window(m, 1.82f, 0.42f, 0.46f, 0.06f, 0.1f, FACE_EAST, 0);
+    window(m, 1.2f, hz0, 0.46f, 0.06f, 0.1f, FACE_NORTH, 0);
+    // the great grape vat on a timber platform, with steps up to it
+    mesh_box(m, 0.22f, 0, 1.08f, 0.96f, 0.28f, 1.82f, color_vary(0x8a5a3a, seed + 3, 0.04f), 0xb07a4e);
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 3; i++) {
+        mesh_box(m, 0.08f, 0, 1.2f + 0.1f * i, 0.22f, 0.09f * (i + 1), 1.3f + 0.1f * i, 0xa06a42, 0xc08a5a);
     }
-    // grapes in baskets and a cart
-    basket(m, 1.62f, 1.15f, 0, 0.045f, 0.05f, 0x5a2a5a);
-    basket(m, 1.72f, 1.22f, 0, 0.045f, 0.05f, 0x6e3a6e);
-    basket(m, 1.62f, 1.3f, 0, 0.045f, 0.05f, 0x5a2a5a);
+    mesh_set_detail(m, old);
+    {
+        float pr[] = { 0.33f, 0.36f, 0.34f, 0.31f };
+        float ph[] = { 0, 0.16f, 0.3f, 0.3f };
+        shape_lathe(m, 0.59f, 0.28f, 1.45f, pr, ph, 4, 14, 0x7a4a2c, 0);
+        disc(m, 0.59f, 1.45f, 0.31f, 0.31f, 0.54f, 12, 0x6a2a6a);
+        old = mesh_set_detail(m, 1);
+        for (int i = 0; i < 14; i++) {
+            float a = 2 * PI_F * rnd(seed, 30 + i), r = 0.26f * sqrtf(rnd(seed, 50 + i));
+            gem(m, 0.59f + cosf(a) * r, 0.56f, 1.45f + sinf(a) * r, 0.045f, 0.03f, (i & 1) ? 0x8a3a8a : 0x5a1e5a);
+        }
+        float hr[] = { 0.355f, 0.355f };
+        float hh[] = { 0, 0.025f };
+        shape_lathe(m, 0.59f, 0.36f, 1.45f, hr, hh, 2, 14, 0x3a2a1e, 0);
+        shape_lathe(m, 0.59f, 0.48f, 1.45f, hr, hh, 2, 14, 0x3a2a1e, 0);
+        mesh_set_detail(m, old);
+    }
+    // the press: a tub with a lever and a screw post
+    barrel(m, 1.16f, 1.44f, 0.008f, 0.17f, 0.24f, 0x7a4a2c);
+    disc(m, 1.16f, 1.44f, 0.15f, 0.15f, 0.235f, 10, 0x4a1a3a);
+    post(m, 1.16f, 1.44f, 0.24f, 0.46f, 0.025f, 0x6a4a30);
+    beam(m, v3(0.98f, 0.4f, 1.3f), v3(1.36f, 0.46f, 1.6f), 0.04f, 0.04f, 0xb08a5a);
+    // amphorae and baskets by the door
+    for (int i = 0; i < 3; i++) {
+        amphora(m, 1.62f + 0.11f * i, 0.92f + 0.05f * (i & 1), 0.008f, 0.2f, color_vary(0xc86a32, seed + 10 + i, 0.06f));
+    }
+    basket(m, 1.4f, 0.95f, 0.008f, 0.06f, 0.06f, 0x6a2a6a);
 }
 
 static void oil_workshop(mesh *m, unsigned int seed)
 {
-    workshop_hall(m, seed, color_vary(0x6b7a3a, seed + 4, 0.06f));
-    // olive mill (trapetum): stone basin, pillar and two upright millstones
-    float pr[] = { 0.15f, 0.15f, 0.12f, 0.12f };
-    float ph[] = { 0, 0.08f, 0.08f, 0.05f };
-    shape_lathe(m, 1.42f, 0, 0.5f, pr, ph, 4, 8, color_vary(STONE, seed + 5, 0.04f), 0);
-    disc(m, 1.42f, 0.5f, 0.12f, 0.12f, 0.05f, 8, 0x6b7a3a);
-    post(m, 1.42f, 0.5f, 0.05f, 0.2f, 0.014f, STONE_DARK);
-    tube(m, v3(1.34f, 0.12f, 0.5f), v3(1.38f, 0.12f, 0.5f), 0.065f, 0.065f, 8, STONE, MARBLE_SHADE, MARBLE_SHADE);
-    tube(m, v3(1.46f, 0.12f, 0.5f), v3(1.5f, 0.12f, 0.5f), 0.065f, 0.065f, 8, STONE, MARBLE_SHADE, MARBLE_SHADE);
-    beam(m, v3(1.24f, 0.12f, 0.5f), v3(1.6f, 0.12f, 0.5f), 0.016f, 0.016f, WOOD);
-    // oil jars
-    for (int i = 0; i < 3; i++) {
-        jar(m, 1.77f, 0.28f + 0.22f * i, 0, 0.18f, 0.075f, color_vary(0xb88a4a, seed + i, 0.06f));
+    mesh_flat(m, 0.01f, 0.01f, 1.99f, 1.99f, 0.008f, 0xd0c070);
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 8; i++) {
+        for (int j = 0; j < 8; j++) {
+            if ((i + j) & 1) {
+                mesh_flat(m, 0.03f + 0.245f * i, 0.03f + 0.245f * j, 0.25f + 0.245f * i, 0.25f + 0.245f * j, 0.01f,
+                    color_vary(0xb8a458, seed + (unsigned int) (i * 8 + j), 0.04f));
+            }
+        }
     }
+    mesh_set_detail(m, old);
+    color_t pink = color_vary(0xe6c8c0, seed + 1, 0.03f), roof = color_vary(TERRACOTTA, seed + 2, 0.05f);
+    color_t dark = 0x9a8478;
+    // main block: an arcade below, a pink upper floor, ridge along x
+    const float hz0 = 0.06f, hz1 = 0.72f, floor_y = 0.56f, top = 1.12f;
+    mesh_box(m, 0.9f, 0, hz0, 1.9f, floor_y, hz0 + 0.1f, dark, dark);
+    mesh_box(m, 1.84f, 0, hz0, 1.9f, floor_y, hz1, dark, dark);
+    mesh_box(m, 0.9f, floor_y, hz0, 1.9f, top, hz1, pink, pink);
+    mesh_flat(m, 0.9f, hz0, 1.9f, hz1, floor_y - 0.005f, 0x3a3028);
     for (int i = 0; i < 3; i++) {
-        amphora(m, 1.34f + 0.12f * i, 1.72f, -0.01f, 0.19f, color_vary(0xc09a58, seed + 10 + i, 0.06f));
+        post(m, 1.05f + 0.38f * i, hz1 - 0.03f, 0, floor_y, 0.025f, 0xece6dc);
     }
-    // olives in baskets and sacks
-    basket(m, 1.4f, 1.15f, 0, 0.045f, 0.05f, 0x5a6a30);
-    basket(m, 1.5f, 1.22f, 0, 0.045f, 0.05f, 0x4e5e2a);
-    basket(m, 1.42f, 1.32f, 0, 0.045f, 0.05f, 0x5a6a30);
-    sack(m, 1.72f, 1.2f, 0, 0.1f, 0xcdb27a);
-    sack(m, 1.76f, 1.34f, 0, 0.09f, 0xc4a870);
-    // a press beam against the wall
-    beam(m, v3(1.26f, 0.0f, 1.4f), v3(1.25f, 0.3f, 1.5f), 0.03f, 0.03f, WOOD_DARK);
+    shape_roof(m, 0.9f, hz0, 1.9f, hz1, top, 0.26f, SHAPE_ROOF_GABLE_X, 0.05f, roof, pink);
+    // west wing on posts, ridge along z with its gable to the south
+    const float wx0 = 0.3f, wx1 = 0.9f, wz1 = 1.12f;
+    mesh_box(m, wx0, 0, hz0, wx1, floor_y, hz0 + 0.1f, dark, dark);
+    mesh_box(m, wx0, 0, hz0, wx0 + 0.06f, floor_y, wz1, dark, dark);
+    mesh_box(m, wx0, floor_y, hz0, wx1, top, wz1, pink, pink);
+    mesh_flat(m, wx0, hz0, wx1, wz1, floor_y - 0.005f, 0x3a3028);
+    post(m, wx1 - 0.03f, wz1 - 0.03f, 0, floor_y, 0.025f, 0xece6dc);
+    post(m, wx1 - 0.03f, hz1 - 0.03f, 0, floor_y, 0.025f, 0xece6dc);
+    shape_roof(m, wx0, hz0, wx1, wz1, top, 0.26f, SHAPE_ROOF_GABLE_Z, 0.05f, roof, pink);
+    // the tiled pent roof over the arcade
+    lean_to(m, 0.9f, hz1, 1.84f, 0.98f, floor_y + 0.02f, floor_y - 0.1f, FACE_SOUTH, color_vary(0xd07040, seed + 3, 0.05f),
+        0xece6dc, 0);
+    window(m, 0.6f, wz1, 0.8f, 0.06f, 0.1f, FACE_SOUTH, 0);
+    window(m, 1.2f, hz1, 0.8f, 0.06f, 0.1f, FACE_SOUTH, 0);
+    window(m, 1.62f, hz1, 0.8f, 0.06f, 0.1f, FACE_SOUTH, 0);
+    window(m, 1.9f, 0.4f, 0.8f, 0.06f, 0.1f, FACE_EAST, 0);
+    window(m, 1.3f, hz0, 0.8f, 0.06f, 0.1f, FACE_NORTH, 0);
+    // oil jars with red bands under the arcade
+    for (int i = 0; i < 4; i++) {
+        float x = 1.0f + 0.2f * i, z = 0.5f + 0.08f * (i & 1);
+        jar(m, x, z, 0.01f, 0.24f, 0.08f, 0xe8e0d0);
+        old = mesh_set_detail(m, 1);
+        float hr[] = { 0.082f, 0.082f };
+        float hh[] = { 0, 0.03f };
+        shape_lathe(m, x, 0.13f, z, hr, hh, 2, 5, 0xc0302a, 0);
+        mesh_set_detail(m, old);
+    }
+    jar(m, 0.62f, 0.8f, 0.01f, 0.22f, 0.12f, 0xe0d4b8);
+    // the olive press on a stone platform: a basin, a crushing stone and a timber frame with a screw
+    mesh_box(m, 0.04f, 0, 1.28f, 0.6f, 0.08f, 1.96f, 0x8a8478, 0xa09a8e);
+    {
+        float pr[] = { 0.2f, 0.2f, 0.17f, 0.17f };
+        float ph[] = { 0, 0.2f, 0.2f, 0.16f };
+        shape_lathe(m, 0.3f, 0.08f, 1.62f, pr, ph, 4, 12, 0x9a968c, 0);
+        disc(m, 0.3f, 1.62f, 0.17f, 0.17f, 0.24f, 10, 0x6a6a30);
+    }
+    color_t wood = color_vary(0x6a4a30, seed + 4, 0.05f);
+    mesh_box(m, 0.1f, 0.08f, 1.36f, 0.18f, 0.82f, 1.44f, wood, wood);
+    mesh_box(m, 0.1f, 0.08f, 1.8f, 0.18f, 0.82f, 1.88f, wood, wood);
+    mesh_box(m, 0.06f, 0.74f, 1.34f, 0.22f, 0.84f, 1.9f, wood, color_scale(wood, 1.1f));
+    post(m, 0.3f, 1.62f, 0.24f, 0.74f, 0.03f, 0x8a6a48);
+    beam(m, v3(0.3f, 0.5f, 1.32f), v3(0.3f, 0.5f, 1.92f), 0.03f, 0.03f, 0xb08a5a);
+    // a copper basin catching the oil
+    float br[] = { 0.07f, 0.14f, 0.15f };
+    float bh[] = { 0, 0.07f, 0.1f };
+    shape_lathe(m, 0.72f, 0.01f, 1.74f, br, bh, 3, 10, 0x9a5a32, 0x6a6a30);
 }
 
 static void weapons_workshop(mesh *m, unsigned int seed)
 {
-    workshop_hall(m, seed, color_vary(0x5a5a62, seed + 4, 0.06f));
-    // forge: hearth with glowing coals, chimney through the lean-to, bellows
-    mesh_box(m, 1.26f, 0, 0.22f, 1.52f, 0.13f, 0.48f, STONE_DARK, STONE_DARK);
-    mesh_flat(m, 1.29f, 0.25f, 1.49f, 0.45f, 0.132f, 0xe0702a);
-    mesh_box(m, 1.24f, 0.13f, 0.2f, 1.36f, 0.72f, 0.32f, color_vary(STONE, seed + 5, 0.04f), 0x2a2622);
+    shop_yard(m, 0xbca884, seed);
+    color_t wall = color_vary(SHOP_PLASTER, seed + 1, 0.03f), roof = color_vary(TERRACOTTA, seed + 2, 0.05f);
+    // the house: two storeys, ridge along z, a lower tiled roof over its front
+    block(m, 0.25f, 0.1f, 1.0f, 0.95f, 0, 0.78f, wall, roof, SHAPE_ROOF_GABLE_Z, 0.3f);
+    lean_to(m, 0.12f, 0.95f, 1.0f, 1.22f, 0.5f, 0.4f, FACE_SOUTH, color_vary(0xd07446, seed + 3, 0.05f), WOOD_DARK, 3);
+    entry(m, 0.45f, 0.95f, 0.13f, 0.3f, FACE_SOUTH, 0, 0x5a2a1e);
+    window(m, 0.75f, 0.95f, 0.62f, 0.06f, 0.1f, FACE_SOUTH, 0);
+    window(m, 0.25f, 0.5f, 0.55f, 0.06f, 0.1f, FACE_WEST, 0);
+    window(m, 0.6f, 0.1f, 0.55f, 0.06f, 0.1f, FACE_NORTH, 0);
+    // a lower block at the back
+    block(m, 1.0f, 0.1f, 1.5f, 0.6f, 0, 0.56f, wall, roof, SHAPE_ROOF_GABLE_X, 0.22f);
+    window(m, 1.25f, 0.6f, 0.36f, 0.06f, 0.1f, FACE_SOUTH, 0);
+    // the open shed on the east
+    mesh_box(m, 1.2f, 0, 0.6f, 1.94f, 0.52f, 0.66f, 0x3a2e26, 0x3a2e26);
+    mesh_box(m, 1.88f, 0, 0.6f, 1.94f, 0.52f, 1.16f, 0x5a4434, 0x5a4434);
+    lean_to(m, 1.16f, 0.56f, 1.98f, 1.2f, 0.58f, 0.42f, FACE_SOUTH, color_vary(0xc0603a, seed + 4, 0.05f), 0x6a4a30, 4);
+    crate(m, 1.45f, 0.82f, 0.008f, 0.08f, 0x8a6a42);
+    crate(m, 1.7f, 0.8f, 0.008f, 0.07f, 0x7a5a3a);
+    // spears with blue iron heads racked against the house
     int old = mesh_set_detail(m, 1);
-    mesh_box(m, 1.23f, 0.72f, 0.19f, 1.37f, 0.745f, 0.33f, STONE_DARK, 0x2a2622);
-    gem(m, 1.4f, 0.16f, 0.36f, 0.025f, 0.015f, 0xf0a040);
+    beam(m, v3(0.98f, 0.36f, 1.0f), v3(1.32f, 0.36f, 1.0f), 0.02f, 0.02f, WOOD_DARK);
+    for (int i = 0; i < 6; i++) {
+        float x = 1.0f + 0.06f * i;
+        vec3 foot = v3(x, 0, 1.1f), tip = v3(x, 0.62f, 0.99f);
+        beam(m, foot, tip, 0.014f, 0.014f, 0x8a6a44);
+        tube(m, tip, v3(x, 0.72f, 0.97f), 0.025f, 0.004f, 4, 0x7a9ac8, 0, 0);
+    }
     mesh_set_detail(m, old);
-    beam(m, v3(1.42f, 0.09f, 0.54f), v3(1.42f, 0.08f, 0.68f), 0.08f, 0.05f, 0x5a3a24);
-    // anvil on a stump, quench tub
-    mesh_cylinder(m, 1.5f, 0.7f, 0.04f, 0, 0.08f, 6, WOOD_DARK, 0x9a7a52);
-    mesh_box_c(m, 1.5f, 0.7f, 0.045f, 0.022f, 0.08f, 0.12f, IRON, 0x7a7a80);
-    tube(m, v3(1.545f, 0.105f, 0.7f), v3(1.6f, 0.11f, 0.7f), 0.018f, 0.002f, 5, IRON, 0, 0);
-    mesh_cylinder(m, 1.72f, 0.4f, 0.06f, 0, 0.09f, 7, WOOD, 0x3a5a6a);
-    // shield rack: red scuta with gold bosses
-    post(m, 1.3f, 1.1f, 0, 0.2f, 0.012f, WOOD_DARK);
-    post(m, 1.3f, 1.62f, 0, 0.2f, 0.012f, WOOD_DARK);
-    beam(m, v3(1.3f, 0.19f, 1.08f), v3(1.3f, 0.19f, 1.64f), 0.018f, 0.018f, WOOD);
-    for (int i = 0; i < 3; i++) {
-        float z = 1.2f + 0.16f * i;
-        beam(m, v3(1.36f, 0.005f, z), v3(1.32f, 0.2f, z), 0.012f, 0.12f, i == 1 ? 0x96302a : 0x8e2c26);
-        old = mesh_set_detail(m, 1);
-        gem(m, 1.348f, 0.1f, z, 0.016f, 0.016f, GOLD);
-        beam(m, v3(1.35f, 0.02f, z), v3(1.33f, 0.18f, z), 0.004f, 0.016f, GOLD);
-        mesh_set_detail(m, old);
+    // the forge: a stone hearth glowing with hot iron, a black cauldron, a water tub, a barrel
+    mesh_box(m, 0.98f, 0, 1.24f, 1.46f, 0.18f, 1.52f, 0xc8ccc4, 0xb0b4ac);
+    mesh_flat(m, 1.02f, 1.28f, 1.42f, 1.48f, 0.182f, 0xe88a2a);
+    old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 4; i++) {
+        gem(m, 1.08f + 0.1f * i, 0.2f, 1.33f + 0.08f * (i & 1), 0.03f, 0.02f, (i & 1) ? 0xffd060 : 0xf0a030);
     }
-    // spears in a rack
-    beam(m, v3(1.6f, 0.2f, 1.1f), v3(1.6f, 0.2f, 1.7f), 0.016f, 0.016f, WOOD);
-    post(m, 1.6f, 1.12f, 0, 0.2f, 0.012f, WOOD_DARK);
-    post(m, 1.6f, 1.68f, 0, 0.2f, 0.012f, WOOD_DARK);
-    for (int i = 0; i < 5; i++) {
-        float z = 1.18f + 0.1f * i;
-        vec3 foot = v3(1.66f, 0, z), top = v3(1.585f, 0.4f, z);
-        beam(m, foot, top, 0.01f, 0.01f, 0x8a6a42);
-        old = mesh_set_detail(m, 1);
-        tube(m, top, v3(1.578f, 0.45f, z), 0.012f, 0, 4, 0xa0a4ac, 0, 0);
-        mesh_set_detail(m, old);
+    mesh_set_detail(m, old);
+    {
+        float pr[] = { 0.09f, 0.13f, 0.12f };
+        float ph[] = { 0, 0.1f, 0.15f };
+        shape_lathe(m, 0.74f, 0.008f, 1.46f, pr, ph, 3, 10, 0x2a2826, 0);
+        disc(m, 0.74f, 1.46f, 0.11f, 0.11f, 0.15f, 10, 0xe8a030);
     }
-    // crates of finished weapons and iron bars
-    crate(m, 1.76f, 0.75f, 0, 0.12f, color_vary(0x7a5a3a, seed + 6, 0.06f));
-    crate(m, 1.76f, 0.88f, 0, 0.1f, color_vary(0x6e5034, seed + 7, 0.06f));
-    crate(m, 1.76f, 0.8f, 0.12f, 0.09f, color_vary(0x7a5a3a, seed + 8, 0.06f));
-    for (int i = 0; i < 3; i++) {
-        mesh_box(m, 1.42f, 0.02f * i, 1.78f + 0.002f * i, 1.62f, 0.02f * i + 0.018f, 1.84f, 0x55555c, 0x6e6e76);
+    barrel(m, 1.62f, 1.32f, 0.008f, 0.1f, 0.1f, 0x6a4a30);
+    disc(m, 1.62f, 1.32f, 0.085f, 0.085f, 0.106f, 8, WATER);
+    barrel(m, 1.84f, 1.38f, 0.008f, 0.07f, 0.16f, 0x8a5a32);
+    // a pen of dark stone walls with iron ore on the west
+    shape_low_wall(m, 0.06f, 1.0f, 0.44f, 1.94f, 0, 0.16f, 0.04f, 0x4e4c48);
+    for (int i = 0; i < 4; i++) {
+        lump(m, 0.18f + 0.14f * (i & 1), 0.008f, 1.2f + 0.18f * i, 0.09f, 0.08f, 0.08f, 0x6a6660, seed + 40 + i);
     }
 }
 
 static void furniture_workshop(mesh *m, unsigned int seed)
 {
-    workshop_hall(m, seed, color_vary(0x8a5a32, seed + 4, 0.06f));
-    color_t wood = color_vary(0x9a6a3a, seed + 5, 0.05f), pale = 0xc29a66;
-    // workbench under the lean-to with tools
-    mesh_box(m, 1.27f, 0.12f, 0.2f, 1.42f, 0.145f, 0.7f, wood, pale);
-    post(m, 1.3f, 0.24f, 0, 0.12f, 0.012f, WOOD_DARK);
-    post(m, 1.39f, 0.24f, 0, 0.12f, 0.012f, WOOD_DARK);
-    post(m, 1.3f, 0.66f, 0, 0.12f, 0.012f, WOOD_DARK);
-    post(m, 1.39f, 0.66f, 0, 0.12f, 0.012f, WOOD_DARK);
+    shop_yard(m, 0xb8a080, seed);
     int old = mesh_set_detail(m, 1);
-    mesh_box(m, 1.3f, 0.145f, 0.3f, 1.34f, 0.155f, 0.42f, IRON, 0x9a9aa0);
-    mesh_box(m, 1.32f, 0.145f, 0.5f, 1.4f, 0.17f, 0.56f, pale, pale);
+    mesh_flat(m, 0.55f, 0.5f, 1.3f, 1.15f, 0.011f, 0xe0d0b4); // sawdust
     mesh_set_detail(m, old);
-    // sawhorse with a plank
-    beam(m, v3(1.5f, 0, 0.3f), v3(1.53f, 0.12f, 0.3f), 0.014f, 0.014f, WOOD_DARK);
-    beam(m, v3(1.56f, 0, 0.3f), v3(1.53f, 0.12f, 0.3f), 0.014f, 0.014f, WOOD_DARK);
-    beam(m, v3(1.5f, 0, 0.6f), v3(1.53f, 0.12f, 0.6f), 0.014f, 0.014f, WOOD_DARK);
-    beam(m, v3(1.56f, 0, 0.6f), v3(1.53f, 0.12f, 0.6f), 0.014f, 0.014f, WOOD_DARK);
-    mesh_box(m, 1.49f, 0.12f, 0.22f, 1.57f, 0.135f, 0.7f, pale, 0xd0aa78);
-    // stacks of planks with spacers
-    for (int l = 0; l < 4; l++) {
-        float y = 0.035f * l;
-        mesh_box(m, 1.7f, y, 0.2f, 1.78f, y + 0.025f, 0.9f, color_vary(0xb08a58, seed + l, 0.05f), pale);
-        mesh_box(m, 1.79f, y, 0.2f, 1.86f, y + 0.025f, 0.9f, color_vary(0xb08a58, seed + l + 5, 0.05f), pale);
-        old = mesh_set_detail(m, 1);
-        mesh_box(m, 1.69f, y + 0.025f, 0.3f, 1.87f, y + 0.035f, 0.32f, WOOD_DARK, WOOD_DARK);
-        mesh_box(m, 1.69f, y + 0.025f, 0.78f, 1.87f, y + 0.035f, 0.8f, WOOD_DARK, WOOD_DARK);
-        mesh_set_detail(m, old);
+    color_t wall = color_vary(0xe8dcb0, seed + 1, 0.03f), roof = color_vary(TERRACOTTA, seed + 2, 0.05f);
+    // the tall workshop at the back: clerestory windows and great doors
+    block(m, 0.1f, 0.04f, 1.0f, 0.46f, 0, 0.86f, wall, roof, SHAPE_ROOF_GABLE_X, 0.26f);
+    wbox(m, 0.55f, 0.46f, FACE_SOUTH, -0.44f, 0.44f, 0.64f, 0.67f, 0, 0.02f, 0x8a7a5a, 0x8a7a5a);
+    for (int i = 0; i < 6; i++) {
+        wquad(m, 0.18f + 0.14f * i, 0.46f, FACE_SOUTH, 0, 0.07f, 0.69f, 0.8f, 0.004f, 0x1e1a16);
     }
-    // finished furniture: table, bench, stools, chest, cupboard
-    mesh_box(m, 1.3f, 0.1f, 1.1f, 1.5f, 0.12f, 1.26f, wood, pale);
-    post(m, 1.32f, 1.12f, 0, 0.1f, 0.01f, wood);
-    post(m, 1.48f, 1.12f, 0, 0.1f, 0.01f, wood);
-    post(m, 1.32f, 1.24f, 0, 0.1f, 0.01f, wood);
-    post(m, 1.48f, 1.24f, 0, 0.1f, 0.01f, wood);
-    mesh_box(m, 1.3f, 0.06f, 1.32f, 1.5f, 0.075f, 1.37f, wood, pale);
-    mesh_box(m, 1.31f, 0, 1.33f, 1.33f, 0.06f, 1.36f, WOOD_DARK, WOOD_DARK);
-    mesh_box(m, 1.47f, 0, 1.33f, 1.49f, 0.06f, 1.36f, WOOD_DARK, WOOD_DARK);
-    mesh_cylinder(m, 1.62f, 1.15f, 0.03f, 0, 0.07f, 6, wood, pale);
-    mesh_cylinder(m, 1.62f, 1.3f, 0.03f, 0, 0.07f, 6, wood, pale);
-    mesh_box(m, 1.3f, 0, 1.5f, 1.48f, 0.09f, 1.62f, color_vary(0x7a4a2a, seed + 9, 0.05f), 0x8a5a32);
+    wquad(m, 0.5f, 0.46f, FACE_SOUTH, -0.2f, 0.2f, 0.05f, 0.5f, 0.004f, 0x7a3e22);
     old = mesh_set_detail(m, 1);
-    mesh_box(m, 1.29f, 0.09f, 1.49f, 1.49f, 0.105f, 1.63f, 0x6a3e22, 0x7a4a2a);
+    wquad(m, 0.5f, 0.46f, FACE_SOUTH, -0.004f, 0.004f, 0.05f, 0.5f, 0.008f, 0x3a2414);
     mesh_set_detail(m, old);
-    mesh_box(m, 1.62f, 0, 1.5f, 1.82f, 0.3f, 1.62f, color_vary(0x8a5a32, seed + 10, 0.05f), 0x9a6a3a);
+    // a lower annex to its east
+    block(m, 1.0f, 0.06f, 1.5f, 0.56f, 0, 0.5f, wall, roof, SHAPE_ROOF_GABLE_X, 0.2f);
+    window(m, 1.25f, 0.56f, 0.3f, 0.06f, 0.1f, FACE_SOUTH, 0);
+    // the shed on the west with its barn doors to the east
+    block(m, 0.04f, 0.88f, 0.46f, 1.86f, 0, 0.42f, wall, roof, SHAPE_ROOF_GABLE_Z, 0.22f);
+    wquad(m, 0.46f, 1.4f, FACE_EAST, -0.3f, 0.3f, 0.05f, 0.38f, 0.004f, 0x7a3e22);
     old = mesh_set_detail(m, 1);
-    wquad(m, 1.72f, 1.62f, FACE_SOUTH, -0.002f, 0.002f, 0.02f, 0.28f, 0.002f, 0x4a2e1a);
+    wquad(m, 0.46f, 1.4f, FACE_EAST, -0.004f, 0.004f, 0.05f, 0.38f, 0.008f, 0x3a2414);
     mesh_set_detail(m, old);
-    heap(m, 1.48f, 0.82f, 0, 0.08f, 0.035f, 0xdcc08a);
+    window(m, 0.25f, 1.86f, 0.26f, 0.06f, 0.09f, FACE_SOUTH, 0);
+    // timber on a trestle, a barrel, finished pieces
+    for (int s = 0; s < 2; s++) {
+        float z = 0.62f + 0.4f * s;
+        beam(m, v3(1.42f, 0, z), v3(1.52f, 0.2f, z), 0.025f, 0.025f, WOOD_DARK);
+        beam(m, v3(1.62f, 0, z), v3(1.52f, 0.2f, z), 0.025f, 0.025f, WOOD_DARK);
+    }
+    for (int i = 0; i < 4; i++) {
+        float y = 0.21f + 0.025f * i;
+        mesh_box(m, 1.34f + 0.05f * i, y, 0.5f, 1.48f + 0.05f * i, y + 0.02f, 1.16f, 0xc89a62, 0xe0b880);
+    }
+    beam(m, v3(1.2f, 0, 1.2f), v3(1.42f, 0.34f, 1.0f), 0.08f, 0.02f, 0xe0b880);
+    beam(m, v3(1.75f, 0, 1.25f), v3(1.6f, 0.3f, 1.0f), 0.08f, 0.02f, 0xc89a62);
+    barrel(m, 0.5f, 0.6f, 0.008f, 0.07f, 0.15f, 0x8a5430);
+    mesh_box(m, 0.72f, 0, 1.4f, 0.92f, 0.16f, 1.52f, 0x8a5a32, 0xa06a3e); // a chest
 }
 
 static void pottery_workshop(mesh *m, unsigned int seed)
 {
-    workshop_hall(m, seed, color_vary(0x9a5e3c, seed + 4, 0.06f));
-    // kiln: domed oven on a round base, stoke hole and vent
-    color_t kiln = color_vary(0xa8603e, seed + 5, 0.05f);
-    mesh_cylinder(m, 1.58f, 1.36f, 0.22f, 0, 0.07f, 8, color_vary(STONE, seed + 6, 0.04f), 0);
-    mesh_dome(m, 1.58f, 1.36f, 0.2f, 0.07f, 0.24f, 8, kiln);
-    mesh_cylinder(m, 1.58f, 1.36f, 0.045f, 0.28f, 0.36f, 6, kiln, 0x2a2420);
-    arch_opening(m, 1.58f, 1.58f, FACE_SOUTH, 0, 0.1f, 0.11f, 0x2a1a12);
-    int old = mesh_set_detail(m, 1);
-    gem(m, 1.58f, 0.03f, 1.585f, 0.03f, 0.015f, 0xe07030);
-    mesh_set_detail(m, old);
-    // fuel
-    log_x(m, 1.3f, 1.5f, 0.022f, 1.76f, 0.022f, 0x6e5236);
-    log_x(m, 1.3f, 1.5f, 0.022f, 1.81f, 0.022f, 0x6e5236);
-    // potter's wheel under the lean-to
-    post(m, 1.4f, 0.3f, 0, 0.08f, 0.012f, WOOD_DARK);
-    mesh_cylinder(m, 1.4f, 0.3f, 0.06f, 0.08f, 0.095f, 8, WOOD, 0x9a7a52);
-    jar(m, 1.4f, 0.3f, 0.095f, 0.07f, 0.03f, 0x9a5e3c);
-    // drying shelf with pots
-    mesh_box(m, 1.26f, 0.1f, 0.45f, 1.36f, 0.115f, 0.86f, WOOD, WOOD);
-    mesh_box(m, 1.26f, 0.2f, 0.45f, 1.36f, 0.215f, 0.86f, WOOD, WOOD);
-    post(m, 1.31f, 0.46f, 0, 0.215f, 0.01f, WOOD_DARK);
-    post(m, 1.31f, 0.85f, 0, 0.215f, 0.01f, WOOD_DARK);
-    for (int i = 0; i < 2; i++) {
-        float z = 0.55f + 0.18f * i;
-        float pr[] = { 0.018f, 0.032f, 0.02f };
-        float ph[] = { 0, 0.035f, 0.065f };
-        shape_lathe(m, 1.31f, 0.115f, z, pr, ph, 3, 5, color_vary(0xc07a4a, seed + i, 0.06f), 2);
-        shape_lathe(m, 1.31f, 0.215f, z + 0.06f, pr, ph, 3, 5, color_vary(0xb06a3e, seed + i + 4, 0.06f), 2);
+    shop_yard(m, 0xccb48c, seed);
+    color_t wall = color_vary(0xe0d0b0, seed + 1, 0.03f), roof = color_vary(TERRACOTTA, seed + 2, 0.05f);
+    // the house on the south-west
+    block(m, 0.06f, 1.1f, 1.0f, 1.9f, 0, 0.52f, wall, roof, SHAPE_ROOF_GABLE_X, 0.28f);
+    entry(m, 0.72f, 1.9f, 0.13f, 0.28f, FACE_SOUTH, 0, 0x5a3a24);
+    window(m, 0.3f, 1.9f, 0.3f, 0.06f, 0.09f, FACE_SOUTH, 0x9a3a2a);
+    window(m, 1.0f, 1.5f, 0.3f, 0.06f, 0.09f, FACE_EAST, 0x9a3a2a);
+    window(m, 0.5f, 1.1f, 0.3f, 0.06f, 0.09f, FACE_NORTH, 0);
+    mesh_blob(m, 0.04f, 0.1f, 1.3f, 0.06f, 0.12f, 0.1f, 0x2e6a26);
+    mesh_blob(m, 0.04f, 0.08f, 1.7f, 0.06f, 0.1f, 0.1f, 0x3a7a2e);
+    // the beehive kiln with its chimney and glowing mouth
+    {
+        color_t kiln = color_vary(0xa8a878, seed + 3, 0.04f);
+        float pr[] = { 0.26f, 0.26f, 0.22f, 0.12f, 0.08f, 0.08f };
+        float ph[] = { 0, 0.22f, 0.4f, 0.56f, 0.62f, 0.98f };
+        shape_lathe(m, 0.72f, 0.008f, 0.32f, pr, ph, 6, 10, kiln, color_scale(kiln, 0.6f));
+        arch_opening(m, 0.72f, 0.58f, FACE_SOUTH, 0.03f, 0.2f, 0.22f, 0xf0a030);
+        mesh_box(m, 0.62f, 0, 0.56f, 0.82f, 0.03f, 0.66f, 0x8a8a68, 0x9a9a78);
+        beam(m, v3(0.45f, 0, 0.66f), v3(0.5f, 0.3f, 0.6f), 0.06f, 0.015f, 0xd0a060); // a peel
     }
-    // finished jars and amphorae
-    jar(m, 1.75f, 0.3f, 0, 0.2f, 0.08f, color_vary(0xb46e44, seed + 7, 0.06f));
-    jar(m, 1.74f, 0.52f, 0, 0.15f, 0.065f, color_vary(0xbc7448, seed + 8, 0.06f));
-    amphora(m, 1.6f, 0.75f, -0.01f, 0.2f, color_vary(0xb46e44, seed + 9, 0.06f));
-    // clay heap
-    heap(m, 1.76f, 0.96f, 0, 0.1f, 0.07f, 0xaa6a46);
+    // pots on stands, white with red bands, drying
+    static const float SX[2] = { 0.5f, 1.3f }, SZ[2] = { 0.9f, 0.36f }, SH[2] = { 0.3f, 0.42f };
+    for (int s = 0; s < 2; s++) {
+        color_t wood = 0x5a4030;
+        for (int k = 0; k < 4; k++) {
+            post(m, SX[s] + ((k & 1) ? 0.1f : -0.1f), SZ[s] + ((k & 2) ? 0.1f : -0.1f), 0, SH[s], 0.015f, wood);
+        }
+        mesh_box(m, SX[s] - 0.13f, SH[s], SZ[s] - 0.13f, SX[s] + 0.13f, SH[s] + 0.03f, SZ[s] + 0.13f, wood, 0x7a5a40);
+        for (int i = 0; i < 2; i++) {
+            float x = SX[s] + (i ? 0.05f : -0.05f), z = SZ[s] + (i ? -0.04f : 0.04f);
+            jar(m, x, z, SH[s] + 0.03f, 0.16f, 0.07f, 0xe8e4e0);
+            float hr[] = { 0.072f, 0.072f };
+            float hh[] = { 0, 0.03f };
+            shape_lathe(m, x, SH[s] + 0.1f, z, hr, hh, 2, 6, 0xc0302a, 0);
+        }
+    }
+    // a wall closing the yard at the back
+    mesh_box(m, 1.1f, 0, 0.04f, 1.96f, 0.4f, 0.1f, wall, 0xe8a070);
+    mesh_box(m, 1.9f, 0, 0.04f, 1.96f, 0.4f, 0.96f, wall, 0xe8a070);
+    // a low rack of tiles drying across the yard, and pots
+    mesh_box(m, 0.98f, 0, 1.06f, 1.86f, 0.1f, 1.16f, 0x3a4630, 0x4a5a3a);
+    mesh_box(m, 1.2f, 0, 1.0f, 1.34f, 0.16f, 1.2f, 0x6a7a4a, 0x7a8a5a);
+    jar(m, 1.62f, 0.86f, 0.008f, 0.14f, 0.08f, 0x8a4a2a);
+    jar(m, 1.74f, 0.94f, 0.008f, 0.12f, 0.07f, 0x9a5a32);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2059,11 +2119,11 @@ int models_industry(mesh *out, const building *b)
         case BUILDING_IRON_MINE: iron_mine(out, seed); return MODEL_FIXED;
         case BUILDING_TIMBER_YARD: timber_yard(out, seed); return MODEL_FIXED;
         case BUILDING_CLAY_PIT: clay_pit(out, seed); return MODEL_FIXED;
-        case BUILDING_WINE_WORKSHOP: wine_workshop(out, seed); return MODEL_ROTATABLE;
-        case BUILDING_OIL_WORKSHOP: oil_workshop(out, seed); return MODEL_ROTATABLE;
-        case BUILDING_WEAPONS_WORKSHOP: weapons_workshop(out, seed); return MODEL_ROTATABLE;
-        case BUILDING_FURNITURE_WORKSHOP: furniture_workshop(out, seed); return MODEL_ROTATABLE;
-        case BUILDING_POTTERY_WORKSHOP: pottery_workshop(out, seed); return MODEL_ROTATABLE;
+        case BUILDING_WINE_WORKSHOP: wine_workshop(out, seed); return MODEL_FIXED;
+        case BUILDING_OIL_WORKSHOP: oil_workshop(out, seed); return MODEL_FIXED;
+        case BUILDING_WEAPONS_WORKSHOP: weapons_workshop(out, seed); return MODEL_FIXED;
+        case BUILDING_FURNITURE_WORKSHOP: furniture_workshop(out, seed); return MODEL_FIXED;
+        case BUILDING_POTTERY_WORKSHOP: pottery_workshop(out, seed); return MODEL_FIXED;
         default:
             return -1;
     }

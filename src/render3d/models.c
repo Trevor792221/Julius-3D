@@ -45,6 +45,11 @@ int model_has_picture_colors(building_type type)
         case BUILDING_IRON_MINE:
         case BUILDING_TIMBER_YARD:
         case BUILDING_CLAY_PIT:
+        case BUILDING_WINE_WORKSHOP:
+        case BUILDING_OIL_WORKSHOP:
+        case BUILDING_WEAPONS_WORKSHOP:
+        case BUILDING_FURNITURE_WORKSHOP:
+        case BUILDING_POTTERY_WORKSHOP:
         case BUILDING_WHEAT_FARM:
         case BUILDING_VEGETABLE_FARM:
         case BUILDING_FRUIT_FARM:
