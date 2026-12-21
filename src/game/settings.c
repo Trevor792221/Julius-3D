@@ -63,6 +63,7 @@ static void load_default_settings(void)
     data.gods_enabled = 1;
     data.victory_video = 0;
     data.last_advisor = ADVISOR_LABOR;
+    data.monthly_autosave = 1;
 
     setting_clear_personal_savings();
 }

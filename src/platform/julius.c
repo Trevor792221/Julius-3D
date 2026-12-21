@@ -342,6 +342,12 @@ static void handle_event(SDL_Event *event)
             data.quit = 1;
             break;
 
+        case SDL_APP_WILLENTERBACKGROUND:
+        case SDL_APP_TERMINATING:
+            // phones close apps in the background without asking: keep the city
+            game_autosave_on_leave();
+            break;
+
         case SDL_USEREVENT:
             if (event->user.code == USER_EVENT_QUIT) {
                 data.quit = 1;

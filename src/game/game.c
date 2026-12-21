@@ -49,6 +49,16 @@ int game_pre_init(void)
 {
     settings_load();
     config_load();
+    if (!config_get(CONFIG_AUTOSAVE_TURNED_ON)) {
+        // autosave is on by default: switch it on once for players who had it off by default,
+        // after that their choice in the options menu stands
+        if (!setting_monthly_autosave()) {
+            setting_toggle_monthly_autosave();
+        }
+        config_set(CONFIG_AUTOSAVE_TURNED_ON, 1);
+        config_save();
+        settings_save();
+    }
     hotkey_config_load();
     scenario_settings_init();
     game_state_unpause();
@@ -183,6 +193,16 @@ void game_draw(void)
 {
     window_draw(0);
     sound_city_play();
+}
+
+void game_autosave_on_leave(void)
+{
+    window_id id = window_get_id();
+    if (!setting_monthly_autosave() || id < WINDOW_CITY || id > WINDOW_TRAINER) {
+        return; // not playing a city: nothing to save
+    }
+    log_info("Saving the city before going to the background", 0, 0);
+    game_file_write_saved_game("autosave.sav");
 }
 
 void game_exit(void)

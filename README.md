@@ -47,6 +47,18 @@ jumping. It still ends at one of the four original views: the game art is flat p
 for those four angles, so the map cannot stop in between. During the turn the pictures are
 briefly stretched, which is expected.
 
+## Drag to place (touch)
+
+With a building chosen on the 2D map, drag it with your finger: its ghost turns green where it
+fits and shows red tiles where something is in the way. Lift your finger on a green spot to build
+it. A quick tap still shows the ghost first, and a second tap on it builds it.
+
+## Autosave
+
+The city is saved to **autosave.sav** at the start of every game month, and on phones also when
+the app goes to the background (where the system may close it without asking). Load it like any
+other saved game. It is on by default; switch it with **Options > Monthly autosave**.
+
 ## Follow cam
 
 Click a walker (citizen, cart pusher, soldier, animal...) to open its info window, then press
@@ -109,13 +121,20 @@ screen. Press F10 again, or the **2D map** button, to go back to the normal map 
   view you ride along just behind it.
 - Click or tap a building or walker to open its info window. Choose something from the build menu
   and click, or drag for roads, walls and aqueducts, to build in 3D. Right-click or Esc cancels.
+- **Placing buildings**: the tiles under the pointer or finger turn green where the building fits
+  and red, raised over the tree, house or walker in the way, where it does not, and a see-through
+  ghost of the building shows where it will stand. On a touch screen, drag the building to a green
+  spot and lift your finger to build it.
+- **Overlays** (water, fire, damage, crime, entertainment, education, health, desirability...)
+  work in 3D like on the 2D map: the buildings they are not about lie flat with a red risk or blue
+  coverage column for their value, and the water, desirability and native overlays colour the
+  ground.
 - **Sharp/Fast** switches between full and half resolution. On slow devices it switches to Fast
   by itself.
 - **Art/Plain** switches the ground between the game's own pictures and the generated textures.
 
-Limits of the beta: overlays (fire, damage, water...) are only drawn on the 2D map, there is no
-see-through preview of a building before you place it (only its outline), and in the Art look the
-original ground pictures are coarse close up in street view because they are small. Builds of this branch are published as the separate
+Limits of the beta: in the Art look the original ground pictures are coarse close up in street
+view because they are small. Builds of this branch are published as the separate
 pre-release **"Julius 3D beta (latest build)"** (tag `3d-beta-latest`), so they never replace the
 regular trainer downloads. The APK uses the same app id as the trainer, so it installs over it.
 

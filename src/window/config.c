@@ -539,6 +539,9 @@ static void button_hotkeys(int param1, int param2)
 static void button_reset_defaults(int param1, int param2)
 {
     for (int i = 0; i < CONFIG_MAX_ENTRIES; ++i) {
+        if (i == CONFIG_AUTOSAVE_TURNED_ON) {
+            continue; // not a setting: remembers that autosave was switched on once
+        }
         data.config_values[i].new_value = config_get_default_value(i);
     }
     for (int i = 0; i < CONFIG_STRING_MAX_ENTRIES; ++i) {
