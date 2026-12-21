@@ -33,10 +33,19 @@ jobs:
     name: Prepare release
     runs-on: ubuntu-24.04
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Work out the trainer version
+        shell: bash
+        run: |
+          # number of commits minus the offset: every new commit is one version higher
+          echo "TRAINER_VERSION=$(( $(git rev-list --count HEAD) - $(head -n1 trainer-version-offset.txt | tr -dc 0-9) ))" >> "$GITHUB_ENV"
       - name: Point the trainer-latest pre-release at this commit
         if: github.event_name != 'pull_request'
         run: |
-          NOTES="Automatic build of ${GITHUB_SHA::7} from branch ${GITHUB_REF_NAME}. Download the APK for Android, the zip for Windows or the binary for Linux. Files are replaced as each build finishes."
+          NOTES="Julius Trainer v${TRAINER_VERSION}: automatic build of ${GITHUB_SHA::7} from branch ${GITHUB_REF_NAME}. Download the APK for Android, the zip for Windows or the binary for Linux. Files are replaced as each build finishes."
           # Update the existing release in place: deleting and recreating it races with
           # GitHub's tag cleanup and can leave the new release stuck as a draft.
           RELEASE_ID=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | .id" | head -n1)
@@ -47,10 +56,10 @@ jobs:
           fi
           if [ -n "$RELEASE_ID" ]; then
             gh api -X PATCH "repos/$GH_REPO/releases/$RELEASE_ID" -f tag_name="$RELEASE_TAG" \
-              -f name="Julius Trainer (latest build)" -f body="$NOTES" -F draft=false -F prerelease=true > /dev/null
+              -f name="Julius Trainer v${TRAINER_VERSION} (latest build)" -f body="$NOTES" -F draft=false -F prerelease=true > /dev/null
           else
             gh release create "$RELEASE_TAG" --prerelease --verify-tag \
-              --title "Julius Trainer (latest build)" --notes "$NOTES"
+              --title "Julius Trainer v${TRAINER_VERSION} (latest build)" --notes "$NOTES"
           fi
           gh release view "$RELEASE_TAG" --json isDraft,isPrerelease,url
 
@@ -65,6 +74,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Work out the trainer version
+        shell: bash
+        run: |
+          # number of commits minus the offset: every new commit is one version higher
+          echo "TRAINER_VERSION=$(( $(git rev-list --count HEAD) - $(head -n1 trainer-version-offset.txt | tr -dc 0-9) ))" >> "$GITHUB_ENV"
       - name: Cache dependencies
         uses: actions/cache@v4
         with:
@@ -95,26 +109,31 @@ jobs:
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/julius.keystore
             echo "Signing with the repository's release key"
             (cd android && TERM=dumb ./gradlew assembleRelease)
-            cp android/julius/build/outputs/apk/release/*-release.apk deploy/julius-trainer-android.apk
+            cp android/julius/build/outputs/apk/release/*-release.apk deploy/julius-trainer-v${TRAINER_VERSION}.apk
             rm -f android/julius.keystore
           else
             echo "::warning::No ANDROID_KEYSTORE_* secrets: building a debug APK signed with a random key"
             (cd android && TERM=dumb ./gradlew assembleDebug)
-            cp android/julius/build/outputs/apk/debug/*.apk deploy/julius-trainer-android.apk
+            cp android/julius/build/outputs/apk/debug/*.apk deploy/julius-trainer-v${TRAINER_VERSION}.apk
           fi
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
           if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs deploy/julius-trainer-android.apk | grep -i "SHA-256"
+            "$APKSIGNER" verify --print-certs deploy/julius-trainer-v${TRAINER_VERSION}.apk | grep -i "SHA-256"
           fi
           ls -la deploy
       - name: Publish APK to release
         if: github.event_name != 'pull_request'
-        run: gh release upload "$RELEASE_TAG" deploy/julius-trainer-android.apk --clobber
+        run: |
+          APK="julius-trainer-v${TRAINER_VERSION}.apk"
+          gh release upload "$RELEASE_TAG" "deploy/$APK" --clobber
+          # remove the APKs of older builds, so the release only offers this one
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep '\.apk$' | grep -vxF "$APK" |
+            while read -r OLD; do gh release delete-asset "$RELEASE_TAG" "$OLD" --yes; done
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
-          name: julius-trainer-android
+          name: julius-trainer-v${{ env.TRAINER_VERSION }}-android
           path: deploy/
           retention-days: 14
 
@@ -127,6 +146,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Work out the trainer version
+        shell: bash
+        run: |
+          # number of commits minus the offset: every new commit is one version higher
+          echo "TRAINER_VERSION=$(( $(git rev-list --count HEAD) - $(head -n1 trainer-version-offset.txt | tr -dc 0-9) ))" >> "$GITHUB_ENV"
       - name: Install SDL
         run: |
           sudo apt-get update
@@ -165,6 +189,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Work out the trainer version
+        shell: bash
+        run: |
+          # number of commits minus the offset: every new commit is one version higher
+          echo "TRAINER_VERSION=$(( $(git rev-list --count HEAD) - $(head -n1 trainer-version-offset.txt | tr -dc 0-9) ))" >> "$GITHUB_ENV"
       - name: Cache dependencies
         uses: actions/cache@v4
         with:

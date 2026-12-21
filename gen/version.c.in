@@ -5,7 +5,14 @@
 #define JULIUS_VERSION "@PROJECT_VERSION_MAJOR@.@PROJECT_VERSION_MINOR@.@PROJECT_VERSION_PATCH@"
 #define JULIUS_VERSION_SUFFIX "@VERSION_REVISION@"
 
+#define TRAINER_VERSION "@TRAINER_VERSION_STRING@"
+
 const char *system_version(void)
 {
     return JULIUS_VERSION JULIUS_VERSION_SUFFIX;
+}
+
+const char *system_trainer_version(void)
+{
+    return TRAINER_VERSION;
 }

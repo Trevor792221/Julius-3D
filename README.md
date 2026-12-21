@@ -56,11 +56,17 @@ banner, drag or scroll the map yourself, or press Esc. It also stops when the wa
 
 ## Getting the builds
 
+Every build has a version number: v1, v2, v3... It is the number of commits minus the offset in
+`trainer-version-offset.txt`, so each new commit is one version higher; nothing needs bumping by
+hand. The number is in the APK file name, in Android's app info ("v12 (Julius 1.8.0)"), in the
+trainer menu title and on the main menu. Android's internal version code goes up with it, so each
+APK installs as an update over the previous one.
+
 Every push runs the **Build Julius Trainer** workflow (GitHub **Actions** tab). The finished
 files are published on this repository's **Releases** page as the pre-release
-**"Julius Trainer (latest build)"** (tag `trainer-latest`). It is replaced on every push:
+**"Julius Trainer vN (latest build)"** (tag `trainer-latest`). It is replaced on every push:
 
-- `julius-trainer-android.apk`: install it on your phone (allow installs from unknown sources).
+- `julius-trainer-vN.apk`: install it on your phone (allow installs from unknown sources).
   It installs **next to** the official Julius app (app id `com.github.bvschaik.julius.trainer`,
   shown as "Julius Trainer"). On first start, select the folder that holds your Caesar III files.
 - `julius-trainer-windows-64bit.zip`: `julius-trainer.exe` plus the SDL DLLs. Extract into your Caesar III folder.

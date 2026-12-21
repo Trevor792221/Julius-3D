@@ -60,8 +60,37 @@ task getVersion {
 
     def versionNumber = "${versionMajor}.${versionMinor}.${versionPatch}"
 
-    ext.versionCode = versionMajor * 10000000 + versionMinor * 100000 + versionPatch * 1000 + versionTweak
-    ext.versionName = versionNumber + versionDetail
+    // Trainer build number: commit count minus trainer-version-offset.txt (CI passes TRAINER_VERSION).
+    // It goes up by one with every commit, and so does versionCode, so each build updates the last.
+    def trainerVersion = 0
+    def trainerVersionEnv = System.getenv("TRAINER_VERSION")
+    if (trainerVersionEnv?.isInteger()) {
+        trainerVersion = trainerVersionEnv.toInteger()
+    } else {
+        try {
+            def stdout = new ByteArrayOutputStream()
+            def countResult = exec {
+                commandLine "git", "rev-list", "--count", "HEAD"
+                workingDir = "../.."
+                standardOutput = stdout
+                errorOutput = new ByteArrayOutputStream()
+                ignoreExitValue = true
+            }.exitValue
+            def offset = rootProject.file("../trainer-version-offset.txt").text.trim().toInteger()
+            if (countResult == 0) {
+                trainerVersion = stdout.toString().trim().toInteger() - offset
+            }
+        } catch (ignored) {
+            trainerVersion = 0
+        }
+    }
+    if (trainerVersion < 0) {
+        trainerVersion = 0
+    }
+
+    ext.trainerVersion = trainerVersion
+    ext.versionCode = versionMajor * 10000000 + versionMinor * 100000 + versionPatch * 1000 + trainerVersion
+    ext.versionName = (trainerVersion > 0 ? "v${trainerVersion}" : "dev") + " (Julius ${versionNumber})"
 }
 
 android {
@@ -73,7 +102,7 @@ android {
         minSdkVersion 21
         targetSdkVersion 36
 
-        versionName getVersion.versionName + "-trainer"
+        versionName getVersion.versionName
         versionCode getVersion.versionCode
 
         externalNativeBuild {

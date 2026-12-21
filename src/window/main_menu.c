@@ -43,6 +43,10 @@ static void draw_version_string(void)
     int text_y = screen_height() - 30;
 
     string_copy(string_from_ascii(system_version()), version_string + version_prefix_length, 99);
+    int length = string_length(version_string);
+    string_copy(string_from_ascii(" - Trainer "), version_string + length, 99 - length);
+    length = string_length(version_string);
+    string_copy(string_from_ascii(system_trainer_version()), version_string + length, 99 - length);
 
     int text_width = text_get_width(version_string, FONT_SMALL_PLAIN);
 

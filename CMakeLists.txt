@@ -165,6 +165,37 @@ if (NINTENDO_SWITCH)
     string(SUBSTRING "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${PROJECT_VERSION_PATCH}${VERSION_REVISION}" 0 15 SWITCH_VERSION)
 endif()
 
+# Trainer build number: the number of commits minus the offset in trainer-version-offset.txt,
+# so every new commit is one higher. CI may pass it in TRAINER_VERSION instead.
+set(TRAINER_VERSION 0)
+if(DEFINED ENV{TRAINER_VERSION} AND NOT "$ENV{TRAINER_VERSION}" STREQUAL "")
+    set(TRAINER_VERSION "$ENV{TRAINER_VERSION}")
+elseif(EXISTS "${CMAKE_SOURCE_DIR}/.git")
+    find_package(Git)
+    if(Git_FOUND)
+        execute_process(
+            COMMAND ${GIT_EXECUTABLE} rev-list --count HEAD
+            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+            RESULT_VARIABLE TRAINER_COUNT_RESULT
+            OUTPUT_VARIABLE TRAINER_COMMIT_COUNT
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET
+        )
+        if(TRAINER_COUNT_RESULT EQUAL 0 AND TRAINER_COMMIT_COUNT MATCHES "^[0-9]+$")
+            file(STRINGS "${CMAKE_SOURCE_DIR}/trainer-version-offset.txt" TRAINER_VERSION_OFFSET LIMIT_COUNT 1)
+            string(REGEX REPLACE "[^0-9]" "" TRAINER_VERSION_OFFSET "${TRAINER_VERSION_OFFSET}")
+            math(EXPR TRAINER_VERSION "${TRAINER_COMMIT_COUNT} - ${TRAINER_VERSION_OFFSET}")
+        endif()
+    endif()
+endif()
+if(TRAINER_VERSION GREATER 0)
+    set(TRAINER_VERSION_STRING "v${TRAINER_VERSION}")
+else()
+    # e.g. a shallow clone, where the commit count is unknown
+    set(TRAINER_VERSION_STRING "dev")
+endif()
+message(STATUS "Julius Trainer version: ${TRAINER_VERSION_STRING}")
+
 configure_file(${PROJECT_SOURCE_DIR}/gen/version.c.in ${PROJECT_SOURCE_DIR}/src/platform/version.c)
 configure_file(${PROJECT_SOURCE_DIR}/gen/version.rc.in ${PROJECT_SOURCE_DIR}/res/version.rc)
 configure_file(${PROJECT_SOURCE_DIR}/gen/version.txt.in ${PROJECT_SOURCE_DIR}/res/version.txt)

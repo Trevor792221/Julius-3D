@@ -16,6 +16,12 @@
 const char *system_version(void);
 
 /**
+ * Gets the trainer build number, like "v12" ("dev" when unknown)
+ * @return Trainer version
+ */
+const char *system_trainer_version(void);
+
+/**
  * Resize window
  * @param width New width
  * @param height New height

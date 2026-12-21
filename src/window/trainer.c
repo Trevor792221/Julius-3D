@@ -2,6 +2,7 @@
 
 #include "city/finance.h"
 #include "city/emperor.h"
+#include "game/system.h"
 #include "game/trainer.h"
 #include "graphics/button.h"
 #include "graphics/color.h"
@@ -162,7 +163,9 @@ static void draw_foreground(void)
     graphics_in_dialog();
 
     outer_panel_draw(PANEL_X, PANEL_Y, PANEL_WIDTH_BLOCKS, PANEL_HEIGHT_BLOCKS);
-    text_draw_centered((const uint8_t *) "Julius Trainer", PANEL_X, PANEL_Y + 14,
+    char title[64];
+    snprintf(title, sizeof(title), "Julius Trainer %s", system_trainer_version());
+    text_draw_centered((const uint8_t *) title, PANEL_X, PANEL_Y + 14,
         PANEL_WIDTH_BLOCKS * BLOCK_SIZE, FONT_LARGE_BLACK, 0);
 
     char line[128];
