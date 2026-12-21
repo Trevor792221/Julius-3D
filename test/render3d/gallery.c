@@ -339,11 +339,11 @@ static int sheet_nature(const char *dir, int cw, int ch)
         cell++;
     }
     mesh_clear(&model);
-    model_garden(&model, 11);
+    model_garden(&model, 0, 11);
     render_cell(&s, (cell % 8) * cw, (cell / 8) * ch, cw, ch, &model, 1, mesh_top(&model), 0, 0, "garden");
     cell++;
     mesh_clear(&model);
-    model_plaza(&model, 11);
+    model_plaza(&model, 1, 11);
     render_cell(&s, (cell % 8) * cw, (cell / 8) * ch, cw, ch, &model, 1, mesh_top(&model), 0, 0, "plaza");
     cell++;
     mesh_clear(&model);
@@ -367,7 +367,8 @@ static int sheet_nature(const char *dir, int cw, int ch)
     }
     for (int i = 0; i < 2; i++) {
         mesh_clear(&model);
-        model_bridge(&model, 1, i, i ? 0.6f : 0.15f);
+        bridge_shape shape = { 1, i, i, 0, 0, i ? 0.98f : 0.54f, i ? 0.98f : 0.54f };
+        model_bridge(&model, &shape);
         render_cell(&s, (cell % 8) * cw, (cell / 8) * ch, cw, ch, &model, 1, mesh_top(&model), 0, 0,
             i ? "ship bridge" : "low bridge");
         cell++;

@@ -49,11 +49,26 @@ void model_tree(mesh *out, float cx, float cz, int climate, unsigned int seed);
 void model_shrub(mesh *out, float cx, float cz, unsigned int seed);
 void model_rock(mesh *out, float cx, float cz, unsigned int seed, int large);
 void model_rubble(mesh *out, float cx, float cz, unsigned int seed);
-void model_garden(mesh *out, unsigned int seed);
+/** Garden as in the game's garden picture `kind`: 0 to 3 fill one tile, 4 to 6 fill 2x2 tiles */
+void model_garden(mesh *out, int kind, unsigned int seed);
+/** Height of the walk on top of a city wall */
+#define MODEL_WALL_WALK 0.64f
 void model_wall(mesh *out, int connections);
 void model_aqueduct(mesh *out, int connections, int has_water, float height);
-void model_bridge(mesh *out, int along_x, int high, float deck_height);
-void model_plaza(mesh *out, unsigned int seed);
+
+/** One tile of a bridge; its deck runs from y0 (at the lower coordinate) up or down to y1 */
+typedef struct {
+    int along_x;        // the road runs along x, else along z
+    int stone;          // the high bridge that ships pass under
+    int pier;           // a pier of the stone bridge stands here
+    int shore0, shore1; // the bridge ends on land at this side
+    float y0, y1;
+} bridge_shape;
+
+void model_bridge(mesh *out, const bridge_shape *shape);
+
+/** Plaza as in the game's pictures: kinds 0 to 2 fill one tile, 3 fills 2x2 tiles */
+void model_plaza(mesh *out, int kind, unsigned int seed);
 
 /**
  * Builds the model of a figure in the given animation pose (0..3).

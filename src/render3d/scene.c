@@ -1070,6 +1070,43 @@ static void add_kerbs(mesh *m, int x, int y)
     mesh_set_detail(m, old);
 }
 
+/** Whether the bridge at this tile runs along x */
+static int bridge_along_x(int x, int y)
+{
+    return map_is_bridge(offset_of(x - 1, y)) || map_is_bridge(offset_of(x + 1, y)) ||
+        (inside(x - 1, y) && map_terrain_is(offset_of(x - 1, y), TERRAIN_ROAD) &&
+            !map_terrain_is(offset_of(x - 1, y), TERRAIN_WATER));
+}
+
+/** Deck height where two tiles of a bridge meet, or where a tile meets the shore */
+static float bridge_edge_height(int grid_offset, int neighbour)
+{
+    if (!map_is_bridge(neighbour)) {
+        return 0;
+    }
+    int a = map_sprite_bridge_at(grid_offset), b = map_sprite_bridge_at(neighbour);
+    if (a <= 6) {
+        return 20 * PIXELS_TO_WORLD;
+    }
+    // the ramp of the high bridge goes on, less steep, over its second tile
+    int ramp = (a >= 7 && a <= 10) || (b >= 7 && b <= 10);
+    return (ramp ? 26 : 36) * PIXELS_TO_WORLD;
+}
+
+static bridge_shape bridge_shape_at(int x, int y)
+{
+    int grid_offset = offset_of(x, y);
+    int sprite = map_sprite_bridge_at(grid_offset);
+    int along_x = bridge_along_x(x, y);
+    int before = along_x ? offset_of(x - 1, y) : offset_of(x, y - 1);
+    int after = along_x ? offset_of(x + 1, y) : offset_of(x, y + 1);
+    bridge_shape shape = {
+        along_x, sprite > 6, sprite >= 13, !map_is_bridge(before), !map_is_bridge(after),
+        bridge_edge_height(grid_offset, before), bridge_edge_height(grid_offset, after)
+    };
+    return shape;
+}
+
 static void add_tile_features(chunk *c, int x, int y)
 {
     int grid_offset = offset_of(x, y);
@@ -1089,13 +1126,9 @@ static void add_tile_features(chunk *c, int x, int y)
     // how the art may be fitted: 0 = do not use the art, else the allowed turns
     int fit = 0x1;
     if (map_is_bridge(grid_offset)) {
-        int along_x = map_is_bridge(offset_of(x - 1, y)) || map_is_bridge(offset_of(x + 1, y)) ||
-            (inside(x - 1, y) && map_terrain_is(offset_of(x - 1, y), TERRAIN_ROAD) &&
-                !map_terrain_is(offset_of(x - 1, y), TERRAIN_WATER));
-        int sprite = map_sprite_bridge_at(grid_offset);
-        float deck = map_bridge_height(grid_offset) * PIXELS_TO_WORLD;
-        model_bridge(m, along_x, sprite > 6, deck);
-        feature_top = deck;
+        bridge_shape shape = bridge_shape_at(x, y);
+        model_bridge(m, &shape);
+        feature_top = fmaxf(shape.y0, shape.y1);
         fit = 0;
     } else if ((terrain & (TERRAIN_WALL | TERRAIN_AQUEDUCT)) && overlay &&
         !((terrain & TERRAIN_AQUEDUCT) && overlay->show_aqueducts)) {
@@ -1120,12 +1153,21 @@ static void add_tile_features(chunk *c, int x, int y)
         feature_top = 0.15f;
         fit = 0xf;
     } else if (terrain & TERRAIN_GARDEN) {
-        model_garden(m, seed);
-        feature_top = 0.3f;
-        fit = -1; // the art without fitting
+        // the models follow the seven garden pictures; the big ones stand on the first of their tiles
+        int kind = map_image_at(grid_offset) - image_group(GROUP_TERRAIN_GARDEN);
+        kind = kind < 0 || kind > 6 ? (int) (seed & 3) : kind;
+        if (kind < 4 || !map_property_multi_tile_xy(grid_offset)) {
+            model_garden(m, kind, seed);
+        }
+        feature_top = 0.1f;
+        fit = 0;
     } else if (terrain & TERRAIN_ROAD) {
         if (!scene.art && map_property_is_plaza_or_earthquake(grid_offset)) {
-            model_plaza(m, seed);
+            int kind = map_image_at(grid_offset) - image_group(GROUP_TERRAIN_PLAZA);
+            kind = kind < 0 || kind > 7 ? 0 : (kind >= 6 ? 3 : kind % 3);
+            if (kind < 3 || !map_property_multi_tile_xy(grid_offset)) {
+                model_plaza(m, kind, seed);
+            }
         }
         add_kerbs(m, x, y);
         fit = 0;
@@ -1940,12 +1982,20 @@ static void figure_world_position(const figure *f, float *out_x, float *out_y, f
         x += SPREAD_X[index];
         z += SPREAD_Z[index];
     }
-    float y;
+    float y = scene3d_ground_height(x, z);
+    int tx = (int) floorf(x), tz = (int) floorf(z);
     if (f->is_boat) {
-        y = scene3d_ground_height(x, z) + 0.02f;
-    } else {
-        y = scene3d_ground_height(x, z) + f->current_height * PIXELS_TO_WORLD;
+        // boats pass under bridges
+        y = (inside(tx, tz) ? tile_at(tx, tz)->corner[0] : 0) + 0.02f;
+    } else if (f->type == FIGURE_BALLISTA || f->type == FIGURE_TOWER_SENTRY) {
+        // on a tower or on the walk of a city wall
+        float height = f->current_height * PIXELS_TO_WORLD;
+        if (f->type == FIGURE_TOWER_SENTRY && inside(tx, tz) && map_terrain_is(offset_of(tx, tz), TERRAIN_WALL)) {
+            height = MODEL_WALL_WALK;
+        }
+        y += height;
     }
+    // other walkers only leave the ground on bridges: scene3d_ground_height has their decks
     *out_x = x;
     *out_y = y;
     *out_z = z;
@@ -2513,7 +2563,8 @@ float scene3d_ground_height(float x, float z)
     int grid_offset = offset_of(tx, tz);
     tile_info *t = tile_at(tx, tz);
     if (map_is_bridge(grid_offset)) {
-        return t->corner[0] + map_bridge_height(grid_offset) * PIXELS_TO_WORLD;
+        bridge_shape shape = bridge_shape_at(tx, tz);
+        return t->corner[0] + shape.y0 + (shape.y1 - shape.y0) * (shape.along_x ? x - tx : z - tz);
     }
     float fx = x - tx, fz = z - tz;
     float top = t->corner[0] + (t->corner[1] - t->corner[0]) * fx;

@@ -852,260 +852,280 @@ void model_rubble(mesh *out, float cx, float cz, unsigned int seed)
 // ---------------------------------------------------------------------------------------------
 // Gardens and plazas
 
-/** Clipped box hedge around the rectangle: outer, inner and top faces */
-static void hedge_ring(mesh *m, float x0, float z0, float x1, float z1, float h, float t, color_t side, color_t top)
+/** One flower or tuft of leaves: two crossed upright blades with a blossom on top */
+static void blossom(mesh *m, float x, float z, float y, float h, color_t leaf, color_t flower, unsigned int seed)
 {
-    float ix0 = x0 + t, iz0 = z0 + t, ix1 = x1 - t, iz1 = z1 - t;
-    box_faces(m, x0, 0, z0, x1, h, z1, BF_SIDES, side, top);
-    quad_n(m, v3(ix0, 0, iz0), v3(ix1, 0, iz0), v3(ix1, h, iz0), v3(ix0, h, iz0), v3(0, 0, 1), shade(side, 0.85f));
-    quad_n(m, v3(ix0, 0, iz1), v3(ix1, 0, iz1), v3(ix1, h, iz1), v3(ix0, h, iz1), v3(0, 0, -1), shade(side, 0.85f));
-    quad_n(m, v3(ix0, 0, iz0), v3(ix0, 0, iz1), v3(ix0, h, iz1), v3(ix0, h, iz0), v3(1, 0, 0), shade(side, 0.85f));
-    quad_n(m, v3(ix1, 0, iz0), v3(ix1, 0, iz1), v3(ix1, h, iz1), v3(ix1, h, iz0), v3(-1, 0, 0), shade(side, 0.85f));
-    // top: four strips
-    mesh_flat(m, x0, z0, x1, iz0, h, top);
-    mesh_flat(m, x0, iz1, x1, z1, h, top);
-    mesh_flat(m, x0, iz0, ix0, iz1, h, top);
-    mesh_flat(m, ix1, iz0, x1, iz1, h, top);
-}
-
-static void garden_statue(mesh *m, float x, float z, float y, float h, color_t color)
-{
-    // robed figure: flared robe, torso, head and a raised arm
-    lring body[5] = {
-        { y, 0.032f * h / 0.2f, 0, 0, shade(color, 0.85f) },
-        { y + h * 0.3f, 0.026f * h / 0.2f, 0, 0, color },
-        { y + h * 0.62f, 0.022f * h / 0.2f, 0, 0, color },
-        { y + h * 0.78f, 0.026f * h / 0.2f, 0, 0, color },
-        { y + h * 0.84f, 0.008f * h / 0.2f, 0, 0, color }
-    };
-    lathe(m, x, z, body, 5, 6, 0, 0, 0, 0);
-    lump(m, x, y + h * 0.91f, z, 0.018f * h / 0.2f, 0.022f * h / 0.2f, 0.018f * h / 0.2f, 5, 3, 0, 1, color,
-        shade(color, 0.9f));
-    limb(m, v3(x, y + h * 0.76f, z + 0.022f * h / 0.2f), v3(x + 0.02f * h / 0.2f, y + h * 1.02f, z + 0.03f * h / 0.2f),
-        0.007f * h / 0.2f, 0.005f * h / 0.2f, 4, color, color);
-}
-
-static void garden_fountain(mesh *m, float x, float z, color_t stone)
-{
-    lring basin[4] = {
-        { 0, 0.13f, 0, 0, shade(stone, 0.85f) },
-        { 0.045f, 0.13f, 0, 0, stone },
-        { 0.055f, 0.122f, 0, 0, shade(stone, 1.08f) },
-        { 0.055f, 0.105f, 0, 0, shade(stone, 1.08f) }
-    };
-    lathe(m, x, z, basin, 4, 8, 0, 0, 0, 0);
-    // water
-    vec3 c = v3(x, 0.05f, z);
-    for (int j = 0; j < 8; j++) {
-        float a0 = 2 * PI_F * j / 8, a1 = 2 * PI_F * (j + 1) / 8;
-        tri_out_c(m, c, v3(x + 0.106f * cosf(a0), 0.05f, z + 0.106f * sinf(a0)),
-            v3(x + 0.106f * cosf(a1), 0.05f, z + 0.106f * sinf(a1)), v3(x, -1, z), 0x5a9ac8, WATER, WATER);
+    float a = rnd(seed, 1) * PI_F, w = 0.014f;
+    float dx = cosf(a) * w, dz = sinf(a) * w;
+    vec3 tip = v3(x + 0.01f * srnd(seed, 2), y + h, z + 0.01f * srnd(seed, 3));
+    tri_out_c(m, v3(x - dx, y, z - dz), v3(x + dx, y, z + dz), tip, v3(x - dz, y, z + dx), leaf, leaf, shade(leaf, 1.3f));
+    tri_out_c(m, v3(x - dx, y, z - dz), v3(x + dx, y, z + dz), tip, v3(x + dz, y, z - dx), leaf, leaf, shade(leaf, 1.3f));
+    if (flower) {
+        const float r = 0.017f;
+        quad_n(m, v3(tip.x - r, tip.y, tip.z - r), v3(tip.x + r, tip.y, tip.z - r), v3(tip.x + r, tip.y + 0.004f, tip.z + r),
+            v3(tip.x - r, tip.y + 0.004f, tip.z + r), v3(0, 1, 0), flower);
+        quad_n(m, v3(tip.x - r, tip.y - r, tip.z), v3(tip.x + r, tip.y - r, tip.z), v3(tip.x + r, tip.y + r, tip.z),
+            v3(tip.x - r, tip.y + r, tip.z), v3(0.3f, 0.3f, 1), shade(flower, 0.88f));
     }
-    // pedestal with a bowl and a jet of water
-    lring bowl[4] = {
-        { 0.05f, 0.02f, 0, 0, stone },
-        { 0.1f, 0.015f, 0, 0, stone },
-        { 0.125f, 0.05f, 0, 0, shade(stone, 1.1f) },
-        { 0.125f, 0, 0, 0, 0x6aa8d8 }
-    };
-    lathe(m, x, z, bowl, 4, 6, 0, 0, 0, 0);
+}
+
+/**
+ * Flower bed as the game paints it: a grass verge with a thick low hedge of leaves on it, flowers
+ * of two colours scattered over the hedge (0 = leaves only)
+ */
+static void flower_bed(mesh *m, float x0, float z0, float x1, float z1, float h, color_t f0, color_t f1, unsigned int seed)
+{
+    color_t leaf = PATTERN_COLOR(PATTERN_FOLIAGE, color_vary(0x3a6a24, seed, 0.06f));
+    const float v = 0.025f;
+    mesh_flat(m, x0, z0, x1, z1, 0.008f, 0x5c7c28);
+    // a hedge with sloping sides
+    float a0 = x0 + v, a1 = x1 - v, b0 = z0 + v, b1 = z1 - v, in = fminf(a1 - a0, b1 - b0) * 0.28f;
+    vec3 c = v3((a0 + a1) / 2, h * 0.3f, (b0 + b1) / 2);
+    vec3 lo[4] = { v3(a0, 0.008f, b0), v3(a1, 0.008f, b0), v3(a1, 0.008f, b1), v3(a0, 0.008f, b1) };
+    vec3 hi[4] = { v3(a0 + in, h, b0 + in), v3(a1 - in, h, b0 + in), v3(a1 - in, h, b1 - in), v3(a0 + in, h, b1 - in) };
+    for (int i = 0; i < 4; i++) {
+        int j = (i + 1) & 3;
+        mesh_quad_out(m, lo[i], lo[j], hi[j], hi[i], c, leaf);
+    }
+    mesh_quad_out(m, hi[0], hi[1], hi[2], hi[3], c, shade(leaf, 1.15f));
     int old = mesh_set_detail(m, 1);
-    lring jet[3] = {
-        { 0.12f, 0.012f, 0, 0, 0x8ac0e8 },
-        { 0.17f, 0.006f, 0, 0, 0xb8dcf4 },
-        { 0.2f, 0, 0, 0, 0xe0f0fa }
-    };
-    lathe(m, x, z, jet, 3, 5, 0, 0, 0, 0);
+    int n = (int) ((x1 - x0) * (z1 - z0) * 230) + 2;
+    for (int i = 0; i < n; i++) {
+        float x = a0 + (a1 - a0) * rnd(seed, i * 4 + 40), z = b0 + (b1 - b0) * rnd(seed, i * 4 + 41);
+        float edge = fminf(fminf(x - a0, a1 - x), fminf(z - b0, b1 - z));
+        float y = edge < in ? h * edge / in : h;
+        float pick = rnd(seed, i * 4 + 42);
+        color_t f = pick < 0.45f ? f0 : (pick < 0.85f ? f1 : 0);
+        blossom(m, x, z, y * 0.9f, 0.035f + 0.02f * rnd(seed, i * 4 + 43), 0x3f7a28, f ? color_vary(f, seed + (unsigned int) i, 0.08f) : 0,
+            seed + (unsigned int) i * 7);
+    }
     mesh_set_detail(m, old);
 }
 
-void model_garden(mesh *out, unsigned int seed)
+/** Kerb of pale stone round the inside of the square x0..x1, z0..z1 */
+static void garden_kerb(mesh *m, float x0, float z0, float x1, float z1)
 {
-    static const color_t FLOWERS[] = { FLOWER_RED, FLOWER_YELLOW, 0xf0ecf4, 0x9a5ab0, 0xd8709a };
-    int variant = (int) (hash(seed) % 3);
-    color_t grass = color_vary(0x6a9a40, seed, 0.05f);
-    color_t gravel = color_vary(0xcdbf9c, seed + 1, 0.04f);
-    color_t hedge = color_vary(0x3f6a2c, seed + 2, 0.06f);
-    color_t hedge_top = shade(hedge, 1.25f);
-    color_t stone = color_vary(MARBLE_SHADE, seed + 3, 0.04f);
-    // lawn and gravel paths
-    mesh_flat(out, 0, 0, 1, 1, 0.004f, grass);
-    if (variant == 2) {
-        // paths around the edge of the tile and a round bed in the middle
-        mesh_flat(out, 0, 0, 1, 0.09f, 0.01f, gravel);
-        mesh_flat(out, 0, 0.91f, 1, 1, 0.01f, gravel);
-        mesh_flat(out, 0, 0.09f, 0.09f, 0.91f, 0.01f, gravel);
-        mesh_flat(out, 0.91f, 0.09f, 1, 0.91f, 0.01f, gravel);
-    } else {
-        mesh_flat(out, 0.43f, 0, 0.57f, 1, 0.01f, gravel);
-        mesh_flat(out, 0, 0.43f, 0.43f, 0.57f, 0.01f, gravel);
-        mesh_flat(out, 0.57f, 0.43f, 1, 0.57f, 0.01f, gravel);
-    }
-    // four beds framed by box hedges
-    for (int q = 0; q < 4; q++) {
-        float x0 = (q & 1) ? 0.6f : 0.08f, z0 = (q & 2) ? 0.6f : 0.08f;
-        float x1 = x0 + 0.32f, z1 = z0 + 0.32f;
-        if (variant == 2) {
-            x0 = (q & 1) ? 0.55f : 0.12f;
-            z0 = (q & 2) ? 0.55f : 0.12f;
-            x1 = x0 + 0.33f;
-            z1 = z0 + 0.33f;
-        }
-        hedge_ring(out, x0, z0, x1, z1, 0.05f, 0.032f, hedge, hedge_top);
-        float bx = (x0 + x1) / 2, bz = (z0 + z1) / 2;
-        int topiary = ((q ^ (q >> 1)) & 1) == (int) (seed & 1);
-        if (topiary) {
-            // a clipped ball of box on a bed of soil
-            mesh_flat(out, x0 + 0.03f, z0 + 0.03f, x1 - 0.03f, z1 - 0.03f, 0.012f, 0x6a5238);
-            lump(out, bx, 0.07f, bz, 0.07f, 0.065f, 0.07f, 6, 3, 0.05f, seed + (unsigned int) q, hedge_top,
-                shade(hedge, 0.7f));
-        } else {
-            // rows of flowers
-            mesh_flat(out, x0 + 0.03f, z0 + 0.03f, x1 - 0.03f, z1 - 0.03f, 0.012f, 0x6a5238);
-            color_t f0 = FLOWERS[(hash(seed + (unsigned int) q * 5) >> 3) % 5];
-            color_t f1 = FLOWERS[(hash(seed + (unsigned int) q * 5 + 1) >> 3) % 5];
-            for (int row = 0; row < 3; row++) {
-                float rz = z0 + 0.075f + row * 0.085f;
-                float rx0 = x0 + 0.05f, rx1 = x1 - 0.05f, w = 0.032f, h = 0.045f;
-                color_t f = row == 1 ? f1 : f0;
-                vec3 a0 = v3(rx0, 0.012f, rz - w), a1 = v3(rx1, 0.012f, rz - w);
-                vec3 b0 = v3(rx0, 0.012f, rz + w), b1 = v3(rx1, 0.012f, rz + w);
-                vec3 t0 = v3(rx0 + 0.01f, h, rz), t1 = v3(rx1 - 0.01f, h, rz);
-                vec3 in = v3(bx, 0.02f, rz);
-                color_t g = 0x4e7a30;
-                tri_out_c(out, a0, a1, t1, in, g, g, f);
-                tri_out_c(out, a0, t1, t0, in, g, f, f);
-                tri_out_c(out, b0, b1, t1, in, g, g, shade(f, 1.1f));
-                tri_out_c(out, b0, t1, t0, in, g, shade(f, 1.1f), shade(f, 1.1f));
-                tri_out_c(out, a0, b0, t0, in, g, g, f);
-                tri_out_c(out, a1, b1, t1, in, g, g, f);
-            }
-        }
-    }
-    // the centre piece
-    if (variant == 0) {
-        garden_fountain(out, 0.5f, 0.5f, stone);
-    } else if (variant == 1) {
-        box_faces(out, 0.45f, 0, 0.45f, 0.55f, 0.025f, 0.55f, BF_SIDES | BF_TOP, shade(stone, 0.9f), stone);
-        box_faces(out, 0.465f, 0.025f, 0.465f, 0.535f, 0.11f, 0.535f, BF_SIDES | BF_TOP, stone, stone);
-        garden_statue(out, 0.5f, 0.5f, 0.11f, 0.17f, MARBLE);
-    } else {
-        // round bed with a cypress
-        lring bed[3] = {
-            { 0, 0.1f, 0, 0, stone }, { 0.03f, 0.1f, 0, 0, stone }, { 0.03f, 0, 0, 0, 0x6a5238 }
-        };
-        lathe(out, 0.5f, 0.5f, bed, 3, 8, 0, 0, 0, 0);
-        color_t leaf = color_vary(0x34552c, seed, 0.08f);
-        lring crown[5] = {
-            { 0.03f, 0.035f, 0, 0, shade(leaf, 0.6f) },
-            { 0.12f, 0.055f, 0, 0, shade(leaf, 0.85f) },
-            { 0.26f, 0.05f, 0, 0, leaf },
-            { 0.38f, 0.028f, 0, 0, shade(leaf, 1.1f) },
-            { 0.45f, 0, 0, 0, shade(leaf, 1.2f) }
-        };
-        lathe(out, 0.5f, 0.5f, crown, 5, 7, 0.12f, 0.3f, seed, 0);
-    }
-    // stone benches facing the centre
-    int old = mesh_set_detail(out, 1);
-    if (variant != 2) {
-        box_faces(out, 0.3f, 0.028f, 0.585f, 0.4f, 0.04f, 0.615f, BF_SIDES | BF_TOP, stone, MARBLE);
-        box_faces(out, 0.31f, 0, 0.59f, 0.32f, 0.028f, 0.61f, BF_SIDES, shade(stone, 0.85f), stone);
-        box_faces(out, 0.38f, 0, 0.59f, 0.39f, 0.028f, 0.61f, BF_SIDES, shade(stone, 0.85f), stone);
-        box_faces(out, 0.6f, 0.028f, 0.385f, 0.7f, 0.04f, 0.415f, BF_SIDES | BF_TOP, stone, MARBLE);
-        box_faces(out, 0.61f, 0, 0.39f, 0.62f, 0.028f, 0.41f, BF_SIDES, shade(stone, 0.85f), stone);
-        box_faces(out, 0.68f, 0, 0.39f, 0.69f, 0.028f, 0.41f, BF_SIDES, shade(stone, 0.85f), stone);
-    } else {
-        // urns at the corners of the round bed
-        for (int i = 0; i < 4; i++) {
-            float ux = (i & 1) ? 0.64f : 0.36f, uz = (i & 2) ? 0.64f : 0.36f;
-            lring urn[4] = {
-                { 0.01f, 0.012f, 0, 0, stone }, { 0.035f, 0.022f, 0, 0, stone },
-                { 0.06f, 0.016f, 0, 0, shade(stone, 1.05f) }, { 0.065f, 0, 0, 0, 0x4a7a32 }
-            };
-            lathe(out, ux, uz, urn, 4, 5, 0, 0, 0, 0);
-        }
-    }
-    mesh_set_detail(out, old);
+    const float w = 0.028f, h = 0.022f;
+    color_t side = 0xb8b080, top = 0xf0ecc0;
+    box_faces(m, x0, 0, z0, x1, h, z0 + w, BF_SIDES | BF_TOP, side, top);
+    box_faces(m, x0, 0, z1 - w, x1, h, z1, BF_SIDES | BF_TOP, side, top);
+    box_faces(m, x0, 0, z0 + w, x0 + w, h, z1 - w, BF_X0 | BF_X1 | BF_TOP, side, top);
+    box_faces(m, x1 - w, 0, z0 + w, x1, h, z1 - w, BF_X0 | BF_X1 | BF_TOP, side, top);
 }
 
-void model_plaza(mesh *out, unsigned int seed)
+/** Beds along the four sides of the square 0..size, `w` wide */
+static void bed_ring(mesh *m, float size, float w, float h, const color_t f[4], unsigned int seed)
 {
-    color_t light = color_vary(0xcfc8b8, seed, 0.03f);
-    color_t dark = color_vary(0xa8a090, seed + 1, 0.03f);
-    color_t accent = color_vary(0xc4a68a, seed + 2, 0.03f);
-    color_t kerb = color_vary(0x9a9284, seed + 3, 0.03f);
-    const float y = 0.012f, ky = 0.02f, k = 0.05f;
-    // kerb: a raised stone border
-    mesh_flat(out, 0, 0, 1, k, ky, kerb);
-    mesh_flat(out, 0, 1 - k, 1, 1, ky, kerb);
-    mesh_flat(out, 0, k, k, 1 - k, ky, kerb);
-    mesh_flat(out, 1 - k, k, 1, 1 - k, ky, kerb);
-    quad_n(out, v3(k, y, k), v3(1 - k, y, k), v3(1 - k, ky, k), v3(k, ky, k), v3(0, 0, 1), shade(kerb, 0.85f));
-    quad_n(out, v3(k, y, 1 - k), v3(1 - k, y, 1 - k), v3(1 - k, ky, 1 - k), v3(k, ky, 1 - k), v3(0, 0, -1),
-        shade(kerb, 0.85f));
-    quad_n(out, v3(k, y, k), v3(k, y, 1 - k), v3(k, ky, 1 - k), v3(k, ky, k), v3(1, 0, 0), shade(kerb, 0.85f));
-    quad_n(out, v3(1 - k, y, k), v3(1 - k, y, 1 - k), v3(1 - k, ky, 1 - k), v3(1 - k, ky, k), v3(-1, 0, 0),
-        shade(kerb, 0.85f));
-    box_faces(out, 0, 0, 0, 1, ky, 1, BF_SIDES, shade(kerb, 0.8f), kerb);
-    int variant = (int) (hash(seed) % 3);
-    float a = k, b = 1 - k;
-    if (variant == 0) {
-        // chequered slabs
-        float step = (b - a) / 4;
-        for (int i = 0; i < 16; i++) {
-            float x0 = a + (i & 3) * step, z0 = a + (i >> 2) * step;
-            mesh_flat(out, x0, z0, x0 + step, z0 + step, y, ((i ^ (i >> 2)) & 1) ? light : dark);
+    flower_bed(m, 0, 0, size, w, h, f[0], f[1], seed);
+    flower_bed(m, 0, size - w, size, size, h, f[2], f[3], seed + 1);
+    flower_bed(m, 0, w, w, size - w, h, f[1], f[0], seed + 2);
+    flower_bed(m, size - w, w, size, size - w, h, f[3], f[2], seed + 3);
+}
+
+/** Bushes of leaves with flowers between them */
+static void flower_bush(mesh *m, float x, float z, float r, color_t f, unsigned int seed)
+{
+    lump(m, x, 0.045f, z, r, 0.065f, r, 7, 3, 0.12f, seed, 0x4c8a30, 0x1e4018);
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 9; i++) {
+        float a = 2 * PI_F * rnd(seed, i + 20), d = r * 0.85f * sqrtf(rnd(seed, i + 30));
+        blossom(m, x + cosf(a) * d, z + sinf(a) * d, 0.045f + 0.05f * (1 - d / r), 0.03f, 0x4a8a30,
+            i % 3 == 2 ? 0 : color_vary(f, seed + (unsigned int) i, 0.08f), seed + (unsigned int) i * 5);
+    }
+    mesh_set_detail(m, old);
+}
+
+/** Bed in the corner of a big garden, between the corner and a round kerb: a wedge of the plot */
+static void corner_bed(mesh *m, int corner, color_t f, unsigned int seed)
+{
+    const float cx = 1, cz = 1, r = 0.9f, spread = 0.42f;
+    const int n = 5;
+    float mid = PI_F / 4 + corner * PI_F / 2;
+    color_t leaf = PATTERN_COLOR(PATTERN_FOLIAGE, color_vary(0x3a6a24, seed, 0.06f));
+    vec3 in_prev = v3(0, 0, 0), out_prev = v3(0, 0, 0);
+    for (int i = 0; i <= n; i++) {
+        float a = mid - spread + 2 * spread * i / n;
+        float ca = cosf(a), sa = sinf(a), e = 1 / fmaxf(fabsf(ca), fabsf(sa));
+        vec3 in = v3(cx + ca * r, 0, cz + sa * r), out = v3(cx + ca * e, 0, cz + sa * e);
+        if (i) {
+            vec3 below = v3(in.x, -1, in.z);
+            mesh_quad_out(m, v3(in_prev.x, 0.01f, in_prev.z), v3(in.x, 0.01f, in.z), v3(out.x, 0.01f, out.z),
+                v3(out_prev.x, 0.01f, out_prev.z), below, 0x5c7c28);
+            shape_sector_block(m, cx, cz, r - 0.02f, r + 0.015f, a - 2 * spread / n, a, 0, 0.025f, 0xb8b080, 0xf0ecc0);
         }
-    } else if (variant == 1) {
-        // a diamond inside the square, a smaller square inside the diamond
-        float m = 0.5f, h = (b - a) / 2;
-        vec3 n = v3(0, 1, 0);
-        vec3 c0 = v3(a, y, a), c1 = v3(b, y, a), c2 = v3(b, y, b), c3 = v3(a, y, b);
-        vec3 d0 = v3(m, y, a), d1 = v3(b, y, m), d2 = v3(m, y, b), d3 = v3(a, y, m);
-        tri_nc(out, c0, d0, d3, n, n, n, dark, dark, dark);
-        tri_nc(out, c1, d1, d0, n, n, n, dark, dark, dark);
-        tri_nc(out, c2, d2, d1, n, n, n, dark, dark, dark);
-        tri_nc(out, c3, d3, d2, n, n, n, dark, dark, dark);
-        float s = h * 0.5f;
-        vec3 e0 = v3(m - s, y, m - s), e1 = v3(m + s, y, m - s), e2 = v3(m + s, y, m + s), e3 = v3(m - s, y, m + s);
-        tri_nc(out, d0, e1, e0, n, n, n, light, light, light);
-        tri_nc(out, d1, e2, e1, n, n, n, light, light, light);
-        tri_nc(out, d2, e3, e2, n, n, n, light, light, light);
-        tri_nc(out, d3, e0, e3, n, n, n, light, light, light);
-        mesh_flat(out, m - s, m - s, m + s, m + s, y, accent);
-    } else {
-        // rosette: an octagon in a ring of slabs, the field around it out to the square
-        vec3 n = v3(0, 1, 0);
-        vec3 c = v3(0.5f, y, 0.5f);
-        const float r0 = 0.15f, r1 = 0.3f, e = 0.5f - k;
-        vec3 p[8], q[8], o[8];
-        for (int i = 0; i < 8; i++) {
-            float ai = 2 * PI_F * (i + 0.5f) / 8;
-            float ex = cosf(ai), ez = sinf(ai);
-            float t = e / fmaxf(fabsf(ex), fabsf(ez));
-            p[i] = v3(0.5f + r0 * ex, y, 0.5f + r0 * ez);
-            q[i] = v3(0.5f + r1 * ex, y, 0.5f + r1 * ez);
-            o[i] = v3(0.5f + t * ex, y, 0.5f + t * ez);
+        in_prev = in;
+        out_prev = out;
+    }
+    // the hedge: a low pyramid that is highest in the corner
+    float px = cx + cosf(mid) * 1.1f, pz = cz + sinf(mid) * 1.1f;
+    lump(m, px, 0.03f, pz, 0.17f, 0.09f, 0.17f, 8, 3, 0.1f, seed, shade(leaf, 1.25f), shade(leaf, 0.6f));
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 34; i++) {
+        float a = mid + (rnd(seed, i * 3) - 0.5f) * 1.7f * spread, ca = cosf(a), sa = sinf(a);
+        float e = 0.96f / fmaxf(fabsf(ca), fabsf(sa)), d = r + 0.04f + (e - r - 0.04f) * rnd(seed, i * 3 + 1);
+        if (d < r + 0.03f) {
+            continue;
         }
-        for (int i = 0; i < 8; i++) {
-            int j = (i + 1) % 8;
-            color_t petal = (i & 1) ? light : accent;
-            tri_nc(out, c, p[i], p[j], n, n, n, petal, petal, petal);
-            tri_nc(out, p[i], q[i], q[j], n, n, n, dark, dark, dark);
-            tri_nc(out, p[i], q[j], p[j], n, n, n, dark, dark, dark);
-            // between the ring and the square: a corner lies between o[i] and o[j] for even i
-            float am = 2 * PI_F * (i + 1) / 8;
-            if ((i & 1) == 0) {
-                vec3 corner = v3(0.5f + (cosf(am) > 0 ? e : -e), y, 0.5f + (sinf(am) > 0 ? e : -e));
-                tri_nc(out, q[i], o[i], corner, n, n, n, light, light, light);
-                tri_nc(out, q[i], corner, q[j], n, n, n, light, light, light);
-                tri_nc(out, q[j], corner, o[j], n, n, n, light, light, light);
-            } else {
-                tri_nc(out, q[i], o[i], o[j], n, n, n, light, light, light);
-                tri_nc(out, q[i], o[j], q[j], n, n, n, light, light, light);
+        float x = cx + ca * d, z = cz + sa * d;
+        float off = sqrtf((x - px) * (x - px) + (z - pz) * (z - pz)) / 0.17f;
+        blossom(m, x, z, off < 1 ? 0.03f + 0.07f * (1 - off * off) : 0.008f, 0.05f, 0x3f7a28,
+            i % 3 == 2 ? 0 : color_vary(f, seed + (unsigned int) i, 0.1f), seed + (unsigned int) i * 3);
+    }
+    mesh_set_detail(m, old);
+}
+
+/**
+ * Gardens as the game paints them. kind is the picture: 0 to 3 fill a tile (a cypress, an empty
+ * and a planted court in a ring of flower beds, a path between two beds), 4 to 6 fill 2x2 tiles
+ * (a cross of flowers, a round bed, a square bed, each in a pink court with beds round it).
+ */
+void model_garden(mesh *out, int kind, unsigned int seed)
+{
+    static const color_t PURPLE = 0x9058c0, PINK = 0xe05a90, TEAL = 0x30b0a8, RED = 0xe04420, WHITE = 0xf0f4e8,
+        YELLOW = 0xe8d428, BLUE = 0x6a6ae8;
+    color_t pink = PATTERN_COLOR(PATTERN_SAND, color_vary(0xe69a8c, seed, 0.02f));
+    float size = kind >= 4 ? 2.0f : 1.0f;
+    mesh_flat(out, 0, 0, size, size, 0.005f, pink);
+    switch (kind) {
+        case 0:
+        case 2: {
+            const color_t f[4] = { PURPLE, 0, PURPLE, 0 };
+            bed_ring(out, 1, 0.21f, 0.06f, f, seed);
+            garden_kerb(out, 0.21f, 0.21f, 0.79f, 0.79f);
+            if (kind == 2) {
+                flower_bush(out, 0.5f, 0.5f, 0.12f, PINK, seed + 9);
+                break;
             }
+            color_t leaf = color_vary(0x1f4a24, seed, 0.06f);
+            lring crown[7] = {
+                { 0.0f, 0.09f, 0, 0, 0x3a7a28 },
+                { 0.05f, 0.105f, 0, 0, 0x4a8a30 },
+                { 0.07f, 0.082f, 0, 0, shade(leaf, 0.7f) },
+                { 0.3f, 0.085f, 0, 0, leaf },
+                { 0.7f, 0.062f, 0, 0, shade(leaf, 1.1f) },
+                { 1.05f, 0.032f, 0, 0, shade(leaf, 1.2f) },
+                { 1.28f, 0, 0, 0, shade(leaf, 1.35f) }
+            };
+            lathe(out, 0.5f, 0.5f, crown, 7, 8, 0.1f, 0.3f, seed, 0);
+            break;
+        }
+        case 1: {
+            const color_t f[4] = { PINK, TEAL, TEAL, PINK };
+            bed_ring(out, 1, 0.3f, 0.07f, f, seed);
+            garden_kerb(out, 0.3f, 0.3f, 0.7f, 0.7f);
+            break;
+        }
+        case 3:
+            flower_bed(out, 0, 0, 0.35f, 1, 0.06f, YELLOW, WHITE, seed);
+            flower_bed(out, 0.78f, 0, 1, 1, 0.06f, WHITE, YELLOW, seed + 1);
+            box_faces(out, 0.35f, 0, 0, 0.38f, 0.022f, 1, BF_SIDES | BF_TOP, 0xb8b080, 0xf0ecc0);
+            box_faces(out, 0.75f, 0, 0, 0.78f, 0.022f, 1, BF_SIDES | BF_TOP, 0xb8b080, 0xf0ecc0);
+            break;
+        case 4:
+        case 5: {
+            // the kerb round the court, beds of one colour in each corner
+            garden_kerb(out, 0, 0, 2, 2);
+            const color_t f[4] = { PINK, PURPLE, RED, YELLOW }; // south-east, south-west, north-west, north-east
+            for (int i = 0; i < 4; i++) {
+                corner_bed(out, i, f[i], seed + (unsigned int) i);
+            }
+            const float r = 0.56f;
+            mesh_cylinder(out, 1, 1, r + 0.035f, 0, 0.024f, 24, 0xb8b080, 0xf0ecc0);
+            mesh_cylinder(out, 1, 1, r, 0, 0.028f, 24, 0x5c7c28, 0x5c7c28);
+            if (kind == 5) {
+                static const color_t MIX[6] = { 0xe05a90, 0x9058c0, 0xf0f4e8, 0xe04420, 0xe8d428, 0xe05a90 };
+                for (int i = 0; i < 13; i++) {
+                    float a = i * 2.4f, d = r * 0.8f * sqrtf((i + 0.3f) / 13);
+                    flower_bush(out, 1 + cosf(a) * d, 1 + sinf(a) * d, 0.1f + 0.05f * rnd(seed, i), MIX[i % 6], seed + (unsigned int) i);
+                }
+                break;
+            }
+            for (int i = 0; i < 4; i++) {
+                float a = PI_F / 4 + i * PI_F / 2;
+                flower_bush(out, 1 + cosf(a) * 0.35f, 1 + sinf(a) * 0.35f, 0.13f, i & 1 ? YELLOW : WHITE, seed + (unsigned int) i);
+            }
+            // two hedges of flowers across it, longer than the round bed
+            box_faces(out, 0.22f, 0, 0.88f, 1.78f, 0.03f, 1.12f, BF_SIDES | BF_TOP, 0xb8b080, 0xf0ecc0);
+            box_faces(out, 0.88f, 0, 0.22f, 1.12f, 0.03f, 1.78f, BF_SIDES | BF_TOP, 0xb8b080, 0xf0ecc0);
+            mesh_flat(out, 0.25f, 0.91f, 1.75f, 1.09f, 0.033f, 0x5c7c28);
+            mesh_flat(out, 0.91f, 0.25f, 1.09f, 1.75f, 0.033f, 0x5c7c28);
+            flower_bed(out, 0.25f, 0.91f, 1.75f, 1.09f, 0.1f, BLUE, PURPLE, seed + 20);
+            flower_bed(out, 0.91f, 0.25f, 1.09f, 1.75f, 0.1f, TEAL, TEAL, seed + 21);
+            flower_bush(out, 1, 1, 0.1f, RED, seed + 22);
+            break;
+        }
+        default: {
+            const color_t f[4] = { RED, WHITE, WHITE, RED };
+            bed_ring(out, 2, 0.23f, 0.08f, f, seed);
+            garden_kerb(out, 0.23f, 0.23f, 1.77f, 1.77f);
+            garden_kerb(out, 0.52f, 0.52f, 1.48f, 1.48f);
+            mesh_flat(out, 0.548f, 0.548f, 1.452f, 1.452f, 0.018f, 0x5c7c28);
+            flower_bush(out, 1, 1, 0.19f, PURPLE, seed + 5);
+            for (int i = 0; i < 4; i++) {
+                flower_bush(out, i & 1 ? 1.27f : 0.73f, i & 2 ? 1.27f : 0.73f, 0.15f, WHITE, seed + 6 + (unsigned int) i);
+            }
+            break;
         }
     }
+}
+
+/** Square frame of mosaic between the half sizes h0 and h1 round (c, c) */
+static void mosaic_frame(mesh *m, float c, float h0, float h1, float y, color_t color)
+{
+    mesh_flat(m, c - h0, c - h0, c + h0, c - h1, y, color);
+    mesh_flat(m, c - h0, c + h1, c + h0, c + h0, y, color);
+    mesh_flat(m, c - h0, c - h1, c - h1, c + h1, y, color);
+    mesh_flat(m, c + h1, c - h1, c + h0, c + h1, y, color);
+}
+
+/** Square of mosaic standing on its corner */
+static void mosaic_diamond(mesh *m, float cx, float cz, float r, float y, color_t color)
+{
+    quad_n(m, v3(cx - r, y, cz), v3(cx, y, cz - r), v3(cx + r, y, cz), v3(cx, y, cz + r), v3(0, 1, 0), color);
+}
+
+/**
+ * Plazas as the game paints them: mosaics of small coloured stones. kind is the picture: 0 to 2
+ * fill a tile, 3 fills 2x2 tiles.
+ */
+void model_plaza(mesh *out, int kind, unsigned int seed)
+{
+#define MOSAIC(c) PATTERN_COLOR(PATTERN_COBBLES, c)
+    const color_t cream = MOSAIC(color_vary(0xe8d8b0, seed, 0.02f)), blue = MOSAIC(0x2878a8), red = MOSAIC(0x9a4438),
+        orange = MOSAIC(0xd8743a), sky = MOSAIC(0x78b0c4), dark = MOSAIC(0x1c2430);
+    const float y = 0.01f;
+    float c = kind == 3 ? 1.0f : 0.5f;
+    mesh_flat(out, 0, 0, 2 * c, 2 * c, y, cream);
+    if (kind == 0) {
+        mosaic_frame(out, c, 0.41f, 0.33f, y + 0.001f, red);
+        mosaic_frame(out, c, 0.3f, 0.2f, y + 0.001f, sky);
+        mosaic_diamond(out, c, c, 0.26f, y + 0.002f, cream);
+        mosaic_frame(out, c, 0.18f, 0.08f, y + 0.003f, orange);
+    } else if (kind == 1) {
+        mosaic_frame(out, c, 0.42f, 0.33f, y + 0.001f, blue);
+        mosaic_frame(out, c, 0.27f, 0.2f, y + 0.001f, red);
+        mosaic_frame(out, c, 0.15f, 0.08f, y + 0.001f, orange);
+        mesh_flat(out, c - 0.04f, c - 0.04f, c + 0.04f, c + 0.04f, y + 0.001f, red);
+    } else if (kind == 2) {
+        mosaic_frame(out, c, 0.42f, 0.36f, y + 0.001f, blue);
+        mosaic_frame(out, c, 0.36f, 0.24f, y + 0.001f, red);
+        mosaic_frame(out, c, 0.24f, 0.17f, y + 0.001f, orange);
+        mosaic_diamond(out, c, c, 0.14f, y + 0.002f, blue);
+        mesh_flat(out, c - 0.05f, c - 0.05f, c + 0.05f, c + 0.05f, y + 0.003f, dark);
+    } else {
+        mosaic_frame(out, c, 0.85f, 0.7f, y + 0.001f, blue);
+        mosaic_frame(out, c, 0.6f, 0.46f, y + 0.001f, orange);
+        for (int i = 0; i < 4; i++) {
+            float sx = i & 1 ? 1.0f : -1.0f, sz = i & 2 ? 1.0f : -1.0f;
+            mesh_flat(out, c + sx * 0.7f - 0.06f, c + sz * 0.7f - 0.06f, c + sx * 0.7f + 0.06f, c + sz * 0.7f + 0.06f, y + 0.002f, dark);
+            mesh_flat(out, c + sx * 0.13f - 0.07f, c + sz * 0.13f - 0.07f, c + sx * 0.13f + 0.07f, c + sz * 0.13f + 0.07f, y + 0.002f,
+                i == 0 || i == 3 ? orange : red);
+        }
+        // the corners of the inner frame that lie up and down on the screen are red
+        mosaic_frame(out, c, 0.44f, 0.36f, y + 0.001f, red);
+        mosaic_diamond(out, c, c, 0.34f, y + 0.0015f, cream);
+    }
+#undef MOSAIC
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1121,7 +1141,7 @@ void model_plaza(mesh *out, unsigned int seed)
 #define WALL_HALF 0.27f    // half width of the face
 #define WALL_BATTER 0.10f  // top of the battered foot
 #define WALL_PARAPET 0.72f // top of the parapet
-#define WALL_WALK 0.64f    // walkway
+#define WALL_WALK MODEL_WALL_WALK // walkway
 #define WALL_INNER 0.20f   // inner face of the parapet
 #define WALL_MERLON 0.80f  // top of the merlons
 
@@ -1542,107 +1562,140 @@ void model_aqueduct(mesh *out, int connections, int has_water, float height)
 // ---------------------------------------------------------------------------------------------
 // Bridges
 
-static void bridge_timber(mesh *m, int axis, float y)
+/** The height of a bridge's deck at u (0 to 1 along the tile) */
+static float deck_at(const bridge_shape *b, float u)
 {
-    const float half = 0.38f;
-    color_t plank = 0x8a6440, beam = WOOD_DARK, post = 0x5e4228;
-    // deck
-    lbox(m, axis, 0, 1, y - 0.035f, y, -half, half, 4 | 8 | BF_TOP, shade(plank, 0.8f), plank);
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 6; i++) {
-        float u = 0.08f + i * 0.17f;
-        lquad(m, axis, u, y + 0.002f, -half, u + 0.012f, y + 0.002f, -half, u + 0.012f, y + 0.002f, half, u,
-            y + 0.002f, half, v3(0, 1, 0), 0x5e4228);
+    return b->y0 + (b->y1 - b->y0) * u;
+}
+
+/** Bar along a bridge that follows the slope of its deck: `lo` to `hi` above the deck, w0 to w1 across */
+static void deck_bar(mesh *m, const bridge_shape *b, float u0, float u1, float lo, float hi, float w0, float w1,
+    color_t side, color_t top)
+{
+    int axis = b->along_x ? 0 : 1;
+    float a = deck_at(b, u0), c = deck_at(b, u1);
+    lquad(m, axis, u0, a + hi, w0, u1, c + hi, w0, u1, c + hi, w1, u0, a + hi, w1, v3(0, 1, 0), top);
+    lquad(m, axis, u0, a + lo, w0, u1, c + lo, w0, u1, c + hi, w0, u0, a + hi, w0, v3(0, 0, -1), side);
+    lquad(m, axis, u0, a + lo, w1, u1, c + lo, w1, u1, c + hi, w1, u0, a + hi, w1, v3(0, 0, 1), side);
+    lquad(m, axis, u0, a + lo, w0, u0, a + lo, w1, u0, a + hi, w1, u0, a + hi, w0, v3(-1, 0, 0), side);
+    lquad(m, axis, u1, c + lo, w0, u1, c + lo, w1, u1, c + hi, w1, u1, c + hi, w0, v3(1, 0, 0), side);
+}
+
+/**
+ * Low bridge as the game draws it: pale planks across dark beams, a rough railing of two rails on
+ * each side, and rows of three piles that stand in the water
+ */
+static void bridge_timber(mesh *m, const bridge_shape *b)
+{
+    const float half = 0.42f, foot = -0.45f;
+    int axis = b->along_x ? 0 : 1;
+    color_t dark = 0x5a4634, rail = 0x86705a, plank = 0xd6ae88;
+    deck_bar(m, b, 0, 1, -0.06f, -0.012f, -half + 0.03f, half - 0.03f, dark, 0x2e241c);
+    const int planks = 10;
+    for (int i = 0; i < planks; i++) {
+        float u0 = (float) i / planks, u1 = u0 + 0.82f / planks;
+        color_t c = color_vary(plank, (unsigned int) i * 31u + 7u, 0.1f);
+        lquad(m, axis, u0, deck_at(b, u0), -half, u1, deck_at(b, u1), -half, u1, deck_at(b, u1), half, u0, deck_at(b, u0), half,
+            v3(0, 1, 0), c);
     }
-    mesh_set_detail(m, old);
-    // beams under the deck
     for (int side = 0; side < 2; side++) {
-        float w = side ? 0.26f : -0.3f;
-        lbox(m, axis, 0, 1, y - 0.085f, y - 0.035f, w, w + 0.04f, 4 | 8, beam, beam);
-    }
-    // a trestle of piles in the middle
-    for (int i = 0; i < 3; i++) {
-        float w = -0.28f + i * 0.28f;
-        lbox(m, axis, 0.47f, 0.53f, -0.4f, y - 0.085f, w - 0.028f, w + 0.028f, 1 | 2 | 4 | 8, post, post);
-    }
-    lbox(m, axis, 0.46f, 0.54f, y - 0.13f, y - 0.085f, -0.34f, 0.34f, 1 | 2 | 4 | 8 | BF_TOP, beam, beam);
-    // railings: posts and two rails a side
-    for (int side = 0; side < 2; side++) {
-        float s = side ? 1.0f : -1.0f;
-        float w0 = s * (half - 0.03f), w1 = s * half;
-        float lo = fminf(w0, w1), hi = fmaxf(w0, w1);
-        for (int i = 0; i < 3; i++) {
-            float u = 0.08f + i * 0.42f;
-            lbox(m, axis, u - 0.018f, u + 0.018f, y, y + 0.13f, lo, hi, 1 | 2 | 4 | 8 | BF_TOP, post, beam);
+        float w0 = side ? half - 0.02f : -half - 0.02f, w1 = w0 + 0.04f;
+        deck_bar(m, b, 0, 1, -0.1f, -0.01f, w0, w1, rail, rail); // the edge beam
+        deck_bar(m, b, 0, 1, 0.12f, 0.155f, w0, w1, rail, shade(rail, 1.3f));
+        int old = mesh_set_detail(m, 1);
+        deck_bar(m, b, 0, 1, 0.055f, 0.08f, w0 + 0.006f, w1 - 0.006f, rail, shade(rail, 1.2f));
+        for (int i = 0; i < 7; i++) {
+            float u = 0.05f + 0.15f * i;
+            deck_bar(m, b, u - 0.016f, u + 0.016f, -0.06f, 0.14f + 0.03f * rnd((unsigned int) i * 13u, side), w0 - 0.006f, w1 + 0.006f, dark,
+                shade(rail, 1.4f));
         }
-        lbox(m, axis, 0, 1, y + 0.11f, y + 0.14f, lo - 0.004f, hi + 0.004f, 4 | 8 | BF_TOP, plank, shade(plank, 1.1f));
-        old = mesh_set_detail(m, 1);
-        lbox(m, axis, 0, 1, y + 0.055f, y + 0.075f, lo + 0.006f, hi - 0.006f, 4 | 8 | BF_TOP, plank, plank);
+        mesh_set_detail(m, old);
+        // the piles, tied together by a beam
+        float u = 0.5f, top = deck_at(b, u) - 0.05f, w = side ? half - 0.05f : -half + 0.05f;
+        for (int i = 0; i < 3; i++) {
+            float pu = u + 0.1f * (i - 1);
+            lbox(m, axis, pu - 0.026f, pu + 0.026f, foot, top, w - 0.026f, w + 0.026f, BF_SIDES, dark, dark);
+        }
+    }
+    float top = deck_at(b, 0.5f) - 0.05f;
+    lbox(m, axis, 0.47f, 0.53f, top - 0.06f, top, -half, half, BF_SIDES | BF_BOTTOM, dark, dark);
+}
+
+/** Post with a pale finial, as on the ends and the piers of the ship bridge */
+static void bridge_post(mesh *m, const bridge_shape *b, float u, float w, float h, color_t stone)
+{
+    int axis = b->along_x ? 0 : 1;
+    float y = deck_at(b, u);
+    vec3 c = fp(axis, u, 0, w);
+    lbox(m, axis, u - 0.07f, u + 0.07f, y - 0.3f, y + h, w - 0.07f, w + 0.07f, BF_SIDES | BF_TOP, stone, shade(stone, 1.15f));
+    lbox(m, axis, u - 0.085f, u + 0.085f, y + h, y + h + 0.03f, w - 0.085f, w + 0.085f, BF_SIDES | BF_TOP, shade(stone, 1.1f),
+        shade(stone, 1.25f));
+    lring finial[5] = {
+        { y + h + 0.03f, 0.04f, 0, 0, 0xc8ccd4 }, { y + h + 0.07f, 0.025f, 0, 0, 0xe8ecf4 },
+        { y + h + 0.11f, 0.04f, 0, 0, 0xf4f6fa }, { y + h + 0.15f, 0.025f, 0, 0, 0xe8ecf4 }, { y + h + 0.18f, 0, 0, 0, 0xf8f8fc }
+    };
+    lathe(m, c.x, c.z, finial, 5, 6, 0, 0, 0, 0);
+}
+
+/**
+ * Ship bridge as the game draws it: a road of mossy stone between parapets with a row of pale
+ * blocks in them, steep at the ends with posts at the foot, on massive piers with brackets
+ */
+static void bridge_stone(mesh *m, const bridge_shape *b)
+{
+    const float half = 0.42f, inner = 0.33f, foot = -0.45f;
+    int axis = b->along_x ? 0 : 1;
+    color_t stone = MASONRY(0xa09c74), light = MASONRY(0xb8b488), dark = shade(stone, 0.7f);
+    // the slab, the road, the parapets
+    deck_bar(m, b, 0, 1, -0.16f, 0, -half, half, stone, COBBLES(0xa4a280));
+    lquad(m, axis, 0, b->y0 - 0.16f, -half, 1, b->y1 - 0.16f, -half, 1, b->y1 - 0.16f, half, 0, b->y0 - 0.16f, half, v3(0, -1, 0), dark);
+    for (int side = 0; side < 2; side++) {
+        float w0 = side ? inner : -half, w1 = side ? half : -inner;
+        deck_bar(m, b, 0, 1, 0, 0.13f, w0, w1, stone, light);
+        int old = mesh_set_detail(m, 1);
+        float o0 = side ? half : -half - 0.02f;
+        deck_bar(m, b, 0, 1, -0.05f, -0.01f, o0, o0 + 0.02f, light, light);
+        deck_bar(m, b, 0, 1, 0.1f, 0.14f, o0, o0 + 0.02f, light, light);
+        for (int i = 0; i < 6; i++) {
+            float u = 0.04f + i / 6.0f;
+            deck_bar(m, b, u, u + 0.09f, 0.01f, 0.085f, o0 + 0.004f, o0 + 0.016f, 0xd8d8c4, 0xe8e8d8);
+        }
         mesh_set_detail(m, old);
     }
-}
-
-static void bridge_stone(mesh *m, int axis, float y)
-{
-    const float half = 0.4f, inner = 0.34f, pier = 0.07f;
-    color_t stone = 0xb8ae9a, dark = 0x948a78, top = 0xc8bfac;
-    float ground = -0.4f;
-    float parapet = y + 0.09f;
-    float r = 0.5f - pier;
-    float crown = y - 0.07f;
-    float spring = crown - r;
-    if (spring < ground + 0.1f) {
-        spring = ground + 0.1f;
-        r = crown - spring;
+    if (b->pier) {
+        // a massive pier with a cap, wider than the road, and brackets that carry the deck
+        float under = fminf(deck_at(b, 0.2f), deck_at(b, 0.8f)) - 0.16f;
+        float cap = under * 0.42f;
+        lbox(m, axis, 0.2f, 0.8f, foot, cap - 0.06f, -half - 0.02f, half + 0.02f, BF_SIDES, dark, stone);
+        lbox(m, axis, 0.16f, 0.84f, cap - 0.06f, cap, -half - 0.06f, half + 0.06f, BF_SIDES | BF_TOP, stone, light);
+        lbox(m, axis, 0.3f, 0.7f, cap, fmaxf(deck_at(b, 0.5f), under) - 0.1f, -half + 0.03f, half - 0.03f, BF_SIDES, stone, stone);
+        for (int k = 0; k < 2; k++) {
+            for (int i = 0; i < 4; i++) {
+                // the bracket curves outwards as it rises
+                float t0 = i / 4.0f, t1 = (i + 1) / 4.0f, reach = 0.26f * t1 * t1;
+                float u0 = k ? 0.7f : 0.3f - reach, u1 = k ? 0.7f + reach : 0.3f;
+                float yu = deck_at(b, k ? u1 : u0) - 0.12f;
+                lbox(m, axis, u0, u1, cap + (yu - cap) * (0.4f + 0.6f * t0), cap + (yu - cap) * (0.4f + 0.6f * t1), -half + 0.05f,
+                    half - 0.05f, BF_SIDES | BF_BOTTOM, stone, stone);
+            }
+        }
+        bridge_post(m, b, 0.5f, -half, 0.16f, stone);
+        bridge_post(m, b, 0.5f, half, 0.16f, stone);
     }
-    float wl = 0.5f - r;
-    arch_bay(m, axis, 0, 1, wl, wl, spring, parapet, half, 8, ground, stone, dark);
-    // deck and parapets
-    lquad(m, axis, 0, y, -inner, 1, y, -inner, 1, y, inner, 0, y, inner, v3(0, 1, 0), PAVING);
-    for (int side = 0; side < 2; side++) {
-        float s = side ? 1.0f : -1.0f;
-        lquad(m, axis, 0, parapet, s * inner, 1, parapet, s * inner, 1, parapet, s * half, 0, parapet, s * half,
-            v3(0, 1, 0), top);
-        lquad(m, axis, 0, y, s * inner, 1, y, s * inner, 1, parapet, s * inner, 0, parapet, s * inner, v3(0, 0, -s),
-            shade(stone, 0.9f));
-        // cutwaters on the piers, pointing up and down the river
-        for (int p = 0; p < 2; p++) {
-            float u0 = p ? 1 - pier : 0, u1 = p ? 1 : pier;
-            float ue = p ? 1 : 0; // the pier's centre line
-            float tip = s * (half + 0.12f);
-            vec3 base_a = fp(axis, p ? u0 : u1, ground, s * half);
-            vec3 base_t = fp(axis, ue, ground, tip);
-            vec3 top_a = fp(axis, p ? u0 : u1, spring + 0.04f, s * half);
-            vec3 top_t = fp(axis, ue, spring - 0.02f, tip);
-            vec3 top_c = fp(axis, ue, spring + 0.08f, s * half);
-            vec3 in = fp(axis, ue, spring, 0);
-            mesh_quad_out(m, base_a, base_t, top_t, top_a, in, stone);
-            mesh_tri_out(m, top_a, top_t, top_c, in, top);
+    for (int end = 0; end < 2; end++) {
+        if (end ? b->shore1 : b->shore0) {
+            bridge_post(m, b, end ? 0.92f : 0.08f, -half - 0.03f, 0.2f, stone);
+            bridge_post(m, b, end ? 0.92f : 0.08f, half + 0.03f, 0.2f, stone);
         }
     }
-    int old = mesh_set_detail(m, 1);
-    arch_ring(m, axis, wl, 1 - wl, spring, half, 8, 0.006f, top);
-    for (int side = 0; side < 2; side++) {
-        float s = side ? 1.0f : -1.0f, w = s * (half + 0.015f);
-        // string course at the deck and a coping on the parapet
-        lquad(m, axis, 0, y - 0.03f, w, 1, y - 0.03f, w, 1, y, w, 0, y, w, v3(0, 0, s), top);
-        lquad(m, axis, 0, y, w, 1, y, w, 1, y, s * half, 0, y, s * half, v3(0, 1, 0), top);
-        lquad(m, axis, 0, parapet, w, 1, parapet, w, 1, parapet + 0.02f, w, 0, parapet + 0.02f, w, v3(0, 0, s), top);
-        lquad(m, axis, 0, parapet + 0.02f, w, 1, parapet + 0.02f, w, 1, parapet + 0.02f, s * (inner - 0.01f), 0,
-            parapet + 0.02f, s * (inner - 0.01f), v3(0, 1, 0), shade(top, 1.05f));
-        lquad(m, axis, 0, parapet, s * (inner - 0.01f), 1, parapet, s * (inner - 0.01f), 1, parapet + 0.02f,
-            s * (inner - 0.01f), 0, parapet + 0.02f, s * (inner - 0.01f), v3(0, 0, -s), top);
-    }
-    mesh_set_detail(m, old);
 }
 
-void model_bridge(mesh *out, int along_x, int high, float deck_height)
+void model_bridge(mesh *out, const bridge_shape *shape)
 {
-    int axis = along_x ? 0 : 1;
-    if (high) {
-        bridge_stone(out, axis, deck_height);
+    if (shape->stone) {
+        bridge_stone(out, shape);
     } else {
-        bridge_timber(out, axis, deck_height);
+        bridge_timber(out, shape);
     }
 }
 

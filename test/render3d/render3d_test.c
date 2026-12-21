@@ -11,6 +11,7 @@
 #include "game/file.h"
 #include "game/game.h"
 #include "game/settings.h"
+#include "map/bridge.h"
 #include "map/elevation.h"
 #include "map/grid.h"
 #include "render3d/camera.h"
@@ -23,6 +24,7 @@
 #include "map/image.h"
 #include "map/terrain.h"
 #include "map/property.h"
+#include "map/sprite.h"
 #include "platform/file_manager.h"
 #include "scenario/property.h"
 
@@ -382,6 +384,37 @@ static void test_save(const char *file, const char *dir, int width, int height)
             camera3d_clamp(&camera, map_width, map_height);
             snprintf(name, sizeof(name), "%s-angle%02d", stem, i);
             render(dir, name, &camera, pixels, width, height, &fraction);
+        }
+    }
+    if (getenv("RENDER3D_GROUND")) {
+        // one garden of each picture, a plaza and the bridges, from the side the game draws them
+        // from and from the opposite one: for looking at, no checks
+        int done[10] = { 0 };
+        for (int y = 0; y < map_height; y++) {
+            for (int x = 0; x < map_width; x++) {
+                int offset = map_grid_offset(x, y);
+                int what = -1;
+                if (map_is_bridge(offset)) {
+                    int sprite = map_sprite_bridge_at(offset);
+                    what = sprite > 6 ? (sprite >= 14 ? 9 : -1) : (sprite >= 5 ? 8 : -1);
+                } else if (map_terrain_is(offset, TERRAIN_GARDEN)) {
+                    what = map_image_at(offset) - image_group(GROUP_TERRAIN_GARDEN);
+                } else if (map_terrain_is(offset, TERRAIN_ROAD) && map_property_is_plaza_or_earthquake(offset)) {
+                    what = 7;
+                }
+                if (what < 0 || what > 9 || done[what]) {
+                    continue;
+                }
+                done[what] = 1;
+                for (int side = 0; side < 2; side++) {
+                    camera3d_init(&camera, x + 0.5f, y + 0.5f, (float) (-3 * M_PI / 4 + side * M_PI));
+                    camera.distance = what < 8 ? 3.5f : 7;
+                    camera.orbit_pitch = side ? 0.4f : 0.6f;
+                    camera3d_clamp(&camera, map_width, map_height);
+                    snprintf(name, sizeof(name), "%s-ground%d-%d", stem, what, side);
+                    render(dir, name, &camera, pixels, width, height, &fraction);
+                }
+            }
         }
     }
     if (getenv("RENDER3D_CITY")) {
