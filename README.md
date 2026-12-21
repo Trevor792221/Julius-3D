@@ -158,8 +158,9 @@ The camera buttons at the bottom of the 3D view use the game's own stone buttons
   **3D day and night** setting turns it off and on.
 
 Limits of the beta: in the Art look the original ground pictures are coarse close up in street
-view because they are small. Builds of this branch are published as the separate
-pre-release **"Julius 3D beta (latest build)"** (tag `3d-beta-latest`), so they never replace the
+view because they are small. Every build of this branch is published as its own pre-release,
+**"Julius 3D beta 1.8.0.<build>"** (tag `v1.8.0.<build>-3d-beta`); the newest one is also in
+**"Julius 3D beta (latest build)"** (tag `3d-beta-latest`). They never replace the
 regular trainer downloads. The APK uses the same app id as the trainer, so it installs over it.
 
 ## Getting the builds
