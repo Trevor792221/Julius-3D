@@ -162,6 +162,9 @@ void shape_flag(mesh *m, float x, float z, float y, float height, color_t pole, 
 void shape_sector_block(mesh *m, float cx, float cz, float r0, float r1, float a0, float a1, float y0, float y1,
     color_t side, color_t top);
 
+/** Dark arched opening on a round wall of radius r at angle a: w wide, from y0 to the springing y1 */
+void shape_drum_arch(mesh *m, float cx, float cz, float r, float a, float w, float y0, float y1, color_t c);
+
 /** Round wall of `bays` piers with recessed panels between them; the first pier stands at angle `phase` */
 void shape_bay_drum(mesh *m, float cx, float cz, float r, float y0, float y1, int bays, float phase,
     float pier_width, color_t pier, color_t panel);

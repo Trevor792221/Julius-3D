@@ -937,3 +937,21 @@ void shape_bay_drum(mesh *m, float cx, float cz, float r, float y0, float y1, in
         shape_sector_block(m, cx, cz, r - 0.05f, r + 0.01f, a - half, a + half, y0, y1, pier, pier);
     }
 }
+
+void shape_drum_arch(mesh *m, float cx, float cz, float r, float a, float w, float y0, float y1, color_t c)
+{
+    float ca = cosf(a), sa = sinf(a), hw = w / 2;
+    vec3 t = v3(-sa, 0, ca);
+    vec3 o = v3(cx + ca * r, 0, cz + sa * r);
+    vec3 inside = v3(cx, (y0 + y1) / 2, cz);
+    vec3 p0 = v3(o.x - t.x * hw, y0, o.z - t.z * hw), p1 = v3(o.x + t.x * hw, y0, o.z + t.z * hw);
+    vec3 p2 = v3(p1.x, y1, p1.z), p3 = v3(p0.x, y1, p0.z);
+    mesh_quad_out(m, p0, p1, p2, p3, inside, c);
+    vec3 top = v3(o.x, y1, o.z);
+    for (int i = 0; i < 6; i++) {
+        float b0 = (float) M_PI * i / 6, b1 = (float) M_PI * (i + 1) / 6;
+        vec3 q0 = v3(o.x + t.x * hw * cosf(b0), y1 + hw * sinf(b0), o.z + t.z * hw * cosf(b0));
+        vec3 q1 = v3(o.x + t.x * hw * cosf(b1), y1 + hw * sinf(b1), o.z + t.z * hw * cosf(b1));
+        mesh_tri_out(m, top, q0, q1, inside, c);
+    }
+}

@@ -1036,25 +1036,6 @@ static void native_crops(mesh *m, unsigned int seed)
 // ---------------------------------------------------------------------------------------------
 // Water supply
 
-/** Dark arched opening on a round wall at angle a: width w, from y0 to the springing y1 */
-static void drum_arch(mesh *m, float cx, float cz, float r, float a, float w, float y0, float y1, color_t c)
-{
-    float ca = cosf(a), sa = sinf(a), hw = w / 2;
-    vec3 t = v3(-sa, 0, ca);
-    vec3 o = v3(cx + ca * r, 0, cz + sa * r);
-    vec3 inside = v3(cx, (y0 + y1) / 2, cz);
-    vec3 p0 = v3(o.x - t.x * hw, y0, o.z - t.z * hw), p1 = v3(o.x + t.x * hw, y0, o.z + t.z * hw);
-    vec3 p2 = v3(p1.x, y1, p1.z), p3 = v3(p0.x, y1, p0.z);
-    mesh_quad_out(m, p0, p1, p2, p3, inside, c);
-    vec3 top = v3(o.x, y1, o.z);
-    for (int i = 0; i < 6; i++) {
-        float b0 = PI_F * i / 6, b1 = PI_F * (i + 1) / 6;
-        vec3 q0 = v3(o.x + t.x * hw * cosf(b0), y1 + hw * sinf(b0), o.z + t.z * hw * cosf(b0));
-        vec3 q1 = v3(o.x + t.x * hw * cosf(b1), y1 + hw * sinf(b1), o.z + t.z * hw * cosf(b1));
-        mesh_tri_out(m, top, q0, q1, inside, c);
-    }
-}
-
 /**
  * Reservoir as the game draws it: a round drum of rough yellow stone on a broad foot, a ring of
  * deep arches between buttresses below, a banded upper wall, and a parapet with dark stone knobs
@@ -1074,7 +1055,7 @@ static void reservoir(mesh *m, unsigned int seed)
     const int bays = 12;
     for (int i = 0; i < bays; i++) {
         float a = 2 * PI_F * (i + 0.5f) / bays;
-        drum_arch(m, cx, cz, r + 0.004f, a, 0.36f, 0.12f, 0.36f, arch);
+        shape_drum_arch(m, cx, cz, r + 0.004f, a, 0.36f, 0.12f, 0.36f, arch);
         float b = 2 * PI_F * i / bays;
         shape_sector_block(m, cx, cz, r - 0.02f, r + 0.16f, b - 0.06f, b + 0.06f, 0.12f, 0.52f, light, light);
         shape_sector_block(m, cx, cz, r - 0.02f, r + 0.09f, b - 0.06f, b + 0.06f, 0.5f, 0.6f, stone, light);
@@ -1085,7 +1066,7 @@ static void reservoir(mesh *m, unsigned int seed)
     int old = mesh_set_detail(m, 1);
     mesh_cylinder(m, cx, cz, r - 0.01f, 0.74f, 0.76f, 28, dark, 0);
     for (int i = 0; i < bays; i++) {
-        drum_arch(m, cx, cz, r - 0.015f, 2 * PI_F * (i + 0.5f) / bays, 0.08f, 0.78f, 0.84f, arch);
+        shape_drum_arch(m, cx, cz, r - 0.015f, 2 * PI_F * (i + 0.5f) / bays, 0.08f, 0.78f, 0.84f, arch);
     }
     mesh_set_detail(m, old);
     mesh_cylinder(m, cx, cz, r + 0.04f, top - 0.1f, top - 0.04f, 28, light, light);
