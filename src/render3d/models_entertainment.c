@@ -763,6 +763,74 @@ static void meta(mesh *m, float x, float z, float dir)
     shape_lathe(m, x + dir * 0.05f, 0, z, r, h, 4, 12, MARBLE, 2);
 }
 
+/** Height of the curved end at angle b: the tall north stand comes down to the low south one */
+static float curve_height(float b, float north_h, float south_h)
+{
+    float t = (b + PI_F / 2) / (PI_F * 0.5f);
+    t = t < 0 ? 0 : (t > 1 ? 1 : t);
+    t = t * t * (3 - 2 * t);
+    return north_h + (south_h - north_h) * t;
+}
+
+/**
+ * Curved end of the hippodrome (sphendone) round the oval c from angle a0 to a1, its height
+ * following curve_height so that it meets both straight stands without a step.
+ */
+static void curve_stand(mesh *m, oval c, float a0, float a1, int segs, float north_h, float south_h, color_t wall,
+    unsigned int seed)
+{
+    const float py = 0.1f, r_in = 1.64f, r_out = 2.37f;
+    const int rows = 6;
+    oval ring = { c.cx, c.cz, 0, 0 };
+    for (int i = 0; i < segs; i++) {
+        float b[2] = { a0 + (a1 - a0) * i / segs, a0 + (a1 - a0) * (i + 1) / segs };
+        float h[2] = { curve_height(b[0], north_h, south_h), curve_height(b[1], north_h, south_h) };
+        // seats
+        for (int k = 0; k < rows; k++) {
+            float f0 = (float) k / rows, f1 = (float) (k + 1) / rows;
+            float ya[2], yb[2];
+            for (int j = 0; j < 2; j++) {
+                ya[j] = py + (h[j] - 0.04f - py) * f0;
+                yb[j] = py + (h[j] - 0.04f - py) * f1;
+            }
+            color_t tread = color_vary(SEATS, seed + (unsigned int) k * 3u, 0.03f);
+            ring.rx = ring.rz = r_in + (r_out - r_in) * f0;
+            vec3 r0 = oval_pt(ring, b[0], 0, ya[0]), r1 = oval_pt(ring, b[1], 0, ya[1]);
+            vec3 far = v3(c.cx + (r0.x - c.cx) * 3, ya[0], c.cz + (r0.z - c.cz) * 3);
+            mesh_quad_out(m, r0, r1, v3(r1.x, yb[1], r1.z), v3(r0.x, yb[0], r0.z), far, color_scale(tread, 0.8f));
+            ring.rx = ring.rz = r_in + (r_out - r_in) * f1;
+            vec3 s0 = oval_pt(ring, b[0], 0, yb[0]), s1 = oval_pt(ring, b[1], 0, yb[1]);
+            mesh_quad_out(m, v3(r0.x, yb[0], r0.z), v3(r1.x, yb[1], r1.z), s1, s0, v3(c.cx, yb[0] - 1, c.cz), tread);
+        }
+        // parapet behind the top row and the flat top of the outer wall
+        ring.rx = ring.rz = r_out;
+        vec3 q0 = oval_pt(ring, b[0], 0, 0), q1 = oval_pt(ring, b[1], 0, 0);
+        mesh_quad_out(m, v3(q0.x, h[0] - 0.04f, q0.z), v3(q1.x, h[1] - 0.04f, q1.z), v3(q1.x, h[1] + 0.04f, q1.z),
+            v3(q0.x, h[0] + 0.04f, q0.z), v3(c.cx + (q0.x - c.cx) * 3, h[0], c.cz + (q0.z - c.cz) * 3),
+            color_scale(wall, 0.9f));
+        vec3 o0 = oval_pt(c, b[0], 0, h[0] + 0.04f), o1 = oval_pt(c, b[1], 0, h[1] + 0.04f);
+        mesh_quad_out(m, v3(q0.x, h[0] + 0.04f, q0.z), v3(q1.x, h[1] + 0.04f, q1.z), o1, o0,
+            v3(c.cx, h[0] - 1, c.cz), color_scale(wall, 1.05f));
+        // outer wall: two storeys of arcades scaled to the height here, a plain band up to the top
+        vec3 p0 = oval_pt(c, b[0], 0, 0), p1 = oval_pt(c, b[1], 0, 0);
+        vec3 n = seg_normal(p0, p1);
+        float storey = 0.27f * (h[0] + h[1]) / 2 / 0.56f;
+        for (int st = 0; st < 2; st++) {
+            bay(m, p0, p1, n, 0.02f + storey * st, storey, st == 0 ? 0.58f : 0.52f, st == 0 ? 0.5f : 0.42f, wall,
+                st == 0 ? ARCH_DARK : color_scale(ARCH_DARK, 1.4f));
+        }
+        float yt = 0.02f + storey * 2;
+        vec3 in = v3(c.cx, yt, c.cz);
+        mesh_quad_out(m, v3(p0.x, yt, p0.z), v3(p1.x, yt, p1.z), v3(p1.x, h[1] + 0.04f, p1.z),
+            v3(p0.x, h[0] + 0.04f, p0.z), in, wall);
+        int old = mesh_set_detail(m, 1);
+        vec3 pl = oval_pt(c, b[0], 0.012f, 0);
+        beam(m, v3(pl.x, 0.02f, pl.z), v3(pl.x, h[0] + 0.02f, pl.z), 0.016f, color_scale(wall, 0.95f));
+        mesh_set_detail(m, old);
+        oval_band(m, c, b[0], b[1], 1, 0.02f + storey - 0.025f, 0.025f, 0.018f, color_scale(wall, 1.03f));
+    }
+}
+
 static void hippodrome(mesh *m, const building *b, unsigned int seed)
 {
     int first = b->prev_part_building_id == 0;
@@ -795,25 +863,11 @@ static void hippodrome(mesh *m, const building *b, unsigned int seed)
         stand_end(m, stx0, 0, 0, south_h, wall);
     }
     if (last) {
-        // the tall north stand ends against the lower curve: close its end
-        stand_end(m, sx1, 1, 1, north_h, wall);
-    }
-    if (last) {
-        // curved end (sphendone)
+        // curved end (sphendone), coming down from the tall north stand to the low south one
         oval c = { curve, 2.5f, 2.42f, 2.42f };
         float a0 = (float) (-M_PI / 2), a1 = (float) (M_PI / 2);
-        const int segs = 10;
-        oval_seats(m, c, 1.64f, 1.64f, 2.37f, 2.37f, 0.1f, 0.52f, 6, a0, a1, segs, SEATS, seed);
-        oval_inner_wall(m, (oval) { curve, 2.5f, 1.6f, 1.6f }, a0, a1, segs, 0.0f, 0.1f, 0.04f, MARBLE_SHADE);
-        float top = oval_arcades(m, c, a0, a1, segs, 2, 0.27f, 0.02f, wall, 1);
-        oval_ring_top(m, c, -0.05f, 0.0f, a0, a1, segs, top + 0.04f, color_scale(wall, 1.05f));
-        oval_inner_wall(m, (oval) { curve, 2.5f, 2.37f, 2.37f }, a0, a1, segs, top - 0.04f, top + 0.04f, 0.0f,
-            color_scale(wall, 0.9f));
-        for (int i = 0; i < segs; i++) {
-            float b0 = a0 + (a1 - a0) * i / segs, b1 = a0 + (a1 - a0) * (i + 1) / segs;
-            vec3 p0 = oval_pt(c, b0, 0, 0), p1 = oval_pt(c, b1, 0, 0);
-            attic_bay(m, p0, p1, seg_normal(p0, p1), top, 0.04f, 0, wall);
-        }
+        oval_inner_wall(m, (oval) { curve, 2.5f, 1.6f, 1.6f }, a0, a1, 16, 0.0f, 0.1f, 0.04f, MARBLE_SHADE);
+        curve_stand(m, c, a0, a1, 16, north_h, south_h, wall, seed);
         // triumphal gate in the curve
         arena_gate(m, curve + 2.42f, 2.5f, FACE_EAST, 0.4f, 0.46f, 0.04f, color_scale(wall, 1.04f));
     }
@@ -859,17 +913,21 @@ static void hippodrome(mesh *m, const building *b, unsigned int seed)
         mesh_set_detail(m, old);
         box_windows(m, gx0, 0.9f, gx1, 4.1f, 0.12f, 0.06f, 0.12f, 0.4f, FACES_WEST, wall);
     }
-    // spina with its water channel, monuments and the turning posts
-    float spx0 = first ? 1.3f : 0.0f, spx1 = last ? curve - 0.2f : 5.0f;
-    if (spx1 > spx0) {
-        // plain white blocks, as the game draws them, with gaps between them
-        for (float x = spx0; x < spx1 - 0.1f; x += 1.25f) {
-            float xe = fminf(x + 1.1f, spx1);
-            mesh_box(m, x, 0, 2.28f, xe, 0.16f, 2.72f, MARBLE_SHADE, MARBLE);
-        }
+    // spina: as the game draws it, two long white blocks with a short one between them
+    float off = first ? 0.0f : (last ? 10.0f : 5.0f);
+    float spina_end = 10.0f + curve - 0.25f;
+    const float runs[3][2] = { { 1.75f, 6.9f }, { 7.15f, 8.35f }, { 8.6f, 0.0f } };
+    for (int r = 0; r < 3; r++) {
+        float a = runs[r][0] - off, b = (r == 2 ? spina_end : runs[r][1]) - off;
+        if (a < 0.0f) a = 0.0f;
+        if (b > 5.0f) b = 5.0f;
+        if (b - a < 0.02f) continue;
+        mesh_box(m, a, 0, 2.3f, b, 0.07f, 2.7f, MARBLE_SHADE, MARBLE);
+        mesh_box(m, a + (a > 0.0f ? 0.03f : 0.0f), 0.07f, 2.33f, b - (b < 5.0f ? 0.03f : 0.0f), 0.24f, 2.67f,
+            MARBLE_SHADE, MARBLE);
     }
     if (first) {
-        meta(m, 1.15f, 2.5f, -1);
+        meta(m, 1.45f, 2.5f, -1);
         // the emperor's box near the gates, high on the north stand
         float px = 3.3f;
         mesh_box(m, px - 0.4f, 0.1f, 0.3f, px + 0.4f, 0.62f, 0.96f, MARBLE, MARBLE);
@@ -883,10 +941,10 @@ static void hippodrome(mesh *m, const building *b, unsigned int seed)
         meta(m, curve - 0.05f, 2.5f, 1);
     }
     if (!first && !last) {
-        // a little shrine with a tiled roof on the spina
-        colonnade(m, 3.0f, 2.34f, 3.4f, 2.34f, 2, 0.16f, 0.42f, 0.02f, COL_TUSCAN, MARBLE);
-        colonnade(m, 3.0f, 2.66f, 3.4f, 2.66f, 2, 0.16f, 0.42f, 0.02f, COL_TUSCAN, MARBLE);
-        shape_roof(m, 2.96f, 2.3f, 3.44f, 2.7f, 0.42f, 0.12f, SHAPE_ROOF_GABLE_X, 0.02f, TERRACOTTA, MARBLE);
+        // the judges' booth with a tiled roof by the south stand
+        colonnade(m, 2.8f, 3.8f, 3.3f, 3.8f, 2, 0.0f, 0.3f, 0.02f, COL_TUSCAN, MARBLE);
+        mesh_box(m, 2.8f, 0, 3.98f, 3.3f, 0.3f, 4.08f, wall, wall);
+        shape_roof(m, 2.74f, 3.74f, 3.36f, 4.1f, 0.3f, 0.12f, SHAPE_ROOF_GABLE_X, 0.02f, TERRACOTTA, MARBLE);
     }
 }
 
