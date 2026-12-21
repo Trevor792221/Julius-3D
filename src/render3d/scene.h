@@ -66,6 +66,34 @@ int scene3d_raycast(vec3 origin, vec3 direction, float max_distance, int *tile_x
  */
 int scene3d_figure_position(int figure_id, vec3 *position, float *yaw);
 
+/** Kinds of light at night */
+typedef enum {
+    SCENE3D_LIGHT_LAMP,    /**< lantern on a post in the street */
+    SCENE3D_LIGHT_BRAZIER, /**< open fire in a brazier at a grand building */
+    SCENE3D_LIGHT_FIRE,    /**< burning ruin */
+    SCENE3D_LIGHT_COOL,    /**< water catching the light */
+    SCENE3D_LIGHT_WINDOW   /**< light from a window, found in the picture (view3d.c) */
+} scene3d_light_kind;
+
+typedef struct {
+    float x, y, z;   /**< position, world units */
+    float radius;    /**< no light beyond this */
+    float r, g, b;   /**< colour, 0..1 */
+    int kind;        /**< scene3d_light_kind */
+} scene3d_light;
+
+/**
+ * Lists the lights of the city at night on tiles from (x0, y0) to (x1, y1), at most `max`.
+ * `festive`: more lanterns, in a few colours. Returns how many.
+ */
+int scene3d_lights(scene3d_light *out, int max, int x0, int y0, int x1, int y1, int festive);
+
+/**
+ * Whether the frames drawn next are for night: 0 = day, 1 = night, 2 = festival night.
+ * At night windows and flames are marked in the picture (raster.h) and lanterns and braziers are drawn.
+ */
+void scene3d_set_night(int night);
+
 /** Frees all memory */
 void scene3d_free(void);
 

@@ -312,6 +312,43 @@ static void test_save(const char *file, const char *dir, int width, int height)
             render(dir, name, &camera, pixels, width, height, &fraction);
         }
     }
+    if (getenv("RENDER3D_CITY")) {
+        // where most people live close together, from above and from three sides: for looking at, no checks
+        float hx = 0, hz = 0;
+        double best_people = 0;
+        for (int i = 1; i <= building_get_highest_id(); i++) {
+            building *b = building_get(i);
+            if (b->state != BUILDING_STATE_IN_USE || !b->house_size || b->house_population <= 0) {
+                continue;
+            }
+            double people = 0;
+            for (int j = 1; j <= building_get_highest_id(); j++) {
+                building *o = building_get(j);
+                if (o->state == BUILDING_STATE_IN_USE && o->house_size && abs(o->x - b->x) <= 6 &&
+                    abs(o->y - b->y) <= 6) {
+                    people += o->house_population;
+                }
+            }
+            if (people > best_people) {
+                best_people = people;
+                hx = b->x + b->house_size * 0.5f;
+                hz = b->y + b->house_size * 0.5f;
+            }
+        }
+        if (best_people > 0) {
+            static const float YAWS[4] = { 0.6f, 2.2f, 3.9f, 5.3f };
+            static const float DISTANCES[4] = { 26, 16, 11, 40 };
+            static const float PITCHES[4] = { 0.75f, 0.55f, 0.32f, 0.9f };
+            for (int i = 0; i < 4; i++) {
+                camera3d_init(&camera, hx, hz, YAWS[i]);
+                camera.distance = DISTANCES[i];
+                camera.orbit_pitch = PITCHES[i];
+                camera3d_clamp(&camera, map_width, map_height);
+                snprintf(name, sizeof(name), "%s-city%d", stem, i);
+                render(dir, name, &camera, pixels, width, height, &fraction);
+            }
+        }
+    }
     if (getenv("RENDER3D_STREETS")) {
         // street views next to the best house and the biggest building: for looking at, no checks
         int picks[2] = { 0, 0 };
@@ -462,6 +499,12 @@ static void absolute_path(const char *file, char *out, size_t size)
 
 int main(int argc, char **argv)
 {
+    if (getenv("RENDER3D_TIME")) {
+        view3d_set_time(atoi(getenv("RENDER3D_TIME"))); // a look for the time of day, for looking at
+    }
+    if (getenv("RENDER3D_SECONDS")) {
+        view3d_add_seconds((float) atof(getenv("RENDER3D_SECONDS"))); // a moment of the flickering flames
+    }
 #ifdef RENDER3D_ART
     // first argument: the Caesar III folder; the game's images are loaded from there
     if (argc < 2) {

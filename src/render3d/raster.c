@@ -49,7 +49,8 @@ static struct {
     int alpha_test;
     int shadows;
     unsigned int glass; // 1-255: flat triangles blended over what is drawn, leaving the depth alone
-} current;
+    color_t alpha;      // top byte of the pixels written: marks what gives its own light at night
+} current = { 0, 0, 0, 0, ALPHA_OPAQUE };
 
 static struct {
     const float *map;
@@ -198,6 +199,16 @@ void r3d_set_camera(const mat4 *view, const mat4 *projection, vec3 eye)
     r3d.eye = eye;
 }
 
+void r3d_set_emissive(int kind)
+{
+    current.alpha = kind <= 0 ? ALPHA_OPAQUE : (kind == 1 ? R3D_ALPHA_WINDOW : R3D_ALPHA_FLAME);
+}
+
+const float *r3d_depth_buffer(void)
+{
+    return r3d.depth;
+}
+
 float r3d_depth_at(float u, float v)
 {
     if (!r3d.depth || r3d.width <= 0 || r3d.height <= 0 || u < 0 || v < 0 || u >= 1 || v >= 1) {
@@ -289,7 +300,7 @@ static void raster_triangle(const screen_vertex *v0, const screen_vertex *v1, co
     float drdx = 0, drdy = 0, dgdx = 0, dgdy = 0, dbdx = 0, dbdy = 0;
     color_t flat_color = 0;
     if (flat) {
-        flat_color = ALPHA_OPAQUE | ((color_t) clamp_color((int) (a->r + 0.5f)) << 16) |
+        flat_color = current.alpha | ((color_t) clamp_color((int) (a->r + 0.5f)) << 16) |
             ((color_t) clamp_color((int) (a->g + 0.5f)) << 8) | (color_t) clamp_color((int) (a->b + 0.5f));
     } else {
         drdx = GRAD_X(a->r, b->r, c->r);
@@ -381,7 +392,7 @@ static void raster_triangle(const screen_vertex *v0, const screen_vertex *v1, co
             for (int i = 0; i < count; i++) {
                 if (z > depth[i]) {
                     depth[i] = z;
-                    pixel[i] = ALPHA_OPAQUE |
+                    pixel[i] = current.alpha |
                         ((color_t) clamp_color(r >> 16) << 16) |
                         ((color_t) clamp_color(g >> 16) << 8) |
                         (color_t) clamp_color(bl >> 16);
@@ -707,7 +718,7 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
                         cb += ((fog_b - cb) * fk) >> 8;
                     }
                     depth[i] = z;
-                    pixel[i] = ALPHA_OPAQUE | ((color_t) clamp_color(cr) << 16) |
+                    pixel[i] = current.alpha | ((color_t) clamp_color(cr) << 16) |
                         ((color_t) clamp_color(cg) << 8) | (color_t) clamp_color(cb);
                 }
 next:

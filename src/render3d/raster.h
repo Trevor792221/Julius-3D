@@ -143,6 +143,19 @@ void r3d_set_vertex_light(const unsigned char *light);
 
 const r3d_stats *r3d_get_stats(void);
 
+/** Pixel marks for r3d_set_emissive: the top byte of the colour */
+#define R3D_ALPHA_WINDOW 0xfe000000
+#define R3D_ALPHA_FLAME 0xfd000000
+
+/**
+ * Marks the pixels of the triangles drawn next as giving their own light (for night):
+ * 0 = not, 1 = a lit window or doorway, 2 = a flame. They keep their colour; only the top byte changes.
+ */
+void r3d_set_emissive(int kind);
+
+/** The depth buffer of the frame (1 / distance along the view, 0 = nothing drawn), width x height */
+const float *r3d_depth_buffer(void);
+
 /** Releases the depth buffer */
 void r3d_free(void);
 

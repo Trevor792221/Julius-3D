@@ -41,7 +41,7 @@
 typedef struct {
     int key;          // texture key (texture.h)
     int double_sided;
-    int detail;       // small detail, left out far away
+    int detail;       // BATCH_DETAIL: small detail, left out far away; BATCH_WINDOW, BATCH_FLAME: lit at night
     r3d_tvertex *v;
     int count;
     int capacity;
@@ -91,6 +91,35 @@ static struct {
 
 // for scene3d_draw_mesh
 static chunk preview_chunk;
+
+#define BATCH_DETAIL 1
+#define BATCH_WINDOW 2 // windows and doorways: lit from inside at night
+#define BATCH_FLAME 4  // flames and embers: give their own light
+
+// the frame is drawn for night (1, or 2 for a festival): lit windows and flames are marked in the picture
+// and the lanterns and braziers are drawn
+static int night_marks;
+
+void scene3d_set_night(int night)
+{
+    night_marks = night;
+}
+
+/** Whether a model colour is a window or doorway (BATCH_WINDOW), a flame (BATCH_FLAME) or neither */
+static int emissive_class(color_t material)
+{
+    switch (material & 0xffffff) {
+        case 0x231c16: // OPENING in the house models
+        case 0x221c17: // OPENING_COLOR in the other models
+            return BATCH_WINDOW;
+        case 0xf2b443: // flames
+        case 0xf2c04a:
+        case 0xe0782a:
+            return BATCH_FLAME;
+        default:
+            return 0;
+    }
+}
 
 // the overlay shown now, or 0
 static const scene3d_overlay *overlay;
@@ -456,7 +485,7 @@ static float emit_model(chunk *c, const mesh *src, float dx, float dy, float dz,
                 use_art = 0;
             }
         }
-        int detail = src->flags[t] & MESH_DETAIL;
+        int detail = ((src->flags[t] & MESH_DETAIL) ? BATCH_DETAIL : 0) | emissive_class(material);
         r3d_tvertex *out = use_art ? batch_reserve(c, art->key, src->double_sided, detail, 3) :
             batch_reserve(c, pattern_key(material, rn), src->double_sided, detail, 3);
         if (!out) {
@@ -2026,6 +2055,9 @@ static void draw_overlay_column(const building *b, int phase)
     (void) phase;
 }
 
+static int tile_lights(int x, int y, int festive, scene3d_light *out, int count, int max);
+static void draw_light_fixture(const scene3d_light *l, unsigned int seed);
+
 static void draw_chunk_dynamic(int cx, int cy, int draw_figures, int phase, vec3 eye)
 {
     int x0 = cx * CHUNK_SIZE, y0 = cy * CHUNK_SIZE;
@@ -2044,6 +2076,13 @@ static void draw_chunk_dynamic(int cx, int cy, int draw_figures, int phase, vec3
                     figure_id = f->next_figure_id_on_same_tile;
                 }
             }
+            if (night_marks && !overlay) {
+                scene3d_light lights[4];
+                int n = tile_lights(x, y, night_marks == 2, lights, 0, 4);
+                for (int k = 0; k < n; k++) {
+                    draw_light_fixture(&lights[k], tile_hash(x, y) + (unsigned int) k * 977u);
+                }
+            }
             int building_id = map_building_at(grid_offset);
             if (building_id) {
                 building *b = building_get(building_id);
@@ -2055,7 +2094,9 @@ static void draw_chunk_dynamic(int cx, int cy, int draw_figures, int phase, vec3
                     mesh_clear(m);
                     model_fire(m, 0.5f, 0.5f, 1.0f, (unsigned int) building_id, phase);
                     // flames give their own light: drawn with unlit colours
+                    r3d_set_emissive(night_marks ? 2 : 0);
                     r3d_draw(m->v, m->count, (float) x, tile_at(x, y)->corner[0], (float) y, 0, 1);
+                    r3d_set_emissive(0);
                 }
             }
         }
@@ -2102,7 +2143,7 @@ static chunk *chunk_lod(chunk *c, int level)
     const float cells = level ? 8.0f : 16.0f;
     for (int b = 0; b < c->batch_count; b++) {
         const batch *tb = &c->batches[b];
-        if (tb->detail) {
+        if (tb->detail & BATCH_DETAIL) {
             continue;
         }
         for (int t = 0; t + 2 < tb->count; t += 3) {
@@ -2118,7 +2159,7 @@ static chunk *chunk_lod(chunk *c, int level)
                 (v[1].x == v[2].x && v[1].y == v[2].y && v[1].z == v[2].z)) {
                 continue;
             }
-            r3d_tvertex *out = batch_reserve(d, tb->key, tb->double_sided, 0, 3);
+            r3d_tvertex *out = batch_reserve(d, tb->key, tb->double_sided, tb->detail, 3);
             if (!out) {
                 return 0;
             }
@@ -2209,12 +2250,19 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
         for (int b = 0; b < c->batch_count; b++) {
             const batch *tb = &c->batches[b];
             // small detail is only drawn near the camera
-            if (tb->count && (!tb->detail || order[i].distance < DETAIL_DISTANCE)) {
+            if (tb->count && (!(tb->detail & BATCH_DETAIL) || order[i].distance < DETAIL_DISTANCE)) {
                 if (baked && tb->baked_capacity >= tb->count) {
                     r3d_set_vertex_light(tb->baked);
                 }
+                int glow = night_marks ? ((tb->detail & BATCH_WINDOW) ? 1 : ((tb->detail & BATCH_FLAME) ? 2 : 0)) : 0;
+                if (glow) {
+                    r3d_set_emissive(glow);
+                }
                 r3d_draw_textured(tb->v, tb->count, texture3d_get(tb->key), R3D_TEXTURE_FALLBACK, 0, 0, 0, 0,
                     tb->double_sided);
+                if (glow) {
+                    r3d_set_emissive(0);
+                }
             }
         }
         r3d_use_shadows(0);
@@ -2232,6 +2280,166 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
 
 // ---------------------------------------------------------------------------------------------
 // Queries
+
+static int add_light(scene3d_light *out, int count, int max, float x, float y, float z, float radius,
+    float r, float g, float b, int kind)
+{
+    if (count >= max) {
+        return count;
+    }
+    scene3d_light *l = &out[count];
+    l->x = x;
+    l->y = y;
+    l->z = z;
+    l->radius = radius;
+    l->r = r;
+    l->g = g;
+    l->b = b;
+    l->kind = kind;
+    return count + 1;
+}
+
+static int is_road(int x, int y)
+{
+    return inside(x, y) && map_terrain_is(offset_of(x, y), TERRAIN_ROAD) &&
+        !map_terrain_is(offset_of(x, y), TERRAIN_BUILDING);
+}
+
+// lantern light: warm; festive lanterns come in a few colours
+static const float LANTERN_COLORS[4][3] = { { 1.0f, 0.6f, 0.24f }, { 1.0f, 0.34f, 0.2f }, { 1.0f, 0.8f, 0.36f },
+    { 0.95f, 0.5f, 0.62f } };
+
+#define LAMP_HEIGHT 0.62f
+#define BRAZIER_HEIGHT 0.34f
+
+/** Whether a building is grand enough for braziers at its corners */
+static int has_braziers(const building *b)
+{
+    return (b->type >= BUILDING_SMALL_TEMPLE_CERES && b->type <= BUILDING_LARGE_TEMPLE_VENUS) ||
+        b->type == BUILDING_ORACLE || b->type == BUILDING_SENATE || b->type == BUILDING_FORUM ||
+        b->type == BUILDING_GOVERNORS_HOUSE || b->type == BUILDING_GOVERNORS_VILLA ||
+        b->type == BUILDING_GOVERNORS_PALACE || b->type == BUILDING_THEATER ||
+        b->type == BUILDING_AMPHITHEATER || b->type == BUILDING_COLOSSEUM ||
+        b->type == BUILDING_HIPPODROME || b->type == BUILDING_TRIUMPHAL_ARCH;
+}
+
+/**
+ * The lights of one tile at night. Each has something to show for it: a lantern on a post,
+ * a brazier, a fire or a fountain. (Windows light up by themselves: see view3d.c.)
+ */
+static int tile_lights(int x, int y, int festive, scene3d_light *out, int count, int max)
+{
+    static const int DX[4] = { 0, 1, 0, -1 };
+    static const int DY[4] = { -1, 0, 1, 0 };
+    unsigned int h = tile_hash(x, y);
+    float ground = tile_at(x, y)->corner[0];
+    if (is_road(x, y)) {
+        int roads = 0;
+        for (int d = 0; d < 4; d++) {
+            roads += is_road(x + DX[d], y + DY[d]);
+        }
+        // a lantern on a post at crossings and now and then along the street, at the side of the road
+        if (roads >= 3 || (roads >= 1 && (h >> 8) % (festive ? 4u : 7u) == 0)) {
+            const float *c = festive ? LANTERN_COLORS[(h >> 4) & 3] : LANTERN_COLORS[0];
+            float ox = ((h >> 20) & 1) ? 0.38f : -0.38f, oz = ((h >> 21) & 1) ? 0.38f : -0.38f;
+            count = add_light(out, count, max, x + 0.5f + ox, ground + LAMP_HEIGHT, y + 0.5f + oz,
+                festive ? 2.3f : 2.0f, c[0], c[1], c[2], SCENE3D_LIGHT_LAMP);
+        }
+        return count;
+    }
+    int building_id = map_building_at(offset_of(x, y));
+    if (!building_id) {
+        return count;
+    }
+    building *b = building_get(building_id);
+    if (b->x != x || b->y != y || b->house_size ||
+        (b->state != BUILDING_STATE_IN_USE && b->type != BUILDING_BURNING_RUIN)) {
+        return count;
+    }
+    int s = b->size > 0 ? b->size : 1;
+    if (b->type == BUILDING_BURNING_RUIN) {
+        count = add_light(out, count, max, x + 0.5f, ground + 0.5f, y + 0.5f, 3.5f, 1.0f, 0.45f, 0.12f,
+            SCENE3D_LIGHT_FIRE);
+    } else if (b->type == BUILDING_FOUNTAIN || b->type == BUILDING_RESERVOIR) {
+        count = add_light(out, count, max, x + s * 0.5f, ground + 0.4f, y + s * 0.5f, 1.0f + 0.3f * s,
+            0.3f, 0.55f, 0.72f, SCENE3D_LIGHT_COOL);
+    } else if (has_braziers(b) && s >= 2) {
+        // braziers on the corners of the grand buildings
+        float inset = 0.1f;
+        float cx[4] = { x + inset, x + s - inset, x + s - inset, x + inset };
+        float cz[4] = { y + inset, y + inset, y + s - inset, y + s - inset };
+        for (int k = 0; k < 4; k++) {
+            count = add_light(out, count, max, cx[k], ground + BRAZIER_HEIGHT, cz[k], 1.4f + 0.3f * s,
+                1.0f, 0.52f, 0.18f, SCENE3D_LIGHT_BRAZIER);
+        }
+    }
+    return count;
+}
+
+int scene3d_lights(scene3d_light *out, int max, int x0, int y0, int x1, int y1, int festive)
+{
+    x0 = x0 < 0 ? 0 : x0;
+    y0 = y0 < 0 ? 0 : y0;
+    x1 = x1 >= scene.width ? scene.width - 1 : x1;
+    y1 = y1 >= scene.height ? scene.height - 1 : y1;
+    int count = 0;
+    for (int y = y0; y <= y1 && count < max; y++) {
+        for (int x = x0; x <= x1 && count < max; x++) {
+            count = tile_lights(x, y, festive, out, count, max);
+        }
+    }
+    return count;
+}
+
+/** Flame height that moves like a real one: a few waves at odd speeds */
+static float flame_flicker(unsigned int seed)
+{
+    float t = (float) (time_get_millis() % 1000000) * 0.001f;
+    float p = (float) (seed & 0xffff) * 0.0001f;
+    return 0.86f + 0.07f * sinf(t * 9.1f + p) + 0.05f * sinf(t * 15.7f + p * 3) + 0.03f * sinf(t * 27.3f + p * 7);
+}
+
+#define BRONZE 0x4a3a2a
+#define IRON 0x2e2a26
+#define LANTERN_GLASS 0xf2c04a // a flame colour: marked as giving its own light
+#define EMBER 0xe0782a
+
+/** Draws what gives the light: a lantern on its post, a brazier on its stand */
+static void draw_light_fixture(const scene3d_light *l, unsigned int seed)
+{
+    static mesh fixture, lit;
+    mesh_clear(&fixture);
+    mesh_clear(&lit);
+    float flick = flame_flicker(seed);
+    if (l->kind == SCENE3D_LIGHT_LAMP) {
+        float ground = l->y - LAMP_HEIGHT;
+        mesh_box_c(&fixture, l->x, l->z, 0.016f, 0.016f, ground, l->y - 0.05f, IRON, IRON);
+        mesh_box_c(&fixture, l->x, l->z, 0.035f, 0.035f, ground, ground + 0.03f, IRON, IRON);
+        mesh_box_c(&fixture, l->x, l->z, 0.05f, 0.05f, l->y - 0.06f, l->y - 0.045f, BRONZE, BRONZE);
+        mesh_pyramid(&fixture, l->x - 0.055f, l->z - 0.055f, l->x + 0.055f, l->z + 0.055f, l->y + 0.045f, 0.05f,
+            BRONZE);
+    } else if (l->kind == SCENE3D_LIGHT_BRAZIER) {
+        float ground = l->y - BRAZIER_HEIGHT;
+        mesh_box_c(&fixture, l->x, l->z, 0.02f, 0.02f, ground, l->y - 0.06f, BRONZE, BRONZE);
+        mesh_box_c(&fixture, l->x, l->z, 0.06f, 0.06f, ground, ground + 0.03f, BRONZE, BRONZE);
+        mesh_cylinder(&fixture, l->x, l->z, 0.075f, l->y - 0.07f, l->y - 0.01f, 8, BRONZE, BRONZE);
+    } else {
+        return;
+    }
+    mesh_emit(&lit, &fixture, 0, 0, 0, 0, 0, 0);
+    r3d_draw(lit.v, lit.count, 0, 0, 0, 0, 0);
+    // the flame: unlit, marked as giving light, moving
+    mesh_clear(&fixture);
+    if (l->kind == SCENE3D_LIGHT_LAMP) {
+        mesh_box_c(&fixture, l->x, l->z, 0.04f, 0.04f, l->y - 0.045f, l->y + 0.045f, LANTERN_GLASS, LANTERN_GLASS);
+    } else {
+        mesh_cone(&fixture, l->x, l->z, 0.065f, l->y - 0.01f, l->y + 0.11f * flick, 7, EMBER);
+        mesh_cone(&fixture, l->x, l->z, 0.038f, l->y - 0.01f, l->y + 0.17f * flick, 6, LANTERN_GLASS);
+    }
+    r3d_set_emissive(night_marks ? 2 : 0);
+    r3d_draw(fixture.v, fixture.count, 0, 0, 0, 0, 1);
+    r3d_set_emissive(0);
+}
 
 void scene3d_map_size(int *width, int *height)
 {
