@@ -114,8 +114,34 @@ add_executable(zoomtest
     ${EDITOR_FILES}
 )
 
+add_executable(render3dtest
+    render3d/render3d_test.c
+    stub/image.c
+    stub/input.c
+    stub/lang.c
+    stub/log.c
+    stub/model.c
+    stub/sound_device.c
+    stub/ui.c
+    stub/video.c
+    ${PROJECT_SOURCE_DIR}/src/platform/file_manager.c
+    ${TEST_CORE_FILES}
+    ${TEST_BUILDING_FILES}
+    ${CITY_FILES}
+    ${EMPIRE_FILES}
+    ${FIGURE_FILES}
+    ${FIGURETYPE_FILES}
+    ${GAME_FILES}
+    ${MAP_FILES}
+    ${SCENARIO_FILES}
+    ${SOUND_FILES}
+    ${EDITOR_FILES}
+    ${RENDER3D_FILES}
+)
+
 if (UNIX)
     target_link_libraries(zoomtest m)
+    target_link_libraries(render3dtest m)
 endif()
 
 file(COPY data/c3.emp DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
@@ -189,3 +215,6 @@ add_test(NAME trainer COMMAND trainertest)
 
 # Map zoom
 add_test(NAME zoom COMMAND zoomtest)
+
+# 3D view
+add_test(NAME render3d COMMAND render3dtest)

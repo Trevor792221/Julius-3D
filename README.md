@@ -54,6 +54,36 @@ Click a walker (citizen, cart pusher, soldier, animal...) to open its info windo
 middle of the screen. A banner at the bottom shows who you are following. To stop, tap or click the
 banner, drag or scroll the map yourself, or press Esc. It also stops when the walker disappears.
 
+## 3D view (beta, branch `3d-beta`)
+
+A full 3D view of the city, drawn by a small software 3D engine (`src/render3d`) into the same
+screen the game already uses, so it works the same on Android, Windows and Linux. Every building,
+tree, rock, wall, aqueduct, bridge, walker, animal, boat and fire has a simple 3D model made in
+code. No extra files are needed.
+
+Turn it on with **F10**, **Options > 3D view on/off - beta**, or the **3D** button on a touch
+screen. Press F10 again, or the **2D map** button, to go back to the normal map at the same place.
+
+- **Aerial view**: turn to any angle and tilt from almost flat to straight down.
+  Mouse: left-drag to move, right-drag to turn and tilt, wheel to zoom. Touch: drag to move, pinch
+  to zoom, twist two fingers to turn, move two fingers up or down to tilt. The arrow keys and the
+  rotate hotkeys work too, and so do the on-screen buttons (Left, Right, Tilt+, Tilt-, +, -).
+- **Street view**: walk the streets at eye height. It starts on the nearest road, facing down it.
+  Walk with the arrow keys, the mouse wheel, a pinch or the Walk/Back buttons; drag to look around.
+  You cannot walk through buildings, walls or water.
+- **Follow cam**: following a walker in 3D keeps it in the middle of the aerial view, and in street
+  view you ride along just behind it.
+- Click or tap a building or walker to open its info window. Choose something from the build menu
+  and click, or drag for roads, walls and aqueducts, to build in 3D. Right-click or Esc cancels.
+- **Sharp/Fast** switches between full and half resolution. On slow devices it switches to Fast
+  by itself.
+
+Limits of the beta: overlays (fire, damage, water...) are only drawn on the 2D map, there is no
+see-through preview of a building before you place it (only its outline), and the models are
+simple blocks, not the game's original art. Builds of this branch are published as the separate
+pre-release **"Julius 3D beta (latest build)"** (tag `3d-beta-latest`), so they never replace the
+regular trainer downloads. The APK uses the same app id as the trainer, so it installs over it.
+
 ## Getting the builds
 
 Every push runs the **Build Julius Trainer** workflow (GitHub **Actions** tab). The finished
@@ -95,6 +125,10 @@ first. Your saves stay in your Caesar III folder either way.
   also tested by `test/zoom/zoom_test.c`
 - Follow cam: `src/widget/city.c` (camera and banner), `src/widget/city_figure.c` (where the walker was drawn),
   `src/window/building/figures.c` (Follow button)
+- 3D view: `src/render3d/` (`raster.c` triangle drawing with depth buffer and fog, `mesh.c` shapes,
+  `models.c` the 3D models, `scene.c` terrain and city in 16x16 tile chunks, `camera.c` aerial and street
+  cameras, `view3d.c` sky and frame), `src/widget/city_3d.c` (input, buttons, building in 3D), tested by
+  `test/render3d/render3d_test.c` (renders real saves from several angles and checks walking and picking)
 
 The original Julius README follows.
 

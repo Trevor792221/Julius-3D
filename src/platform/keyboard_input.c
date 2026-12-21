@@ -2,6 +2,7 @@
 
 #include "game/cheats.h"
 #include "game/trainer.h"
+#include "widget/city_3d.h"
 #include "game/system.h"
 #include "input/hotkey.h"
 #include "input/keys.h"
@@ -291,6 +292,10 @@ void platform_handle_key_down(SDL_KeyboardEvent *event)
     // trainer / mod menu: F11 opens or closes it in the city view
     if (!event->repeat && event->keysym.sym == SDLK_F11) {
         game_trainer_request_window();
+    }
+    // 3D view (beta): F10 switches between the 2D map and the 3D view
+    if (!event->repeat && event->keysym.sym == SDLK_F10) {
+        widget_city_3d_request_toggle();
     }
 
     // handle cheats: special case since they ARE layout dependent

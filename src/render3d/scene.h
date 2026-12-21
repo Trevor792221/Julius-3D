@@ -1,0 +1,53 @@
+#ifndef RENDER3D_SCENE_H
+#define RENDER3D_SCENE_H
+
+/**
+ * @file
+ * The 3D city: terrain, buildings and walkers built from the live game map.
+ *
+ * Static geometry is kept in chunks of 16 x 16 tiles. Each chunk is rebuilt when anything on
+ * its tiles changes; walkers are drawn fresh every frame.
+ */
+
+#include "render3d/math3d.h"
+
+/** Makes sure the scene matches the map (cheap when nothing changed). */
+void scene3d_update(void);
+
+/** Forces a full rebuild, e.g. after loading a game. */
+void scene3d_invalidate(void);
+
+/** Draws the city. The camera must already be set with r3d_set_camera(). */
+void scene3d_draw(vec3 eye, float max_distance, int draw_figures);
+
+/** Map size in tiles */
+void scene3d_map_size(int *width, int *height);
+
+/** Height of the ground (or water surface, or bridge deck) at a world position */
+float scene3d_ground_height(float x, float z);
+
+/** Height of the highest thing on a tile: ground, building, wall, tree */
+float scene3d_tile_top(int x, int y);
+
+/** Whether a person can walk on the tile in street view */
+int scene3d_is_walkable(int x, int y);
+
+/**
+ * Finds the first tile that a ray hits (ground or something standing on it).
+ * Returns 1 and the tile and hit point if something was hit within max_distance.
+ */
+int scene3d_raycast(vec3 origin, vec3 direction, float max_distance, int *tile_x, int *tile_y, vec3 *hit);
+
+/**
+ * World position (feet) and facing (yaw, radians) of a walker.
+ * Returns 0 if the walker is not on the map.
+ */
+int scene3d_figure_position(int figure_id, vec3 *position, float *yaw);
+
+/** Frees all memory */
+void scene3d_free(void);
+
+/** Number of triangles in the static geometry (for testing) */
+int scene3d_static_triangle_count(void);
+
+#endif // RENDER3D_SCENE_H

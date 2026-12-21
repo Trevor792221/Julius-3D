@@ -1,0 +1,41 @@
+#ifndef WIDGET_CITY_3D_H
+#define WIDGET_CITY_3D_H
+
+/**
+ * @file
+ * 3D view of the city (beta): replaces the isometric map in the city window while active.
+ * Orbit the city at any angle, or walk through it in street view.
+ */
+
+#include "input/hotkey.h"
+#include "input/mouse.h"
+
+int widget_city_3d_is_active(void);
+void widget_city_3d_set_active(int active);
+void widget_city_3d_toggle(void);
+
+/** Draws the 3D view in the city viewport */
+void widget_city_3d_draw(void);
+/** Draws the 3D view's buttons and labels (on top of everything else in the city window) */
+void widget_city_3d_draw_overlay(void);
+
+/** Height in pixels at the bottom of the city view taken by the 3D buttons and help line, or 0 */
+int widget_city_3d_bottom_controls_height(void);
+
+void widget_city_3d_handle_input(const mouse *m, const hotkeys *h);
+
+/**
+ * While capturing, a click/tap on the map is stored instead of opening the info window
+ * (used to give orders to legions). widget_city_3d_consume_click() returns it once.
+ */
+void widget_city_3d_capture_clicks(int capture);
+int widget_city_3d_consume_click(int *grid_offset);
+
+/** Turns the camera by 45 degrees: direction 1 = clockwise, -1 = counter-clockwise */
+void widget_city_3d_rotate(int direction);
+
+/** Request from the keyboard (F10) to toggle the 3D view; handled by the city window */
+void widget_city_3d_request_toggle(void);
+int widget_city_3d_consume_toggle_request(void);
+
+#endif // WIDGET_CITY_3D_H

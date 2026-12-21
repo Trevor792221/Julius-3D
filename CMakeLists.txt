@@ -477,6 +477,15 @@ set(GRAPHICS_FILES
     ${PROJECT_SOURCE_DIR}/src/graphics/warning.c
     ${PROJECT_SOURCE_DIR}/src/graphics/window.c
 )
+set(RENDER3D_FILES
+    ${PROJECT_SOURCE_DIR}/src/render3d/camera.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/mesh.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/raster.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/scene.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/view3d.c
+)
+
 set(SOUND_FILES
     ${PROJECT_SOURCE_DIR}/src/sound/city.c
     ${PROJECT_SOURCE_DIR}/src/sound/effect.c
@@ -486,6 +495,7 @@ set(SOUND_FILES
 )
 set(WIDGET_FILES
     ${PROJECT_SOURCE_DIR}/src/widget/city.c
+    ${PROJECT_SOURCE_DIR}/src/widget/city_3d.c
     ${PROJECT_SOURCE_DIR}/src/widget/city_bridge.c
     ${PROJECT_SOURCE_DIR}/src/widget/city_building_ghost.c
     ${PROJECT_SOURCE_DIR}/src/widget/city_figure.c
@@ -649,6 +659,7 @@ set(SOURCE_FILES
     ${MAP_FILES}
     ${SCENARIO_FILES}
     ${GRAPHICS_FILES}
+    ${RENDER3D_FILES}
     ${SOUND_FILES}
     ${WIDGET_FILES}
     ${WINDOW_FILES}

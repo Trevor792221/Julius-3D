@@ -24,6 +24,7 @@
 #include "sound/city.h"
 #include "sound/speech.h"
 #include "sound/effect.h"
+#include "widget/city_3d.h"
 #include "widget/city_figure.h"
 #include "graphics/lang_text.h"
 #include "figure/figure.h"
@@ -128,6 +129,11 @@ int widget_city_is_following(void)
     return follow.figure_id != 0;
 }
 
+int widget_city_followed_figure_id(void)
+{
+    return follow.figure_id;
+}
+
 static figure *get_followed_figure(void)
 {
     if (!follow.figure_id) {
@@ -195,6 +201,11 @@ static void get_follow_banner_rect(int *x, int *y, int *width, int *height)
     *height = FOLLOW_BANNER_HEIGHT;
     *x = view_x + (view_width - FOLLOW_BANNER_WIDTH) / 2;
     *y = view_y + view_height - FOLLOW_BANNER_HEIGHT - 16;
+    int controls = widget_city_3d_bottom_controls_height();
+    if (controls) {
+        // stay clear of the 3D view's buttons
+        *y = view_y + view_height - controls - FOLLOW_BANNER_HEIGHT - 6;
+    }
 }
 
 static int is_follow_banner(int x, int y)
@@ -267,6 +278,10 @@ static int handle_follow_banner(const mouse *m)
 
 void widget_city_draw(void)
 {
+    if (widget_city_3d_is_active()) {
+        widget_city_3d_draw();
+        return;
+    }
     double rotation = 0;
     int rotating = city_view_get_rotation_animation(&rotation);
     city_figure_reset_tracked_drawn();
@@ -328,7 +343,7 @@ void widget_city_draw_for_figure(int figure_id, pixel_coordinate *coord)
 
 void widget_city_draw_construction_cost_and_size(void)
 {
-    if (scroll_in_progress()) {
+    if (scroll_in_progress() || widget_city_3d_is_active()) {
         return;
     }
     int size_x, size_y;
@@ -413,10 +428,30 @@ static void draw_cancel_construction_button(void)
     graphics_reset_clip_rectangle();
 }
 
+#define TOUCH_3D_BUTTON_Y 96
+
+static void draw_3d_button(void)
+{
+    if (widget_city_3d_is_active()) {
+        return;
+    }
+    inner_panel_draw(16, TOUCH_3D_BUTTON_Y, 3, 2);
+    button_border_draw(16, TOUCH_3D_BUTTON_Y, 3 * BLOCK_SIZE, 2 * BLOCK_SIZE, 0);
+    text_draw_centered(string_from_ascii("3D"), 16, TOUCH_3D_BUTTON_Y + 10, 3 * BLOCK_SIZE,
+        FONT_NORMAL_WHITE, 0);
+}
+
 void widget_city_draw_touch_buttons(void)
 {
     draw_pause_button();
+    draw_3d_button();
     draw_cancel_construction_button();
+}
+
+static int is_3d_button(int x, int y)
+{
+    return !widget_city_3d_is_active() && x < 5 * BLOCK_SIZE &&
+        y >= TOUCH_3D_BUTTON_Y - 4 && y < TOUCH_3D_BUTTON_Y + 2 * BLOCK_SIZE + 8;
 }
 
 static int is_pause_button(int x, int y)
@@ -678,7 +713,8 @@ static int has_confirmed_construction(int ghost_offset, int tile_offset, int ran
 
 static int input_coords_in_city(int x, int y)
 {
-    if (is_pause_button(x, y) || is_cancel_construction_button(x, y) || is_follow_banner(x, y)) {
+    if (is_pause_button(x, y) || is_cancel_construction_button(x, y) || is_follow_banner(x, y) ||
+        (mouse_get()->is_touch && is_3d_button(x, y))) {
         return 0;
     }
     int x_offset, y_offset, width, height;
@@ -756,6 +792,12 @@ static void handle_first_touch(map_tile *tile)
 
     if (touch_was_click(first)) {
         if (handle_play_pause_button(first) || handle_cancel_construction_button(first) || handle_legion_click(tile)) {
+            return;
+        }
+        if (is_3d_button(first->current_point.x, first->current_point.y)) {
+            scroll_drag_end();
+            data.capture_input = 0;
+            widget_city_3d_set_active(1);
             return;
         }
         if (type == BUILDING_NONE && handle_right_click_allow_building_info(tile)) {
@@ -901,6 +943,17 @@ void widget_city_handle_input(const mouse *m, const hotkeys *h)
     if (handle_follow_banner(m)) {
         return;
     }
+    if (widget_city_3d_is_active()) {
+        if (m->is_touch) {
+            const touch *t = touch_get_earliest();
+            if (t->in_use && touch_was_click(t) &&
+                (handle_play_pause_button(t) || handle_cancel_construction_button(t))) {
+                return;
+            }
+        }
+        widget_city_3d_handle_input(m, h);
+        return;
+    }
     scroll_map(m);
 
     if (m->is_touch) {
@@ -946,6 +999,27 @@ void widget_city_handle_input_military(const mouse *m, const hotkeys *h, int leg
         return;
     }
     map_tile *tile = &data.current_tile;
+    if (widget_city_3d_is_active()) {
+        if (h->escape_pressed) {
+            data.capture_input = 0;
+            city_warning_clear_all();
+            window_city_show();
+            return;
+        }
+        hotkeys no_escape = *h;
+        no_escape.escape_pressed = 0;
+        widget_city_3d_capture_clicks(1);
+        widget_city_3d_handle_input(m, &no_escape);
+        widget_city_3d_capture_clicks(0);
+        int grid_offset;
+        if (widget_city_3d_consume_click(&grid_offset)) {
+            tile->grid_offset = grid_offset;
+            tile->x = map_grid_offset_to_x(grid_offset);
+            tile->y = map_grid_offset_to_y(grid_offset);
+            military_map_click(legion_formation_id, tile);
+        }
+        return;
+    }
     update_city_view_coords(m->x, m->y, tile);
     if (!city_view_is_sidebar_collapsed() && widget_minimap_handle_mouse(m)) {
         return;

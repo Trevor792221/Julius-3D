@@ -1,0 +1,64 @@
+#ifndef RENDER3D_MODELS_H
+#define RENDER3D_MODELS_H
+
+/**
+ * @file
+ * Procedural 3D models for everything on the city map: buildings, houses, terrain features
+ * (trees, rocks, walls, aqueducts, bridges) and walkers, animals and boats.
+ *
+ * All models are built in local coordinates. Buildings occupy [0, size] x [0, size] on the
+ * ground (x, z) with y = 0 at their base. Figures stand at the origin, facing +x.
+ */
+
+#include "building/building.h"
+#include "figure/figure.h"
+#include "render3d/mesh.h"
+
+/** Height of one elevation level of the terrain, in tiles */
+#define MODEL_ELEVATION_HEIGHT 0.45f
+
+/** Connection bits for walls and aqueducts */
+enum {
+    MODEL_CONNECT_NORTH = 1, // y - 1
+    MODEL_CONNECT_EAST = 2,  // x + 1
+    MODEL_CONNECT_SOUTH = 4, // y + 1
+    MODEL_CONNECT_WEST = 8   // x - 1
+};
+
+/** Return values of model_building() */
+enum {
+    MODEL_NONE = 0,        // no model: drawn with the terrain
+    MODEL_FIXED = 1,       // drawn as built
+    MODEL_ROTATABLE = 2,   // may be turned by any quarter turn for variety
+    MODEL_FIXED_TURNS = 3  // MODEL_FIXED_TURNS + n: must be turned by n quarter turns
+};
+
+/** Builds the model of a building, see the MODEL_* return values */
+int model_building(mesh *out, const building *b);
+
+/** Approximate height of a building's model (for picking and the camera) */
+float model_building_height(const building *b);
+
+void model_tree(mesh *out, float cx, float cz, int climate, unsigned int seed);
+void model_shrub(mesh *out, float cx, float cz, unsigned int seed);
+void model_rock(mesh *out, float cx, float cz, unsigned int seed, int large);
+void model_rubble(mesh *out, float cx, float cz, unsigned int seed);
+void model_garden(mesh *out, unsigned int seed);
+void model_wall(mesh *out, int connections);
+void model_aqueduct(mesh *out, int connections, int has_water, float height);
+void model_bridge(mesh *out, int along_x, int high, float deck_height);
+void model_plaza(mesh *out, unsigned int seed);
+
+/**
+ * Builds the model of a figure in the given animation pose (0..3).
+ * Returns 0 if the figure is not drawn.
+ */
+int model_figure(mesh *out, const figure *f, int pose);
+
+/** A key that is equal for figures that look the same in the given pose (for caching) */
+unsigned int model_figure_key(const figure *f, int pose);
+
+/** Flames for burning buildings; `phase` animates them */
+void model_fire(mesh *out, float cx, float cz, float size, unsigned int seed, int phase);
+
+#endif // RENDER3D_MODELS_H

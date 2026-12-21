@@ -23,8 +23,10 @@ env:
   # CMake 4 (current runners) refuses Julius' old cmake_minimum_required without this
   CMAKE_POLICY_VERSION_MINIMUM: '3.5'
   # Builds are published as assets of this (pre-)release; release assets do not count
-  # against the Actions artifact storage quota
-  RELEASE_TAG: trainer-latest
+  # against the Actions artifact storage quota. The 3d-beta branch publishes to its own
+  # release so beta builds never replace the regular trainer downloads.
+  RELEASE_TAG: ${{ github.ref_name == '3d-beta' && '3d-beta-latest' || 'trainer-latest' }}
+  RELEASE_TITLE: ${{ github.ref_name == '3d-beta' && 'Julius 3D beta (latest build)' || 'Julius Trainer (latest build)' }}
   GH_REPO: ${{ github.repository }}
   GH_TOKEN: ${{ github.token }}
 
@@ -33,7 +35,7 @@ jobs:
     name: Prepare release
     runs-on: ubuntu-24.04
     steps:
-      - name: Point the trainer-latest pre-release at this commit
+      - name: Point the latest-build pre-release at this commit
         if: github.event_name != 'pull_request'
         run: |
           NOTES="Automatic build of ${GITHUB_SHA::7} from branch ${GITHUB_REF_NAME}. Download the APK for Android, the zip for Windows or the binary for Linux. Files are replaced as each build finishes."
@@ -47,10 +49,10 @@ jobs:
           fi
           if [ -n "$RELEASE_ID" ]; then
             gh api -X PATCH "repos/$GH_REPO/releases/$RELEASE_ID" -f tag_name="$RELEASE_TAG" \
-              -f name="Julius Trainer (latest build)" -f body="$NOTES" -F draft=false -F prerelease=true > /dev/null
+              -f name="$RELEASE_TITLE" -f body="$NOTES" -F draft=false -F prerelease=true > /dev/null
           else
             gh release create "$RELEASE_TAG" --prerelease --verify-tag \
-              --title "Julius Trainer (latest build)" --notes "$NOTES"
+              --title "$RELEASE_TITLE" --notes "$NOTES"
           fi
           gh release view "$RELEASE_TAG" --json isDraft,isPrerelease,url
 

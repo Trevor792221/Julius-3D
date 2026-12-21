@@ -29,6 +29,7 @@
 #include "window/sound_options.h"
 #include "window/speed_options.h"
 #include "window/trainer.h"
+#include "widget/city_3d.h"
 
 enum {
     INFO_NONE = 0,
@@ -50,6 +51,15 @@ static void menu_options_speed(int param);
 static void menu_options_difficulty(int param);
 static void menu_options_autosave(int param);
 static void menu_options_trainer(int param);
+static void clear_state(void);
+static void menu_options_3d(int param);
+
+static void menu_options_3d(int param)
+{
+    clear_state();
+    window_go_back();
+    widget_city_3d_toggle();
+}
 
 static void menu_help_help(int param);
 static void menu_help_mouse_help(int param);
@@ -74,6 +84,7 @@ static menu_item menu_options[] = {
     {2, 6, menu_options_difficulty, 0},
     {19, 51, menu_options_autosave, 0},
     {2, 1, menu_options_trainer, 0, 0, "Trainer / mod menu (F11)"},
+    {2, 1, menu_options_3d, 0, 0, "3D view on/off - beta (F10)"},
 };
 
 static menu_item menu_help[] = {
@@ -100,7 +111,7 @@ static menu_item menu_advisors[] = {
 
 static menu_bar_item menu[] = {
     {1, menu_file, 6},
-    {2, menu_options, 6},
+    {2, menu_options, 7},
     {3, menu_help, 4},
     {4, menu_advisors, 12},
 };

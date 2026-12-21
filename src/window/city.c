@@ -26,6 +26,7 @@
 #include "scenario/building.h"
 #include "scenario/criteria.h"
 #include "widget/city.h"
+#include "widget/city_3d.h"
 #include "widget/city_with_overlay.h"
 #include "widget/top_menu.h"
 #include "widget/sidebar/city.h"
@@ -107,6 +108,7 @@ static void draw_foreground(void)
 {
     widget_top_menu_draw(0);
     window_city_draw();
+    widget_city_3d_draw_overlay();
     widget_sidebar_city_draw_foreground();
     draw_speedrun_info();
     if (window_is(WINDOW_CITY) || window_is(WINDOW_CITY_MILITARY)) {
@@ -128,6 +130,7 @@ static void draw_foreground_military(void)
 {
     widget_top_menu_draw(0);
     window_city_draw();
+    widget_city_3d_draw_overlay();
     if (config_get(CONFIG_UI_SHOW_MILITARY_SIDEBAR)) {
         widget_sidebar_military_draw_foreground();
     } else {
@@ -210,6 +213,9 @@ static void handle_hotkeys(const hotkeys *h)
         window_trainer_show();
         return;
     }
+    if (widget_city_3d_consume_toggle_request() && !building_construction_in_progress()) {
+        widget_city_3d_toggle();
+    }
     if (h->toggle_pause) {
         toggle_pause();
     }
@@ -235,12 +241,20 @@ static void handle_hotkeys(const hotkeys *h)
         cycle_legion();
     }
     if (h->rotate_map_left) {
-        game_orientation_rotate_left();
-        window_invalidate();
+        if (widget_city_3d_is_active()) {
+            widget_city_3d_rotate(-1);
+        } else {
+            game_orientation_rotate_left();
+            window_invalidate();
+        }
     }
     if (h->rotate_map_right) {
-        game_orientation_rotate_right();
-        window_invalidate();
+        if (widget_city_3d_is_active()) {
+            widget_city_3d_rotate(1);
+        } else {
+            game_orientation_rotate_right();
+            window_invalidate();
+        }
     }
     if (h->go_to_bookmark) {
         if (map_bookmark_go_to(h->go_to_bookmark - 1)) {

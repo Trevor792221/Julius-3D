@@ -30,6 +30,7 @@ int widget_city_current_grid_offset(void);
 void widget_city_follow_figure(int figure_id);
 void widget_city_stop_following(void);
 int widget_city_is_following(void);
+int widget_city_followed_figure_id(void);
 void widget_city_draw_follow_banner(void);
 
 #endif // WIDGET_CITY_H

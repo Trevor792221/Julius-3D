@@ -1,0 +1,1084 @@
+#include "city_3d.h"
+
+#include "building/construction.h"
+#include "building/properties.h"
+#include "city/view.h"
+#include "city/warning.h"
+#include "core/string.h"
+#include "core/time.h"
+#include "graphics/graphics.h"
+#include "graphics/screen.h"
+#include "graphics/text.h"
+#include "graphics/window.h"
+#include "input/scroll.h"
+#include "input/touch.h"
+#include "map/grid.h"
+#include "map/terrain.h"
+#include "render3d/camera.h"
+#include "render3d/raster.h"
+#include "render3d/scene.h"
+#include "render3d/view3d.h"
+#include "sound/effect.h"
+#include "widget/city.h"
+#include "widget/minimap.h"
+#include "window/building_info.h"
+#include "window/city.h"
+
+#include <math.h>
+#include <stdlib.h>
+
+#define CLICK_DISTANCE 6
+#define BUTTON_HEIGHT 30
+#define BUTTON_GAP 4
+#define SLOW_FRAME_MILLIS 45
+
+typedef enum {
+    BUTTON_NONE = 0,
+    BUTTON_TURN_LEFT,
+    BUTTON_TURN_RIGHT,
+    BUTTON_TILT_UP,
+    BUTTON_TILT_DOWN,
+    BUTTON_ZOOM_IN,
+    BUTTON_ZOOM_OUT,
+    BUTTON_FORWARD,
+    BUTTON_BACK,
+    BUTTON_MODE,
+    BUTTON_QUALITY,
+    BUTTON_EXIT
+} button_id;
+
+typedef struct {
+    button_id id;
+    const char *label;
+    int hold;
+    int x, y, width, height;
+} button;
+
+#define MAX_BUTTONS 12
+
+static struct {
+    int active;
+    int toggle_requested;
+    int initialized;
+    camera3d camera;
+    camera3d_frame frame;
+    int frame_valid;
+    // viewport of the last frame
+    int view_x, view_y, view_width, view_height;
+    // 2D camera when we last synchronised, to follow minimap clicks
+    int last_2d_camera_x, last_2d_camera_y;
+    // input
+    int dragging;        // 1 = left/one finger, 2 = right
+    int drag_moved;
+    int drag_start_x, drag_start_y;
+    int last_x, last_y;
+    int gesture_active;
+    int gesture_lock;
+    float gesture_distance;
+    float gesture_angle;
+    int gesture_mid_x, gesture_mid_y;
+    button_id pressed_button;
+    int pressed_over;
+    int constructing;
+    // hovered tile
+    int hover_valid;
+    int hover_x, hover_y;
+    // timing
+    time_millis last_input_time;
+    float frame_millis_average;
+    // quality: 1 = half resolution
+    int half_resolution;
+    int auto_quality_done;
+    color_t *low_buffer;
+    size_t low_buffer_size;
+    // military orders: clicks are captured instead of opening info windows
+    int capture_clicks;
+    int captured_grid_offset;
+    // turning animation for the rotate hotkeys
+    float yaw_remaining;
+    button buttons[MAX_BUTTONS];
+    int num_buttons;
+} data;
+
+void widget_city_3d_request_toggle(void)
+{
+    data.toggle_requested = 1;
+}
+
+int widget_city_3d_consume_toggle_request(void)
+{
+    int requested = data.toggle_requested;
+    data.toggle_requested = 0;
+    return requested;
+}
+
+int widget_city_3d_is_active(void)
+{
+    return data.active;
+}
+
+static int center_tile_of_2d_view(int *x, int *y)
+{
+    int vx, vy, vw, vh;
+    city_view_get_viewport(&vx, &vy, &vw, &vh);
+    int px = vx + vw / 2, py = vy + vh / 2;
+    city_view_screen_to_logical(&px, &py);
+    view_tile tile;
+    if (!city_view_pixels_to_view_tile(px, py, &tile)) {
+        return 0;
+    }
+    int grid_offset = city_view_tile_to_grid_offset(&tile);
+    if (grid_offset <= 0) {
+        return 0;
+    }
+    *x = map_grid_offset_to_x(grid_offset);
+    *y = map_grid_offset_to_y(grid_offset);
+    return 1;
+}
+
+static float yaw_for_orientation(void)
+{
+    // the isometric map at orientation 0 looks towards decreasing x and y
+    int quarter = city_view_orientation() / 2;
+    return (float) (-M_PI * 3 / 4 - quarter * M_PI / 2);
+}
+
+static void sync_from_2d(int reset_angle)
+{
+    int x, y;
+    scene3d_update();
+    if (!center_tile_of_2d_view(&x, &y)) {
+        int w, h;
+        map_grid_size(&w, &h);
+        x = w / 2;
+        y = h / 2;
+    }
+    if (reset_angle || !data.initialized) {
+        camera3d_init(&data.camera, x + 0.5f, y + 0.5f, yaw_for_orientation());
+        data.initialized = 1;
+    } else {
+        data.camera.target_x = x + 0.5f;
+        data.camera.target_z = y + 0.5f;
+        data.camera.street_x = x + 0.5f;
+        data.camera.street_z = y + 0.5f;
+    }
+    city_view_get_camera(&data.last_2d_camera_x, &data.last_2d_camera_y);
+}
+
+static void sync_to_2d(void)
+{
+    float x = data.camera.mode == CAMERA3D_STREET ? data.camera.street_x : data.camera.target_x;
+    float z = data.camera.mode == CAMERA3D_STREET ? data.camera.street_z : data.camera.target_z;
+    int w, h;
+    map_grid_size(&w, &h);
+    int tx = (int) x, ty = (int) z;
+    if (tx >= 0 && ty >= 0 && tx < w && ty < h) {
+        city_view_go_to_grid_offset(map_grid_offset(tx, ty));
+    }
+}
+
+void widget_city_3d_set_active(int active)
+{
+    if (active == data.active) {
+        return;
+    }
+    if (active) {
+        data.active = 1;
+        data.pressed_button = BUTTON_NONE;
+        data.dragging = 0;
+        data.gesture_lock = 0;
+        sync_from_2d(1);
+        city_view_stop_rotation_animation();
+    } else {
+        sync_to_2d();
+        data.active = 0;
+        scene3d_free();
+        r3d_free();
+        free(data.low_buffer);
+        data.low_buffer = 0;
+        data.low_buffer_size = 0;
+        data.initialized = 0;
+    }
+    window_invalidate();
+}
+
+void widget_city_3d_toggle(void)
+{
+    widget_city_3d_set_active(!data.active);
+}
+
+void widget_city_3d_rotate(int direction)
+{
+    data.yaw_remaining += (float) (direction * M_PI / 4);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Buttons
+
+static void add_button(button_id id, const char *label, int hold, int x, int y, int width)
+{
+    if (data.num_buttons >= MAX_BUTTONS) {
+        return;
+    }
+    button *b = &data.buttons[data.num_buttons++];
+    b->id = id;
+    b->label = label;
+    b->hold = hold;
+    b->x = x;
+    b->y = y;
+    b->width = width;
+    b->height = BUTTON_HEIGHT;
+}
+
+static void layout_buttons(void)
+{
+    int vx, vy, vw, vh;
+    city_view_get_viewport(&vx, &vy, &vw, &vh);
+    data.num_buttons = 0;
+    int y = vy + vh - BUTTON_HEIGHT - 8;
+    int x = vx + 8;
+    int w = vw >= 620 ? 52 : 44;
+    if (data.camera.mode == CAMERA3D_STREET) {
+        add_button(BUTTON_TURN_LEFT, "Left", 1, x, y, w);
+        add_button(BUTTON_FORWARD, "Walk", 1, x + (w + BUTTON_GAP), y, w);
+        add_button(BUTTON_BACK, "Back", 1, x + 2 * (w + BUTTON_GAP), y, w);
+        add_button(BUTTON_TURN_RIGHT, "Right", 1, x + 3 * (w + BUTTON_GAP), y, w);
+        add_button(BUTTON_TILT_UP, "Up", 1, x + 4 * (w + BUTTON_GAP), y, w);
+        add_button(BUTTON_TILT_DOWN, "Down", 1, x + 5 * (w + BUTTON_GAP), y, w);
+    } else {
+        add_button(BUTTON_TURN_LEFT, "Left", 1, x, y, w);
+        add_button(BUTTON_TURN_RIGHT, "Right", 1, x + (w + BUTTON_GAP), y, w);
+        add_button(BUTTON_TILT_UP, "Tilt+", 1, x + 2 * (w + BUTTON_GAP), y, w);
+        add_button(BUTTON_TILT_DOWN, "Tilt-", 1, x + 3 * (w + BUTTON_GAP), y, w);
+        add_button(BUTTON_ZOOM_IN, "+", 1, x + 4 * (w + BUTTON_GAP), y, w);
+        add_button(BUTTON_ZOOM_OUT, "-", 1, x + 5 * (w + BUTTON_GAP), y, w);
+    }
+    int right = vx + vw - 8;
+    int mode_width = 92, quality_width = 56, exit_width = 56;
+    int left_end = x + 6 * (w + BUTTON_GAP);
+    int rx = right - exit_width - quality_width - mode_width - 2 * BUTTON_GAP;
+    int ry = y;
+    if (rx < left_end) {
+        // not enough room on one line: put them above
+        ry = y - BUTTON_HEIGHT - BUTTON_GAP;
+    }
+    add_button(BUTTON_MODE, data.camera.mode == CAMERA3D_STREET ? "Aerial view" : "Street view", 0,
+        rx, ry, mode_width);
+    add_button(BUTTON_QUALITY, data.half_resolution ? "Fast" : "Sharp", 0,
+        rx + mode_width + BUTTON_GAP, ry, quality_width);
+    add_button(BUTTON_EXIT, "2D map", 0, rx + mode_width + quality_width + 2 * BUTTON_GAP, ry, exit_width);
+}
+
+static button *button_at(int x, int y)
+{
+    for (int i = 0; i < data.num_buttons; i++) {
+        button *b = &data.buttons[i];
+        if (x >= b->x && x < b->x + b->width && y >= b->y && y < b->y + b->height) {
+            return b;
+        }
+    }
+    return 0;
+}
+
+static int open_run_length(int x, int y, int dx, int dy)
+{
+    int n = 0;
+    while (n < 24 && scene3d_is_walkable(x + dx * (n + 1), y + dy * (n + 1))) {
+        n++;
+    }
+    return n;
+}
+
+// Puts the street camera on the nearest road (or walkable) tile and turns it
+// down the longest open stretch, so street view does not start facing a wall
+static void place_street_camera(void)
+{
+    int sx = (int) data.camera.street_x, sz = (int) data.camera.street_z;
+    int best_x = -1, best_y = -1, best_road = 0, best_dist = 1 << 30;
+    for (int dy = -12; dy <= 12; dy++) {
+        for (int dx = -12; dx <= 12; dx++) {
+            int x = sx + dx, y = sz + dy;
+            if (!scene3d_is_walkable(x, y)) {
+                continue;
+            }
+            int road = map_grid_is_inside(x, y, 1) && map_terrain_is(map_grid_offset(x, y), TERRAIN_ROAD);
+            int dist = dx * dx + dy * dy;
+            if ((road && !best_road) || (road == best_road && dist < best_dist)) {
+                best_x = x;
+                best_y = y;
+                best_road = road;
+                best_dist = dist;
+            }
+        }
+    }
+    if (best_x < 0) {
+        return;
+    }
+    data.camera.street_x = best_x + 0.5f;
+    data.camera.street_z = best_y + 0.5f;
+    static const int dirs[8][2] = { {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1} };
+    int best_dir = -1, best_len = 0;
+    for (int d = 0; d < 8; d++) {
+        int len = open_run_length(best_x, best_y, dirs[d][0], dirs[d][1]);
+        if (d & 1) {
+            len = len * 3 / 2; // diagonal steps are longer
+        }
+        if (len > best_len) {
+            best_len = len;
+            best_dir = d;
+        }
+    }
+    if (best_dir >= 0) {
+        data.camera.yaw = (float) (best_dir * M_PI / 4);
+    }
+}
+
+static void click_button(button_id id)
+{
+    switch (id) {
+        case BUTTON_MODE:
+            camera3d_set_mode(&data.camera,
+                data.camera.mode == CAMERA3D_STREET ? CAMERA3D_ORBIT : CAMERA3D_STREET);
+            if (data.camera.mode == CAMERA3D_STREET && !widget_city_is_following()) {
+                place_street_camera();
+            }
+            break;
+        case BUTTON_QUALITY:
+            data.half_resolution = !data.half_resolution;
+            data.auto_quality_done = 1;
+            break;
+        case BUTTON_EXIT:
+            widget_city_3d_set_active(0);
+            break;
+        default:
+            break;
+    }
+    sound_effect_play(SOUND_EFFECT_ICON);
+}
+
+static void apply_held_button(button_id id, float seconds)
+{
+    camera3d *c = &data.camera;
+    int street = c->mode == CAMERA3D_STREET;
+    switch (id) {
+        case BUTTON_TURN_LEFT:
+            c->yaw -= 1.5f * seconds;
+            break;
+        case BUTTON_TURN_RIGHT:
+            c->yaw += 1.5f * seconds;
+            break;
+        case BUTTON_TILT_UP:
+            if (street) {
+                c->street_pitch += 0.9f * seconds;
+            } else {
+                c->orbit_pitch -= 0.8f * seconds;
+            }
+            break;
+        case BUTTON_TILT_DOWN:
+            if (street) {
+                c->street_pitch -= 0.9f * seconds;
+            } else {
+                c->orbit_pitch += 0.8f * seconds;
+            }
+            break;
+        case BUTTON_ZOOM_IN:
+            c->distance *= powf(0.4f, seconds);
+            break;
+        case BUTTON_ZOOM_OUT:
+            c->distance *= powf(2.5f, seconds);
+            break;
+        case BUTTON_FORWARD:
+            camera3d_walk(c, 0, 2.6f * seconds, scene3d_is_walkable);
+            widget_city_stop_following();
+            break;
+        case BUTTON_BACK:
+            camera3d_walk(c, 0, -2.0f * seconds, scene3d_is_walkable);
+            widget_city_stop_following();
+            break;
+        default:
+            break;
+    }
+}
+
+static void darken_rect(int x, int y, int width, int height)
+{
+    const clip_info *clip = graphics_get_clip_info(x, y, width, height);
+    if (!clip->is_visible) {
+        return;
+    }
+    for (int yy = y + clip->clipped_pixels_top; yy < y + height - clip->clipped_pixels_bottom; yy++) {
+        color_t *p = graphics_get_pixel(x + clip->clipped_pixels_left, yy);
+        for (int xx = clip->clipped_pixels_left; xx < width - clip->clipped_pixels_right; xx++) {
+            *p = (*p >> 1) & 0x7f7f7f;
+            p++;
+        }
+    }
+}
+
+static void draw_button(const button *b, int pressed)
+{
+    darken_rect(b->x, b->y, b->width, b->height);
+    if (pressed) {
+        darken_rect(b->x, b->y, b->width, b->height);
+    }
+    graphics_draw_rect(b->x, b->y, b->width, b->height, pressed ? COLOR_FONT_YELLOW : COLOR_INSET_DARK);
+    const uint8_t *label = string_from_ascii(b->label);
+    int text_width = text_get_width(label, FONT_NORMAL_PLAIN);
+    text_draw(label, b->x + (b->width - text_width) / 2, b->y + (b->height - 12) / 2, FONT_NORMAL_PLAIN,
+        pressed ? COLOR_FONT_YELLOW : COLOR_WHITE);
+}
+
+int widget_city_3d_bottom_controls_height(void)
+{
+    if (!data.active) {
+        return 0;
+    }
+    layout_buttons();
+    if (!data.num_buttons) {
+        return 0;
+    }
+    int top = data.buttons[0].y;
+    for (int i = 1; i < data.num_buttons; i++) {
+        if (data.buttons[i].y < top) {
+            top = data.buttons[i].y;
+        }
+    }
+    // the help line sits just above the highest button
+    top -= 21;
+    int vx, vy, vw, vh;
+    city_view_get_viewport(&vx, &vy, &vw, &vh);
+    int bottom = vy + vh;
+    return bottom > top ? bottom - top : 0;
+}
+
+void widget_city_3d_draw_overlay(void)
+{
+    if (!data.active) {
+        return;
+    }
+    layout_buttons();
+    int vx, vy, vw, vh;
+    city_view_get_viewport(&vx, &vy, &vw, &vh);
+    graphics_set_clip_rectangle(vx, vy, vw, vh);
+    for (int i = 0; i < data.num_buttons; i++) {
+        draw_button(&data.buttons[i], data.pressed_button == data.buttons[i].id && data.pressed_over);
+    }
+    // help line above the buttons
+    const char *help;
+    if (building_construction_type()) {
+        help = "3D beta - click a tile to build here";
+    } else if (data.camera.mode == CAMERA3D_STREET) {
+        help = mouse_get()->is_touch ? "Street view - drag to look around, pinch to walk" :
+            "Street view - arrow keys or wheel: walk, drag: look";
+    } else {
+        help = mouse_get()->is_touch ? "3D beta - drag: move, pinch: zoom, twist: turn, 2 fingers up or down: tilt" :
+            "3D beta - drag: move, right-drag: turn and tilt, wheel: zoom";
+    }
+    int help_y = data.buttons[0].y - 18;
+    for (int i = 0; i < data.num_buttons; i++) {
+        if (data.buttons[i].y - 18 < help_y) {
+            help_y = data.buttons[i].y - 18;
+        }
+    }
+    const uint8_t *text = string_from_ascii(help);
+    darken_rect(vx + 8, help_y - 3, text_get_width(text, FONT_NORMAL_PLAIN) + 10, 18);
+    text_draw(text, vx + 13, help_y, FONT_NORMAL_PLAIN, COLOR_WHITE);
+    graphics_reset_clip_rectangle();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Picking
+
+static int tile_at_screen(int sx, int sy, int *tile_x, int *tile_y)
+{
+    if (!data.frame_valid || data.view_width <= 0 || data.view_height <= 0) {
+        return 0;
+    }
+    float aspect = (float) data.view_width / data.view_height;
+    float nx = ((sx - data.view_x) + 0.5f) / data.view_width * 2 - 1;
+    float ny = 1 - ((sy - data.view_y) + 0.5f) / data.view_height * 2;
+    vec3 dir = camera3d_ray(&data.frame, aspect, nx, ny);
+    // use the depth of what was actually drawn under the cursor: exact for roofs, walkers and
+    // anything else whose shape is not a box filling its tile
+    float depth = r3d_depth_at((sx - data.view_x + 0.5f) / data.view_width,
+        (sy - data.view_y + 0.5f) / data.view_height);
+    float along = v3_dot(dir, data.frame.forward);
+    if (depth > 0 && along > 0.01f) {
+        float distance = 1.0f / depth / along;
+        // step slightly into the surface, so a wall on a tile edge picks the tile behind it
+        vec3 p = v3_add(data.frame.eye, v3_scale(dir, distance + 0.03f));
+        int map_width, map_height;
+        scene3d_map_size(&map_width, &map_height);
+        int x = (int) floorf(p.x), y = (int) floorf(p.z);
+        if (x >= 0 && y >= 0 && x < map_width && y < map_height) {
+            *tile_x = x;
+            *tile_y = y;
+            return 1;
+        }
+    }
+    vec3 hit;
+    return scene3d_raycast(data.frame.eye, dir, data.frame.far_distance, tile_x, tile_y, &hit);
+}
+
+static int in_view(int x, int y)
+{
+    return x >= data.view_x && x < data.view_x + data.view_width &&
+        y >= data.view_y && y < data.view_y + data.view_height;
+}
+
+void widget_city_3d_capture_clicks(int capture)
+{
+    data.capture_clicks = capture;
+}
+
+int widget_city_3d_consume_click(int *grid_offset)
+{
+    if (data.captured_grid_offset > 0) {
+        *grid_offset = data.captured_grid_offset;
+        data.captured_grid_offset = 0;
+        return 1;
+    }
+    return 0;
+}
+
+static void show_info(int sx, int sy)
+{
+    int tx, ty;
+    if (!tile_at_screen(sx, sy, &tx, &ty)) {
+        return;
+    }
+    if (data.capture_clicks) {
+        data.captured_grid_offset = map_grid_offset(tx, ty);
+        return;
+    }
+    if (city_has_warnings()) {
+        city_warning_clear_all();
+        return;
+    }
+    window_building_info_show(map_grid_offset(tx, ty));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Construction
+
+static void construction_tile(int tx, int ty, int *x, int *y)
+{
+    // building_construction_place_building() shifts the building depending on the 2D map's
+    // orientation; undo that so the building's corner is on the chosen tile
+    *x = tx;
+    *y = ty;
+    if (building_construction_is_updatable()) {
+        return;
+    }
+    building_type type = building_construction_type();
+    int size = building_properties_for_type(type)->size;
+    if (type == BUILDING_WAREHOUSE) {
+        size = 3;
+    }
+    switch (city_view_orientation()) {
+        case 2: *x = tx + size - 1; break;
+        case 4: *x = tx + size - 1; *y = ty + size - 1; break;
+        case 6: *y = ty + size - 1; break;
+        default: break;
+    }
+}
+
+static void construction_start(int sx, int sy)
+{
+    int tx, ty;
+    if (!tile_at_screen(sx, sy, &tx, &ty)) {
+        return;
+    }
+    int x, y;
+    construction_tile(tx, ty, &x, &y);
+    building_construction_start(x, y, map_grid_offset(x, y));
+    data.constructing = 1;
+}
+
+static void construction_update(int sx, int sy)
+{
+    int tx, ty;
+    if (!data.constructing || !building_construction_in_progress() || !tile_at_screen(sx, sy, &tx, &ty)) {
+        return;
+    }
+    int x, y;
+    construction_tile(tx, ty, &x, &y);
+    building_construction_update(x, y, map_grid_offset(x, y));
+}
+
+static void construction_end(void)
+{
+    if (data.constructing && building_construction_in_progress()) {
+        if (building_construction_type() != BUILDING_NONE) {
+            sound_effect_play(SOUND_EFFECT_BUILD);
+        }
+        building_construction_place();
+        widget_minimap_invalidate();
+        scene3d_invalidate();
+    }
+    data.constructing = 0;
+}
+
+static void construction_cancel(void)
+{
+    building_construction_cancel();
+    data.constructing = 0;
+    window_request_refresh();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Input
+
+static float ground_units_per_pixel(void)
+{
+    if (data.view_height <= 0) {
+        return 0.05f;
+    }
+    return 2.0f * data.camera.distance * tanf(data.frame.fov_y / 2) / data.view_height;
+}
+
+static void drag_camera(int dx, int dy, int right_button)
+{
+    camera3d *c = &data.camera;
+    if (c->mode == CAMERA3D_STREET) {
+        c->yaw -= dx * 0.006f;
+        c->street_pitch += dy * 0.006f;
+        return;
+    }
+    if (right_button) {
+        c->yaw += dx * 0.008f;
+        c->orbit_pitch += dy * 0.006f;
+        return;
+    }
+    float k = ground_units_per_pixel();
+    float s = sinf(c->orbit_pitch);
+    if (s < 0.35f) {
+        s = 0.35f;
+    }
+    camera3d_pan(c, -dx * k, dy * k / s);
+    widget_city_stop_following();
+}
+
+static void handle_mouse(const mouse *m)
+{
+    int over_view = in_view(m->x, m->y);
+    data.hover_valid = over_view && tile_at_screen(m->x, m->y, &data.hover_x, &data.hover_y);
+
+    // buttons
+    button *b = button_at(m->x, m->y);
+    if (m->left.went_down && b) {
+        data.pressed_button = b->id;
+        data.pressed_over = 1;
+        return;
+    }
+    if (data.pressed_button) {
+        data.pressed_over = b && b->id == data.pressed_button;
+        if (m->left.went_up || !m->left.is_down) {
+            button_id id = data.pressed_button;
+            data.pressed_button = BUTTON_NONE;
+            if (b && b->id == id && !b->hold) {
+                click_button(id);
+            }
+        }
+        return;
+    }
+
+    // zoom / walk with the wheel
+    if (m->scrolled != SCROLL_NONE && over_view) {
+        if (data.camera.mode == CAMERA3D_STREET) {
+            camera3d_walk(&data.camera, 0, m->scrolled == SCROLL_UP ? 0.6f : -0.6f, scene3d_is_walkable);
+        } else {
+            data.camera.distance *= m->scrolled == SCROLL_UP ? 0.85f : 1.0f / 0.85f;
+        }
+    }
+
+    int building = building_construction_type() != BUILDING_NONE;
+    if (building) {
+        if (m->left.went_down && over_view) {
+            construction_start(m->x, m->y);
+        }
+        if (m->left.is_down || building_construction_in_progress()) {
+            construction_update(m->x, m->y);
+        }
+        if (m->left.went_up) {
+            construction_end();
+        }
+    }
+
+    if (!data.dragging) {
+        if (m->left.went_down && over_view && !building) {
+            data.dragging = 1;
+        } else if (m->right.went_down && over_view) {
+            data.dragging = 2;
+        }
+        if (data.dragging) {
+            data.drag_moved = 0;
+            data.drag_start_x = data.last_x = m->x;
+            data.drag_start_y = data.last_y = m->y;
+        }
+        return;
+    }
+    int down = data.dragging == 1 ? m->left.is_down : m->right.is_down;
+    int dx = m->x - data.last_x;
+    int dy = m->y - data.last_y;
+    data.last_x = m->x;
+    data.last_y = m->y;
+    if (abs(m->x - data.drag_start_x) > CLICK_DISTANCE || abs(m->y - data.drag_start_y) > CLICK_DISTANCE) {
+        data.drag_moved = 1;
+    }
+    if (data.drag_moved && (dx || dy)) {
+        drag_camera(dx, dy, data.dragging == 2);
+    }
+    if (!down) {
+        if (!data.drag_moved) {
+            if (data.dragging == 2 && building) {
+                construction_cancel();
+            } else {
+                show_info(data.drag_start_x, data.drag_start_y);
+            }
+        }
+        data.dragging = 0;
+    }
+}
+
+static float touch_distance(const touch *a, const touch *b)
+{
+    float dx = (float) (a->current_point.x - b->current_point.x);
+    float dy = (float) (a->current_point.y - b->current_point.y);
+    return sqrtf(dx * dx + dy * dy);
+}
+
+static float touch_angle(const touch *a, const touch *b)
+{
+    return atan2f((float) (b->current_point.y - a->current_point.y),
+        (float) (b->current_point.x - a->current_point.x));
+}
+
+static void handle_gesture(const touch *first, const touch *last)
+{
+    float distance = touch_distance(first, last);
+    float angle = touch_angle(first, last);
+    int mid_x = (first->current_point.x + last->current_point.x) / 2;
+    int mid_y = (first->current_point.y + last->current_point.y) / 2;
+    if (!data.gesture_active) {
+        data.gesture_active = 1;
+        data.gesture_lock = 1;
+        data.gesture_distance = distance;
+        data.gesture_angle = angle;
+        data.gesture_mid_x = mid_x;
+        data.gesture_mid_y = mid_y;
+        data.dragging = 0;
+        data.pressed_button = BUTTON_NONE;
+        if (data.constructing) {
+            construction_cancel();
+        }
+        return;
+    }
+    camera3d *c = &data.camera;
+    float turn = angle - data.gesture_angle;
+    if (turn > (float) M_PI) {
+        turn -= (float) (2 * M_PI);
+    } else if (turn < (float) -M_PI) {
+        turn += (float) (2 * M_PI);
+    }
+    c->yaw -= turn;
+    if (c->mode == CAMERA3D_STREET) {
+        if (data.gesture_distance > 1) {
+            camera3d_walk(c, 0, (distance - data.gesture_distance) * 0.02f, scene3d_is_walkable);
+        }
+        c->street_pitch += (mid_y - data.gesture_mid_y) * 0.005f;
+    } else {
+        if (distance > 1) {
+            c->distance *= data.gesture_distance / distance;
+        }
+        c->orbit_pitch += (mid_y - data.gesture_mid_y) * 0.006f;
+    }
+    data.gesture_distance = distance;
+    data.gesture_angle = angle;
+    data.gesture_mid_x = mid_x;
+    data.gesture_mid_y = mid_y;
+    widget_city_stop_following();
+}
+
+static void handle_touch(void)
+{
+    const touch *first = touch_get_earliest();
+    const touch *last = touch_get_latest();
+    data.hover_valid = 0;
+    int two_fingers = first->in_use && last->in_use && last != first && !first->has_ended && !last->has_ended;
+    if (two_fingers) {
+        handle_gesture(first, last);
+        return;
+    }
+    data.gesture_active = 0;
+    if (data.gesture_lock) {
+        if (!first->in_use || (first->has_ended && (!last->in_use || last->has_ended))) {
+            data.gesture_lock = 0;
+        }
+        return;
+    }
+    if (!first->in_use) {
+        data.pressed_button = BUTTON_NONE;
+        data.dragging = 0;
+        return;
+    }
+    int x = first->current_point.x, y = first->current_point.y;
+    if (first->has_started) {
+        button *b = button_at(first->start_point.x, first->start_point.y);
+        if (b) {
+            data.pressed_button = b->id;
+            data.pressed_over = 1;
+        } else if (in_view(first->start_point.x, first->start_point.y)) {
+            data.dragging = 1;
+            data.drag_moved = 0;
+            data.drag_start_x = data.last_x = first->start_point.x;
+            data.drag_start_y = data.last_y = first->start_point.y;
+            if (building_construction_type()) {
+                construction_start(x, y);
+            }
+        }
+    }
+    if (data.pressed_button) {
+        button *b = button_at(x, y);
+        data.pressed_over = b && b->id == data.pressed_button;
+        if (first->has_ended) {
+            button_id id = data.pressed_button;
+            data.pressed_button = BUTTON_NONE;
+            if (b && b->id == id && !b->hold) {
+                click_button(id);
+            }
+        }
+        return;
+    }
+    if (!data.dragging) {
+        return;
+    }
+    int dx = x - data.last_x;
+    int dy = y - data.last_y;
+    data.last_x = x;
+    data.last_y = y;
+    if (abs(x - data.drag_start_x) > CLICK_DISTANCE * 2 || abs(y - data.drag_start_y) > CLICK_DISTANCE * 2) {
+        data.drag_moved = 1;
+    }
+    if (building_construction_type()) {
+        construction_update(x, y);
+        if (first->has_ended) {
+            construction_end();
+            data.dragging = 0;
+        }
+        return;
+    }
+    if (data.drag_moved && (dx || dy)) {
+        drag_camera(dx, dy, 0);
+    }
+    if (first->has_ended) {
+        if (!data.drag_moved && touch_was_click(first)) {
+            show_info(data.drag_start_x, data.drag_start_y);
+        }
+        data.dragging = 0;
+    }
+}
+
+static void handle_keyboard_scroll(const mouse *m, float seconds)
+{
+    pixel_offset delta;
+    if (!scroll_get_delta(m, &delta, SCROLL_TYPE_CITY)) {
+        return;
+    }
+    camera3d *c = &data.camera;
+    if (c->mode == CAMERA3D_STREET) {
+        // left/right turn, up/down walk
+        c->yaw += delta.x * 0.004f;
+        camera3d_walk(c, 0, -delta.y * 0.02f, scene3d_is_walkable);
+    } else {
+        float k = c->distance * 0.0025f;
+        camera3d_pan(c, delta.x * k, -delta.y * k);
+    }
+    widget_city_stop_following();
+    (void) seconds;
+}
+
+static void update_follow(void)
+{
+    int figure_id = widget_city_followed_figure_id();
+    if (!figure_id) {
+        return;
+    }
+    vec3 position;
+    float yaw;
+    if (!scene3d_figure_position(figure_id, &position, &yaw)) {
+        return;
+    }
+    camera3d *c = &data.camera;
+    if (c->mode == CAMERA3D_STREET) {
+        // ride along: just behind the walker, turning with it
+        float diff = yaw - c->yaw;
+        while (diff > (float) M_PI) {
+            diff -= (float) (2 * M_PI);
+        }
+        while (diff < (float) -M_PI) {
+            diff += (float) (2 * M_PI);
+        }
+        c->yaw += diff * 0.08f;
+        c->street_x = position.x - cosf(c->yaw) * 0.6f;
+        c->street_z = position.z - sinf(c->yaw) * 0.6f;
+    } else {
+        c->target_x += (position.x - c->target_x) * 0.25f;
+        c->target_z += (position.z - c->target_z) * 0.25f;
+    }
+}
+
+void widget_city_3d_handle_input(const mouse *m, const hotkeys *h)
+{
+    time_millis now = time_get_millis();
+    float seconds = data.last_input_time ? (now - data.last_input_time) / 1000.0f : 0;
+    if (seconds > 0.1f || seconds < 0) {
+        seconds = 0.1f;
+    }
+    data.last_input_time = now;
+    layout_buttons();
+
+    if (m->is_touch) {
+        handle_touch();
+    } else {
+        handle_mouse(m);
+    }
+    if (data.pressed_button && data.pressed_over) {
+        apply_held_button(data.pressed_button, seconds);
+    }
+    handle_keyboard_scroll(m, seconds);
+
+    if (h->escape_pressed) {
+        if (building_construction_type()) {
+            construction_cancel();
+        } else if (widget_city_is_following()) {
+            widget_city_stop_following();
+        } else {
+            widget_city_3d_set_active(0);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Drawing
+
+static void draw_tile_outline(int x, int y, int size, color_t color)
+{
+    float h[4] = {
+        scene3d_ground_height((float) x + 0.01f, (float) y + 0.01f),
+        scene3d_ground_height((float) x + size - 0.01f, (float) y + 0.01f),
+        scene3d_ground_height((float) x + size - 0.01f, (float) y + size - 0.01f),
+        scene3d_ground_height((float) x + 0.01f, (float) y + size - 0.01f)
+    };
+    vec3 p[4] = {
+        v3((float) x, h[0] + 0.03f, (float) y),
+        v3((float) x + size, h[1] + 0.03f, (float) y),
+        v3((float) x + size, h[2] + 0.03f, (float) y + size),
+        v3((float) x, h[3] + 0.03f, (float) y + size)
+    };
+    for (int i = 0; i < 4; i++) {
+        r3d_draw_line(p[i], p[(i + 1) % 4], color);
+    }
+}
+
+static void draw_highlights(void)
+{
+    building_type type = building_construction_type();
+    if (type && data.hover_valid) {
+        int size = building_properties_for_type(type)->size;
+        if (type == BUILDING_WAREHOUSE) {
+            size = 3;
+        }
+        if (size < 1 || building_construction_is_updatable()) {
+            size = 1;
+        }
+        draw_tile_outline(data.hover_x, data.hover_y, size, 0x40ff40);
+    } else if (data.hover_valid && !data.dragging && data.camera.mode == CAMERA3D_ORBIT) {
+        draw_tile_outline(data.hover_x, data.hover_y, 1, COLOR_FONT_YELLOW);
+    }
+}
+
+static color_t *get_low_buffer(int width, int height)
+{
+    size_t needed = (size_t) width * height;
+    if (needed > data.low_buffer_size) {
+        color_t *buffer = realloc(data.low_buffer, needed * sizeof(color_t));
+        if (!buffer) {
+            return 0;
+        }
+        data.low_buffer = buffer;
+        data.low_buffer_size = needed;
+    }
+    return data.low_buffer;
+}
+
+static void follow_2d_camera_changes(void)
+{
+    // the minimap (and bookmarks) move the 2D camera: follow it
+    int x, y;
+    city_view_get_camera(&x, &y);
+    if (x != data.last_2d_camera_x || y != data.last_2d_camera_y) {
+        sync_from_2d(0);
+    }
+}
+
+void widget_city_3d_draw(void)
+{
+    if (!data.active) {
+        return;
+    }
+    if (!data.initialized) {
+        sync_from_2d(1);
+    }
+    follow_2d_camera_changes();
+
+    // smooth 45 degree turns from the rotate hotkeys
+    if (data.yaw_remaining != 0) {
+        float step = data.yaw_remaining * 0.25f;
+        if (fabsf(data.yaw_remaining) < 0.01f) {
+            step = data.yaw_remaining;
+        }
+        data.camera.yaw += step;
+        data.yaw_remaining -= step;
+    }
+    update_follow();
+    scene3d_update();
+    int map_width, map_height;
+    scene3d_map_size(&map_width, &map_height);
+    camera3d_clamp(&data.camera, map_width, map_height);
+
+    int x, y, width, height;
+    city_view_get_viewport(&x, &y, &width, &height);
+    data.view_x = x;
+    data.view_y = y;
+    data.view_width = width;
+    data.view_height = height;
+    if (width <= 0 || height <= 0) {
+        return;
+    }
+    time_millis start = time_get_millis();
+    if (data.half_resolution) {
+        int lw = width / 2, lh = height / 2;
+        color_t *buffer = get_low_buffer(lw, lh);
+        if (buffer && lw > 0 && lh > 0) {
+            view3d_render(buffer, lw, 0, 0, lw, lh, &data.camera, &data.frame);
+            draw_highlights();
+            graphics_set_clip_rectangle(x, y, width, height);
+            graphics_draw_scaled_from_buffer(buffer, lw, 0, 0, lw, lh, x, y, width, height);
+            graphics_reset_clip_rectangle();
+        }
+    } else {
+        color_t *base = graphics_get_pixel(0, 0);
+        int stride = (int) (graphics_get_pixel(0, 1) - base);
+        view3d_render(base, stride, x, y, width, height, &data.camera, &data.frame);
+        draw_highlights();
+    }
+    data.frame_valid = 1;
+    time_millis elapsed = time_get_millis() - start;
+    data.frame_millis_average = data.frame_millis_average * 0.9f + elapsed * 0.1f;
+    if (!data.auto_quality_done && !data.half_resolution && data.frame_millis_average > SLOW_FRAME_MILLIS) {
+        // the device is struggling: switch to half resolution once
+        data.half_resolution = 1;
+        data.auto_quality_done = 1;
+    }
+}
