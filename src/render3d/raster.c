@@ -442,7 +442,7 @@ static void make_sharpen(void)
 }
 
 static inline color_t bilinear_texel(const color_t *texels, int tw, int th, int umask, int vmask, int wrap,
-    int u, int v)
+    int crisp, int u, int v)
 {
     int su = u - 0x8000, sv = v - 0x8000;
     int u0 = su >> 16, v0 = sv >> 16;
@@ -459,7 +459,7 @@ static inline color_t bilinear_texel(const color_t *texels, int tw, int th, int 
         v0 = v0 < 0 ? 0 : (v0 >= th ? th - 1 : v0);
         v1 = v1 < 0 ? 0 : (v1 >= th ? th - 1 : v1);
     }
-    if (!wrap) {
+    if (crisp) {
         // pictures: keep each texel flat in its middle and blend only near its edges, so a
         // magnified picture looks like crisp tiles rather than a blur
         fu = sharpen[fu];
@@ -673,11 +673,31 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
                     dll = (int) ((((long long) (l + dl * n) * s1 >> 8) - ll) / n);
                 }
             }
+            // pictures seen from near use their HD versions, the bigger one from nearer
+            const color_t *hd = 0;
+            int hw = 0, hh = 0, hs = 1;
+            if (smooth && !wrap) {
+                int mag = (du < 0 ? -du : du) > (dv < 0 ? -dv : dv) ? (du < 0 ? -du : du) : (dv < 0 ? -dv : dv);
+                if (mag * 2 <= 0x18000) {
+                    ((r3d_texture *) tex)->hd_wanted = 1;
+                    if (tex->hd && mag * tex->hd_scale <= 0x18000) {
+                        hd = tex->hd;
+                        hs = tex->hd_scale;
+                    } else if (tex->hd_half) {
+                        hd = tex->hd_half;
+                        hs = 2;
+                    }
+                    hw = tw * hs;
+                    hh = th * hs;
+                }
+            }
             for (int k = 0; k < n; k++, i++) {
                 if (z > depth[i]) {
                     color_t texel;
-                    if (smooth) {
-                        texel = bilinear_texel(texels, tw, th, umask, vmask, wrap, u, v);
+                    if (hd) {
+                        texel = bilinear_texel(hd, hw, hh, 0, 0, 0, 0, u * hs, v * hs);
+                    } else if (smooth) {
+                        texel = bilinear_texel(texels, tw, th, umask, vmask, wrap, !wrap, u, v);
                     } else {
                         int tu = u >> 16, tv = v >> 16;
                         if (wrap) {

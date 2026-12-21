@@ -82,10 +82,18 @@ cities stay smooth.
 
 **Plain and Art looks.** By default the models and the ground are painted with textures generated
 in code (plaster, bricks, roof tiles, stone, wood, grass, water and more), which look right from
-every side. The **Art/Plain** button switches the ground (grass, roads, plazas, water, coast) to the
-pictures from your own Caesar III files, the same ones the 2D map shows; the buildings, trees and
-walkers stay 3D models, because the original pictures were drawn from one fixed camera and smear
-when wrapped around a model seen from another angle.
+every side. The **Plain / HD art / Art** button switches the ground (grass, roads, plazas, water,
+coast) to the pictures from your own Caesar III files, the same ones the 2D map shows; the
+buildings, trees and walkers stay 3D models, because the original pictures were drawn from one
+fixed camera and smear when wrapped around a model seen from another angle.
+
+**HD art.** In the HD art look, pictures seen from near are remastered on your device from your
+own game files: the checkerboard dithering of the original art is smoothed into the colour it
+stands for, the picture is enlarged four times with a Lanczos filter and sharpened, so it keeps
+the crisp, hand-drawn look of the original instead of turning into big squares or a blur. The HD
+versions are made in the background while you play, the first time a picture is seen from near,
+and only kept while there is room for them; nothing is stored or shipped. **Art** shows the
+original pictures as they are.
 
 **Colours from the original pictures.** When your Caesar III files are there, every model takes
 its palette from the game's own picture of that building, tree or rock: the engine draws the model
@@ -131,7 +139,8 @@ screen. Press F10 again, or the **2D map** button, to go back to the normal map 
   ground.
 - **Sharp/Fast** switches between full and half resolution. On slow devices it switches to Fast
   by itself.
-- **Art/Plain** switches the ground between the game's own pictures and the generated textures.
+- **Plain / HD art / Art** switches the ground between the generated textures, the game's own
+  pictures remastered in HD, and the game's own pictures as they are.
 - **Day and night**: the 3D city has its own day, following the game's clock (a day and night every
   two months; it stands still while the game is paused). The sun goes down in gold, the lamps come
   on at dusk, and at night the city is lit by moonlight, candle light in the windows, which

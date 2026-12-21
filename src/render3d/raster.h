@@ -26,6 +26,11 @@ typedef struct {
     int width;
     int height;
     int tint;
+    // HD versions of a picture (0 if not made): hd is hd_scale times as big, hd_half twice as big
+    const color_t *hd;
+    const color_t *hd_half;
+    int hd_scale;
+    int hd_wanted;   // set when the picture was drawn magnified enough for an HD version to show
 } r3d_texture;
 
 typedef enum {

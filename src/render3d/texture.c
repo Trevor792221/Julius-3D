@@ -1,8 +1,10 @@
 #include "texture.h"
 
 #include "core/image.h"
+#include "game/system.h"
 #include "graphics/graphics.h"
 #include "graphics/image.h"
+#include "render3d/remaster.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -13,15 +15,43 @@
 #define TABLE_SIZE 8192
 #define PATTERN_SIZE 128
 
+// HD versions are dropped, the longest unused first, above this many pixels
+#define MAX_HD_PIXELS (16 * 1024 * 1024)
+// HD versions made at the same time, each on its own thread
+#define MAX_HD_JOBS 3
+// an HD version unused for this many frames is dropped when memory is needed
+#define HD_UNUSED_FRAMES 300
+
 // marks pixels the game's drawing code did not touch
 #define UNTOUCHED 0xfe000000
+
+typedef enum {
+    HD_NONE,
+    HD_MAKING,
+    HD_READY,
+    HD_FAILED
+} hd_state;
 
 typedef struct {
     int key;          // 0 = empty slot
     int failed;       // no texture could be made
     r3d_texture texture;
     texture3d_info info;
+    hd_state hd;
+    unsigned int hd_used; // frame the HD version was last wanted in
 } entry;
+
+typedef struct {
+    system_task *task;   // 0 = made on this thread
+    int busy;
+    int key;
+    unsigned int generation;
+    color_t *source;
+    int width, height, scale;
+    color_t *hd;
+    color_t *hd_half;
+    int ok;
+} hd_job;
 
 static struct {
     int art_enabled;
@@ -30,7 +60,12 @@ static struct {
     int entries;
     r3d_texture patterns[PATTERN_COUNT];
     int patterns_made;
-} data;
+    int hd_enabled;
+    int hd_pixels;
+    unsigned int frame;
+    unsigned int generation; // goes up when the table is emptied, so old jobs are thrown away
+    hd_job jobs[MAX_HD_JOBS];
+} data = { .hd_enabled = 1 };
 
 void texture3d_set_art_enabled(int enabled)
 {
@@ -542,21 +577,47 @@ int texture3d_info_get(int key, texture3d_info *info)
     return 1;
 }
 
+// pixels of the HD versions of a picture: the big one, and the half-size one with 4 times enlarged
+static int hd_size(int width, int height, int scale)
+{
+    return width * height * (scale * scale + (scale == 4 ? 4 : 0));
+}
+
+static void free_hd(entry *e)
+{
+    if (e->texture.hd) {
+        data.hd_pixels -= hd_size(e->texture.width, e->texture.height, e->texture.hd_scale);
+    }
+    free((void *) e->texture.hd);
+    free((void *) e->texture.hd_half);
+    e->texture.hd = 0;
+    e->texture.hd_half = 0;
+    e->texture.hd_scale = 0;
+    e->hd = HD_NONE;
+}
+
 void texture3d_flush(void)
 {
+    data.generation++;
     if (!data.table) {
         return;
     }
     for (int i = 0; i < TABLE_SIZE; i++) {
         free(data.table[i].texture.pixels);
+        free_hd(&data.table[i]);
     }
     memset(data.table, 0, TABLE_SIZE * sizeof(entry));
     data.pixels_in_use = 0;
+    data.hd_pixels = 0;
     data.entries = 0;
 }
 
+static void wait_for_jobs(void);
+
 void texture3d_free(void)
 {
+    data.generation++; // what is being made is thrown away
+    wait_for_jobs();
     texture3d_flush();
     free(data.table);
     data.table = 0;
@@ -565,4 +626,193 @@ void texture3d_free(void)
         data.patterns[p].pixels = 0;
     }
     data.patterns_made = 0;
+}
+
+// ---------------------------------------------------------------------------------------------
+// HD versions of the game art, made on the player's device from their own game files
+
+void texture3d_set_hd_enabled(int enabled)
+{
+    enabled = !!enabled;
+    if (data.hd_enabled == enabled) {
+        return;
+    }
+    data.hd_enabled = enabled;
+    if (!enabled && data.table) {
+        for (int i = 0; i < TABLE_SIZE; i++) {
+            free_hd(&data.table[i]);
+        }
+        data.generation++; // jobs still running are thrown away when they finish
+    }
+}
+
+int texture3d_hd_enabled(void)
+{
+    return data.hd_enabled;
+}
+
+int texture3d_hd_pixels_in_use(void)
+{
+    return data.hd_pixels;
+}
+
+// runs on a background thread: touches only the job
+static void make_hd(void *job_data)
+{
+    hd_job *job = job_data;
+    int w = job->width, h = job->height, scale = job->scale;
+    job->ok = 0;
+    job->hd = malloc((size_t) w * h * scale * scale * sizeof(color_t));
+    if (job->hd && remaster_picture(job->source, w, h, scale, job->hd)) {
+        if (scale == 4) {
+            job->hd_half = malloc((size_t) w * h * 4 * sizeof(color_t));
+            if (job->hd_half) {
+                remaster_halve(job->hd, w * 4, h * 4, job->hd_half);
+            }
+        }
+        job->ok = 1;
+    }
+}
+
+static entry *find_existing(int key)
+{
+    entry *e = data.table ? find_slot(key) : 0;
+    return e && e->key == key ? e : 0;
+}
+
+// puts a finished HD version in place, if its picture is still there
+static void finish_job(hd_job *job)
+{
+    entry *e = job->generation == data.generation ? find_existing(job->key) : 0;
+    if (e && e->hd == HD_MAKING) {
+        if (job->ok) {
+            e->texture.hd = job->hd;
+            e->texture.hd_half = job->hd_half;
+            e->texture.hd_scale = job->scale;
+            e->hd = HD_READY;
+            data.hd_pixels += hd_size(job->width, job->height, job->scale);
+            job->hd = 0;
+            job->hd_half = 0;
+        } else {
+            e->hd = HD_FAILED;
+        }
+    }
+    free(job->hd);
+    free(job->hd_half);
+    free(job->source);
+    memset(job, 0, sizeof(hd_job));
+}
+
+static int start_job(entry *e)
+{
+    hd_job *job = 0;
+    for (int i = 0; i < MAX_HD_JOBS && !job; i++) {
+        if (!data.jobs[i].busy) {
+            job = &data.jobs[i];
+        }
+    }
+    if (!job) {
+        return 0;
+    }
+    int w = e->texture.width, h = e->texture.height;
+    int scale = remaster_scale(w, h);
+    if (!scale) {
+        e->hd = HD_FAILED;
+        return 1;
+    }
+    // the job gets its own copy, so the picture may be dropped meanwhile
+    job->source = malloc((size_t) w * h * sizeof(color_t));
+    if (!job->source) {
+        return 0;
+    }
+    memcpy(job->source, e->texture.pixels, (size_t) w * h * sizeof(color_t));
+    job->busy = 1;
+    job->key = e->key;
+    job->generation = data.generation;
+    job->width = w;
+    job->height = h;
+    job->scale = scale;
+    e->hd = HD_MAKING;
+    remaster_prepare();
+    job->task = system_task_start(make_hd, job);
+    if (!job->task) {
+        // no threads here: make it now
+        make_hd(job);
+        finish_job(job);
+    }
+    return 1;
+}
+
+// frees the HD versions that have not been wanted for the longest, until below the limit
+static void make_room(void)
+{
+    unsigned int unused = HD_UNUSED_FRAMES;
+    while (data.hd_pixels > MAX_HD_PIXELS && unused > 0) {
+        for (int i = 0; i < TABLE_SIZE && data.hd_pixels > MAX_HD_PIXELS; i++) {
+            entry *e = &data.table[i];
+            if (e->hd == HD_READY && data.frame - e->hd_used >= unused) {
+                free_hd(e);
+            }
+        }
+        unused /= 2;
+    }
+}
+
+// waits for the HD versions being made and puts them in place
+static void wait_for_jobs(void)
+{
+    for (int i = 0; i < MAX_HD_JOBS; i++) {
+        hd_job *job = &data.jobs[i];
+        if (job->busy) {
+            if (job->task) {
+                system_task_wait(job->task);
+                job->task = 0;
+            }
+            finish_job(job);
+        }
+    }
+}
+
+static void update_hd(int all_now)
+{
+    data.frame++;
+    for (int i = 0; i < MAX_HD_JOBS; i++) {
+        hd_job *job = &data.jobs[i];
+        if (job->busy && (!job->task || system_task_finished(job->task))) {
+            job->task = 0;
+            finish_job(job);
+        }
+    }
+    if (!data.table) {
+        return;
+    }
+    int may_start = data.hd_enabled && data.art_enabled;
+    for (int i = 0; i < TABLE_SIZE; i++) {
+        entry *e = &data.table[i];
+        if (!e->key || !e->texture.hd_wanted) {
+            continue;
+        }
+        e->texture.hd_wanted = 0;
+        e->hd_used = data.frame;
+        if (e->hd == HD_NONE && may_start && e->texture.pixels && !start_job(e)) {
+            if (all_now) {
+                wait_for_jobs();
+                start_job(e);
+            } else {
+                may_start = 0; // all threads are busy: the rest wait for the next frame
+            }
+        }
+    }
+    make_room();
+}
+
+void texture3d_update_hd(void)
+{
+    update_hd(0);
+}
+
+void texture3d_finish_hd(void)
+{
+    update_hd(1);
+    wait_for_jobs();
 }

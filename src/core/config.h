@@ -23,6 +23,7 @@ typedef enum {
     CONFIG_UI_SHOW_SPEEDRUN_INFO,
     CONFIG_AUTOSAVE_TURNED_ON, // autosave was switched on once for this install (it is on by default)
     CONFIG_UI_3D_DAY_NIGHT,    // day and night cycle in the 3D city
+    CONFIG_UI_3D_HD_ART,       // HD versions of the game's pictures in the 3D city
     CONFIG_MAX_ENTRIES
 } config_key;
 

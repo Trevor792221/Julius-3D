@@ -202,6 +202,7 @@ void widget_city_3d_set_active(int active)
         data.gesture_lock = 0;
         // the game's images are loaded: the models may be painted with them
         texture3d_set_art_enabled(1);
+        texture3d_set_hd_enabled(config_get(CONFIG_UI_3D_HD_ART));
         sync_from_2d(1);
         city_view_stop_rotation_animation();
     } else {
@@ -269,7 +270,7 @@ static void layout_buttons(void)
         add_button(BUTTON_ZOOM_OUT, "-", 1, x + 5 * (w + BUTTON_GAP), y, w);
     }
     int right = vx + vw - 8;
-    int mode_width = 92, quality_width = 56, style_width = 48, cycle_width = 80, exit_width = 56;
+    int mode_width = 92, quality_width = 56, style_width = 60, cycle_width = 80, exit_width = 56;
     int left_end = x + 6 * (w + BUTTON_GAP);
     int rx = right - exit_width - cycle_width - style_width - quality_width - mode_width - 4 * BUTTON_GAP;
     int ry = y;
@@ -281,8 +282,8 @@ static void layout_buttons(void)
         rx, ry, mode_width);
     add_button(BUTTON_QUALITY, data.half_resolution ? "Fast" : "Sharp", 0,
         rx + mode_width + BUTTON_GAP, ry, quality_width);
-    // the game's own pictures on the models, or plain colours
-    add_button(BUTTON_STYLE, scene3d_uses_art() ? "Art" : "Plain", 0,
+    // the game's own pictures on the models (in HD from near), or plain colours
+    add_button(BUTTON_STYLE, !scene3d_uses_art() ? "Plain" : (config_get(CONFIG_UI_3D_HD_ART) ? "HD art" : "Art"), 0,
         rx + mode_width + quality_width + 2 * BUTTON_GAP, ry, style_width);
     // day and night, or always day
     add_button(BUTTON_DAY_NIGHT, config_get(CONFIG_UI_3D_DAY_NIGHT) ? "Day+night" : "Day only", 0,
@@ -370,7 +371,17 @@ static void click_button(button_id id)
             data.auto_quality_done = 1;
             break;
         case BUTTON_STYLE:
-            scene3d_set_use_art(!scene3d_uses_art());
+            // HD art, then the original art, then plain colours
+            if (!scene3d_uses_art()) {
+                scene3d_set_use_art(1);
+                config_set(CONFIG_UI_3D_HD_ART, 1);
+            } else if (config_get(CONFIG_UI_3D_HD_ART)) {
+                config_set(CONFIG_UI_3D_HD_ART, 0);
+            } else {
+                scene3d_set_use_art(0);
+            }
+            texture3d_set_hd_enabled(config_get(CONFIG_UI_3D_HD_ART));
+            config_save();
             break;
         case BUTTON_DAY_NIGHT:
             config_set(CONFIG_UI_3D_DAY_NIGHT, !config_get(CONFIG_UI_3D_DAY_NIGHT));

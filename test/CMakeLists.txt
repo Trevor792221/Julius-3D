@@ -123,6 +123,7 @@ add_executable(render3dtest
     stub/log.c
     stub/model.c
     stub/sound_device.c
+    stub/task.c
     stub/ui.c
     stub/video.c
     ${PROJECT_SOURCE_DIR}/src/platform/file_manager.c
@@ -150,6 +151,7 @@ add_executable(modelgallery
     stub/log.c
     stub/model.c
     stub/sound_device.c
+    stub/task.c
     stub/ui.c
     stub/video.c
     ${PROJECT_SOURCE_DIR}/src/platform/file_manager.c
@@ -179,6 +181,7 @@ add_executable(render3dart
     stub/log.c
     stub/model.c
     stub/sound_device.c
+    stub/task.c
     stub/ui.c
     stub/video.c
     ${PROJECT_SOURCE_DIR}/src/platform/file_manager.c

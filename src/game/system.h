@@ -157,4 +157,30 @@ color_t *system_create_framebuffer(int width, int height);
  */
 void system_exit(void);
 
+/**
+ * Work done on a background thread
+ */
+typedef struct system_task system_task;
+
+/**
+ * Starts work(data) on a background thread
+ * @param work The work to do; it must not touch anything the game uses meanwhile
+ * @param data Passed to work
+ * @return The task, or 0 if it could not be started: the caller then does the work itself
+ */
+system_task *system_task_start(void (*work)(void *data), void *data);
+
+/**
+ * Checks whether a task has finished. Once this returns true, the task is gone.
+ * @param task Task from system_task_start
+ * @return True if the work is done
+ */
+int system_task_finished(system_task *task);
+
+/**
+ * Waits until a task has finished; the task is gone afterwards
+ * @param task Task from system_task_start
+ */
+void system_task_wait(system_task *task);
+
 #endif // GAME_SYSTEM_H

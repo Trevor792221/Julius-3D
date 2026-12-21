@@ -224,6 +224,7 @@ set(PLATFORM_FILES
     ${PROJECT_SOURCE_DIR}/src/platform/prefs.c
     ${PROJECT_SOURCE_DIR}/src/platform/screen.c
     ${PROJECT_SOURCE_DIR}/src/platform/sound_device.c
+    ${PROJECT_SOURCE_DIR}/src/platform/task.c
     ${PROJECT_SOURCE_DIR}/src/platform/touch.c
     ${PROJECT_SOURCE_DIR}/src/platform/version.c
     ${PROJECT_SOURCE_DIR}/src/platform/virtual_keyboard.c
@@ -504,10 +505,15 @@ set(RENDER3D_FILES
     ${PROJECT_SOURCE_DIR}/src/render3d/models_religion.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_services.c
     ${PROJECT_SOURCE_DIR}/src/render3d/raster.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/remaster.c
     ${PROJECT_SOURCE_DIR}/src/render3d/scene.c
     ${PROJECT_SOURCE_DIR}/src/render3d/texture.c
     ${PROJECT_SOURCE_DIR}/src/render3d/view3d.c
 )
+# HD pictures are made on the device: let the compiler use vector instructions for the filter
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    set_source_files_properties(${PROJECT_SOURCE_DIR}/src/render3d/remaster.c PROPERTIES COMPILE_FLAGS "-O3")
+endif()
 
 set(SOUND_FILES
     ${PROJECT_SOURCE_DIR}/src/sound/city.c

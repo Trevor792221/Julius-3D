@@ -75,4 +75,20 @@ void texture3d_free(void);
 /** Memory used by game-art textures, in pixels (for testing) */
 int texture3d_pixels_in_use(void);
 
+/**
+ * HD art: pictures seen from near get HD versions, made in the background on this device from the
+ * player's own game files the first time they are drawn magnified (see render3d/remaster.h).
+ */
+void texture3d_set_hd_enabled(int enabled);
+int texture3d_hd_enabled(void);
+
+/** Once a frame, after drawing: starts HD versions that are wanted and puts finished ones in place */
+void texture3d_update_hd(void);
+
+/** Makes every HD version that was wanted now, and waits for those being made (for testing) */
+void texture3d_finish_hd(void);
+
+/** Memory used by HD versions, in pixels (for testing) */
+int texture3d_hd_pixels_in_use(void);
+
 #endif // RENDER3D_TEXTURE_H

@@ -14,6 +14,7 @@
 #include "map/grid.h"
 #include "render3d/camera.h"
 #include "render3d/raster.h"
+#include "render3d/remaster.h"
 #include "render3d/scene.h"
 #include "render3d/texture.h"
 #include "render3d/view3d.h"
@@ -90,12 +91,16 @@ static void render(const char *dir, const char *name, const camera3d *camera, co
     double start = now_ms();
     view3d_render(pixels, width, 0, 0, width, height, camera, 0);
     double first = now_ms() - start;
+    // the HD pictures the game makes in the background after the first frame
+    start = now_ms();
+    texture3d_finish_hd();
+    double hd = now_ms() - start;
     start = now_ms();
     view3d_render(pixels, width, 0, 0, width, height, camera, 0);
     double elapsed = now_ms() - start;
     const r3d_stats *stats = r3d_get_stats();
-    printf("  %s: %.1f ms (first frame %.1f ms), %d triangles submitted, %d drawn\n", name, elapsed,
-        first, stats->triangles_submitted, stats->triangles_drawn);
+    printf("  %s: %.1f ms (first frame %.1f ms, HD art %.1f ms), %d triangles submitted, %d drawn\n", name, elapsed,
+        first, hd, stats->triangles_submitted, stats->triangles_drawn);
     *fraction = city_fraction(pixels, width * height);
     write_ppm(dir, name, pixels, width, height);
 }
@@ -118,7 +123,7 @@ static void check_art(const char *dir)
         }
     }
     CHECK(tried > 0 && made == tried, "map pictures became textures (%d of %d)", made, tried);
-    printf("  textures use %d pixels\n", texture3d_pixels_in_use());
+    printf("  textures use %d pixels, HD versions %d\n", texture3d_pixels_in_use(), texture3d_hd_pixels_in_use());
     if (!dir) {
         return;
     }
@@ -201,6 +206,67 @@ static color_t test_tile_color(int grid_offset)
 static const scene3d_overlay TEST_OVERLAY = {
     1000, 0, test_show_building, test_column_height, 1, test_show_figure, test_tile_color
 };
+
+static int luminance(color_t c)
+{
+    return (int) (((c >> 16) & 0xff) * 3 + ((c >> 8) & 0xff) * 6 + (c & 0xff)) / 10;
+}
+
+// the HD versions of pictures: flat colour stays flat, dithering is smoothed, transparency kept
+static void check_remaster(void)
+{
+    enum { W = 16, H = 12 };
+    const color_t flat = ALPHA_OPAQUE | 0x808040;
+    color_t source[W * H];
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            color_t c = flat;
+            if (x >= W / 2) {
+                c = ALPHA_OPAQUE | (((x + y) & 1) ? 0xc0a060 : 0x806040); // a checkerboard dither
+            }
+            if (x >= W - 4 && y < 4) {
+                c = 0; // a transparent corner
+            }
+            source[y * W + x] = c;
+        }
+    }
+    CHECK(remaster_scale(W, H) == 4 && remaster_scale(600, 600) == 2 && remaster_scale(2048, 2048) == 0,
+        "HD pictures are enlarged less as pictures get bigger");
+    remaster_prepare();
+    color_t *hd = malloc(W * H * 16 * sizeof(color_t));
+    color_t *half = malloc(W * H * 4 * sizeof(color_t));
+    if (!hd || !half) {
+        free(hd);
+        free(half);
+        return;
+    }
+    int made = remaster_picture(source, W, H, 4, hd);
+    CHECK(made, "an HD picture was made");
+    if (made) {
+        color_t middle = hd[(H * 2) * W * 4 + W];  // inside the flat part
+        int difference = abs((int) ((middle >> 16) & 0xff) - 0x80) + abs((int) ((middle >> 8) & 0xff) - 0x80) +
+            abs((int) (middle & 0xff) - 0x40);
+        CHECK((middle & 0xff000000) && difference <= 3, "flat colour stays the same in HD (off by %d)", difference);
+        int lo = 255, hi = 0;
+        // away from the edges of the picture, where the pattern cannot be seen whole
+        for (int y = H * 4 - 24; y < H * 4 - 12; y++) {
+            for (int x = W * 2 + 8; x < W * 4 - 16; x++) {
+                int l = luminance(hd[y * W * 4 + x]);
+                lo = l < lo ? l : lo;
+                hi = l > hi ? l : hi;
+            }
+        }
+        int dither = luminance(0xc0a060) - luminance(0x806040);
+        CHECK(hi - lo < dither / 3, "dithering is smoothed in HD (%d left of %d)", hi - lo, dither);
+        CHECK(hd[8 * W * 4 + W * 4 - 8] == 0 && (hd[(H * 4 - 8) * W * 4 + W * 4 - 8] & 0xff000000),
+            "transparent parts stay transparent in HD");
+        remaster_halve(hd, W * 4, H * 4, half);
+        color_t m = half[H * W * 2 + W / 2];
+        CHECK((m & 0xff000000) && abs(luminance(m) - luminance(flat)) <= 3, "the half-size HD picture keeps its colours");
+    }
+    free(hd);
+    free(half);
+}
 
 static void test_save(const char *file, const char *dir, int width, int height)
 {
@@ -509,6 +575,7 @@ int main(int argc, char **argv)
     if (getenv("RENDER3D_SECONDS")) {
         view3d_add_seconds((float) atof(getenv("RENDER3D_SECONDS"))); // a moment of the flickering flames
     }
+    check_remaster();
 #ifdef RENDER3D_ART
     // first argument: the Caesar III folder; the game's images are loaded from there
     if (argc < 2) {
@@ -532,6 +599,7 @@ int main(int argc, char **argv)
         return 1;
     }
     texture3d_set_art_enabled(1);
+    texture3d_set_hd_enabled(!getenv("RENDER3D_NO_HD")); // HD versions from near, unless asked not to
     scene3d_set_use_art(1); // the game's pictures on the ground: the "Art" look
     argc -= 1;
     argv += 1;

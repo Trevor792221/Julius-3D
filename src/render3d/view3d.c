@@ -7,6 +7,7 @@
 #include "render3d/mesh.h"
 #include "render3d/raster.h"
 #include "render3d/scene.h"
+#include "render3d/texture.h"
 #include "core/time.h"
 
 #define SKY_ZENITH 0x5b8fd0
@@ -1068,6 +1069,7 @@ void view3d_render(color_t *pixels, int stride, int x, int y, int width, int hei
     scene3d_set_lamp_posts(lamp_posts, active.festive);
     scene3d_draw(frame.eye, frame.far_distance, 1);
     scene3d_set_night(0);
+    texture3d_update_hd();
     if (active_on) {
         time_of_day_pass(pixels, stride, x, y, width, height, &frame);
     }
