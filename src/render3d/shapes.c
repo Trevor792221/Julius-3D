@@ -910,16 +910,36 @@ void shape_flag(mesh *m, float x, float z, float y, float height, color_t pole, 
 void shape_sector_block(mesh *m, float cx, float cz, float r0, float r1, float a0, float a1, float y0, float y1,
     color_t side, color_t top)
 {
-    float c0 = cosf(a0), s0 = sinf(a0), c1 = cosf(a1), s1 = sinf(a1);
-    vec3 in0 = v3(cx + r0 * c0, y0, cz + r0 * s0), in1 = v3(cx + r0 * c1, y0, cz + r0 * s1);
-    vec3 out0 = v3(cx + r1 * c0, y0, cz + r1 * s0), out1 = v3(cx + r1 * c1, y0, cz + r1 * s1);
+    // wide arcs are split so that they stay round
+    int segments = (int) ceilf(fabsf(a1 - a0) / ((float) M_PI / 12) - 0.01f);
+    if (segments < 1) {
+        segments = 1;
+    }
     vec3 up = v3(0, y1 - y0, 0);
-    float rm = (r0 + r1) / 2, am = (a0 + a1) / 2;
-    vec3 mid = v3(cx + rm * cosf(am), (y0 + y1) / 2, cz + rm * sinf(am));
-    mesh_quad_out(m, out0, out1, v3_add(out1, up), v3_add(out0, up), mid, side);
-    mesh_quad_out(m, in0, out0, v3_add(out0, up), v3_add(in0, up), mid, side);
-    mesh_quad_out(m, in1, out1, v3_add(out1, up), v3_add(in1, up), mid, side);
-    mesh_quad_out(m, v3_add(in0, up), v3_add(in1, up), v3_add(out1, up), v3_add(out0, up), mid, top);
+    float rm = (r0 + r1) / 2;
+    for (int i = 0; i < segments; i++) {
+        float b0 = a0 + (a1 - a0) * i / segments, b1 = a0 + (a1 - a0) * (i + 1) / segments;
+        float c0 = cosf(b0), s0 = sinf(b0), c1 = cosf(b1), s1 = sinf(b1);
+        vec3 in0 = v3(cx + r0 * c0, y0, cz + r0 * s0), in1 = v3(cx + r0 * c1, y0, cz + r0 * s1);
+        vec3 out0 = v3(cx + r1 * c0, y0, cz + r1 * s0), out1 = v3(cx + r1 * c1, y0, cz + r1 * s1);
+        float bm = (b0 + b1) / 2;
+        vec3 mid = v3(cx + rm * cosf(bm), (y0 + y1) / 2, cz + rm * sinf(bm));
+        mesh_quad_out(m, out0, out1, v3_add(out1, up), v3_add(out0, up), mid, side);
+        if (segments > 1 && r0 > 0.01f) {
+            mesh_quad_out(m, in0, in1, v3_add(in1, up), v3_add(in0, up), mid, side);
+        }
+        if (i == 0) {
+            mesh_quad_out(m, in0, out0, v3_add(out0, up), v3_add(in0, up), mid, side);
+        }
+        if (i == segments - 1) {
+            mesh_quad_out(m, in1, out1, v3_add(out1, up), v3_add(in1, up), mid, side);
+        }
+        if (r0 > 0.001f) {
+            mesh_quad_out(m, v3_add(in0, up), v3_add(in1, up), v3_add(out1, up), v3_add(out0, up), mid, top);
+        } else {
+            mesh_tri_out(m, v3_add(in0, up), v3_add(out1, up), v3_add(out0, up), v3_sub(mid, up), top);
+        }
+    }
 }
 
 /**

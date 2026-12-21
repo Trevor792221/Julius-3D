@@ -6,7 +6,6 @@
 // Toolkit: cheap building parts (file-local)
 
 #define OPENING 0x221c17
-#define PLINTH 0x8a8378
 #define PI_F 3.14159265f
 #define TOP_FACE 16
 
@@ -794,68 +793,98 @@ static void engineers_post(mesh *m, unsigned int seed)
     shape_flag(m, 0.3f, 0.3f, yc + 0.1f, 0.5f, WOOD_DARK, 0x2a44c8);
 }
 
+/** Whitewashed wall with a pink lattice on both faces and merlons along the top (the mission's enclosure) */
+static void lattice_wall(mesh *m, float x0, float z0, float x1, float z1, float h, color_t white, color_t stone,
+    color_t lattice)
+{
+    int along_x = x1 - x0 > z1 - z0;
+    mesh_box(m, x0, 0, z0, x1, h, z1, stone, white);
+    mesh_box(m, x0 - 0.01f, h - 0.03f, z0 - 0.01f, x1 + 0.01f, h, z1 + 0.01f, white, white);
+    float len = along_x ? x1 - x0 : z1 - z0;
+    int n = (int) (len / 0.12f);
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < n; i++) {
+        float a = (along_x ? x0 : z0) + len * (i + 0.5f) / n;
+        float c = along_x ? (z0 + z1) / 2 : (x0 + x1) / 2;
+        float half = (along_x ? z1 - z0 : x1 - x0) / 2;
+        int faces[2] = { along_x ? FACE_SOUTH : FACE_EAST, along_x ? FACE_NORTH : FACE_WEST };
+        for (int f = 0; f < 2; f++) {
+            float fx = along_x ? a : c + (f ? -half : half), fz = along_x ? c + (f ? -half : half) : a;
+            for (int r = 0; r < 2; r++) {
+                float y = 0.08f + r * (h - 0.16f) / 2;
+                wquad(m, fx, fz, faces[f], -0.035f, 0.035f, y, y + (h - 0.2f) / 2 - 0.02f, 0.003f, lattice);
+            }
+        }
+        // merlon
+        float mx = along_x ? a : (x0 + x1) / 2, mz = along_x ? (z0 + z1) / 2 : a;
+        mesh_box_c(m, mx, mz, along_x ? 0.03f : (x1 - x0) / 2 + 0.01f, along_x ? (z1 - z0) / 2 + 0.01f : 0.03f, h,
+            h + 0.06f, white, white);
+    }
+    mesh_set_detail(m, old);
+}
+
 static void mission_post(mesh *m, unsigned int seed)
 {
-    color_t wall = color_vary(MUDBRICK, seed, 0.05f);
-    color_t roof = color_vary(TERRACOTTA, seed + 9, 0.05f);
-    const float x0 = 0.2f, z0 = 0.2f, x1 = 1.56f, z1 = 1.15f, wh = 0.36f;
-    mesh_flat(m, INSET, INSET, 2 - INSET, 2 - INSET, 0.004f, EARTH);
-    walls(m, x0, z0, x1, z1, 0, wh, wall, PLINTH);
-    shape_roof(m, x0, z0, x1, z1, wh, 0.22f, SHAPE_ROOF_GABLE_X, 0.04f, roof, wall);
-    door(m, 0.88f, z1, 0, 0.11f, 0.19f, FACE_SOUTH, 0, WOOD_DARK, WOOD);
-    win(m, 0.45f, z1, 0.14f, 0.07f, 0.1f, FACE_SOUTH, 0, WOOD, 0);
-    win(m, 1.3f, z1, 0.14f, 0.07f, 0.1f, FACE_SOUTH, 0, WOOD, 0);
-    for (int i = 0; i < 3; i++) {
-        win(m, 0.45f + 0.42f * i, z0, 0.14f, 0.07f, 0.1f, FACE_NORTH, 0, WOOD, 0);
-    }
-    win(m, x0, 0.68f, 0.14f, 0.07f, 0.1f, FACE_WEST, 0, WOOD, 0);
-    win(m, x1, 0.68f, 0.14f, 0.07f, 0.1f, FACE_EAST, 0, WOOD, 0);
-    // timber framing
+    // as the game draws it: a white house with a red terrace roof and a little white lantern room, arches on
+    // its front, inside crenellated walls with a pink lattice; a table with a pink cloth in the side yard
+    color_t white = color_vary(0xeee8dc, seed, 0.02f);
+    color_t stone = color_vary(0xa8a49c, seed + 1, 0.03f);
+    color_t lattice = color_vary(0xb87a74, seed + 2, 0.04f);
+    color_t terrace = color_vary(0xb4583a, seed + 3, 0.04f);
+    mesh_flat(m, INSET, INSET, 2 - INSET, 2 - INSET, 0.004f, color_vary(0xd8c898, seed + 4, 0.03f));
+    // the house and its terrace
+    const float x0 = 0.42f, z0 = 0.22f, x1 = 1.5f, z1 = 1.42f, h = 0.74f;
+    mesh_box(m, x0, 0, z0, x1, h, z1, white, white);
+    mesh_box(m, x0 + 0.04f, h, z0 + 0.04f, x1 - 0.04f, h + 0.005f, z1 - 0.04f, terrace, terrace);
+    shape_low_wall(m, x0, z0, x1, z1, h, 0.05f, 0.035f, white);
     int old = mesh_set_detail(m, 1);
+    for (int i = 0; i <= 8; i++) {
+        float t = (float) i / 8;
+        mesh_box_c(m, x0 + (x1 - x0) * t, z1 - 0.018f, 0.025f, 0.02f, h + 0.05f, h + 0.1f, white, white);
+        mesh_box_c(m, x1 - 0.018f, z0 + (z1 - z0) * t, 0.02f, 0.025f, h + 0.05f, h + 0.1f, white, white);
+        mesh_box_c(m, x0 + 0.018f, z0 + (z1 - z0) * t, 0.02f, 0.025f, h + 0.05f, h + 0.1f, white, white);
+    }
+    mesh_set_detail(m, old);
+    for (int i = 0; i < 3; i++) {
+        win(m, x0 + 0.25f + 0.29f * i, z1, 0.12f, 0.22f, 0.42f, FACE_SOUTH, 1, white, 0);
+    }
+    win(m, x1, 0.8f, 0.12f, 0.22f, 0.42f, FACE_EAST, 1, white, 0);
+    win(m, x1, 0.45f, 0.3f, 0.12f, 0.2f, FACE_EAST, 1, white, 0);
+    // the lantern room with its latticed arch
+    const float lx0 = 0.8f, lz0 = 0.5f, lx1 = 1.38f, lz1 = 1.08f;
+    mesh_box(m, lx0, h, lz0, lx1, h + 0.52f, lz1, white, white);
+    mesh_box(m, lx0 - 0.03f, h + 0.52f, lz0 - 0.03f, lx1 + 0.03f, h + 0.57f, lz1 + 0.03f, white, white);
+    win(m, (lx0 + lx1) / 2, lz1, h + 0.1f, 0.34f, 0.32f, FACE_SOUTH, 1, white, 0);
+    win(m, lx1, (lz0 + lz1) / 2, h + 0.14f, 0.2f, 0.26f, FACE_EAST, 1, white, 0);
+    old = mesh_set_detail(m, 1);
     for (int i = 0; i < 5; i++) {
-        float x = x0 + 0.01f + (x1 - x0 - 0.02f) * i / 4;
-        wbox(m, x, z1, FACE_SOUTH, -0.012f, 0.012f, 0.05f, wh, 0, 0.008f, WOOD_DARK, WOOD_DARK);
-        wbox(m, x, z0, FACE_NORTH, -0.012f, 0.012f, 0.05f, wh, 0, 0.008f, WOOD_DARK, WOOD_DARK);
+        float x = (lx0 + lx1) / 2 - 0.13f + 0.065f * i;
+        mesh_box(m, x - 0.006f, h + 0.1f, lz1, x + 0.006f, h + 0.37f, lz1 + 0.01f, white, white);
     }
-    wbox(m, (x0 + x1) / 2, z1, FACE_SOUTH, -(x1 - x0) / 2, (x1 - x0) / 2, 0.29f, 0.31f, 0, 0.009f, WOOD_DARK,
-        WOOD_DARK);
-    wbox(m, (x0 + x1) / 2, z0, FACE_NORTH, -(x1 - x0) / 2, (x1 - x0) / 2, 0.29f, 0.31f, 0, 0.009f, WOOD_DARK,
-        WOOD_DARK);
+    mesh_box(m, (lx0 + lx1) / 2 - 0.17f, h + 0.22f, lz1, (lx0 + lx1) / 2 + 0.17f, h + 0.232f, lz1 + 0.01f, white, white);
     mesh_set_detail(m, old);
-    // veranda with trade goods
-    for (int i = 0; i < 4; i++) {
-        mesh_box_c(m, 0.26f + 0.4f * i, 1.42f, 0.016f, 0.016f, 0, 0.27f, WOOD, WOOD);
+    // the enclosure: walls on every side, a gate in the front and the side yard open to the east
+    const float wh = 0.42f;
+    lattice_wall(m, 0.08f, 0.08f, 0.16f, 1.92f, wh, white, stone, lattice);
+    lattice_wall(m, 0.16f, 0.08f, 1.92f, 0.16f, wh, white, stone, lattice);
+    lattice_wall(m, 0.16f, 1.84f, 0.9f, 1.92f, wh, white, stone, lattice);
+    lattice_wall(m, 1.22f, 1.84f, 1.92f, 1.92f, wh, white, stone, lattice);
+    lattice_wall(m, 1.84f, 1.0f, 1.92f, 1.84f, wh, white, stone, lattice);
+    for (int k = 0; k < 2; k++) {
+        float x = k ? 1.22f : 0.9f;
+        mesh_box_c(m, x, 1.88f, 0.05f, 0.06f, 0, wh + 0.14f, white, white);
     }
-    shed_roof(m, x0, z1, x1, 1.46f, wh - 0.03f, 0.27f, FACE_NORTH, roof);
-    mesh_box(m, 0.3f, 0, 1.22f, 0.7f, 0.08f, 1.34f, WOOD, WOOD);
+    // the table with its pink cloth, a potted shrub by the door
+    mesh_box(m, 1.62f, 0.15f, 0.3f, 1.96f, 0.19f, 0.62f, color_vary(0xe0a0a0, seed + 5, 0.04f), color_vary(0xe8b0aa, seed + 5, 0.04f));
     old = mesh_set_detail(m, 1);
-    hcyl(m, 0, 0.33f, 0.45f, 0.1f, 1.27f, 0.02f, 6, 0x3e5a9a, 0x324a80);
-    hcyl(m, 0, 0.47f, 0.6f, 0.1f, 1.29f, 0.02f, 6, RED_CLOTH, 0x8a2a2a);
-    amphora_lo(m, 0.64f, 1.27f, 0.08f, 0.1f, CLAY);
-    mesh_box_c(m, 1.12f, 1.28f, 0.045f, 0.045f, 0, 0.09f, WOOD_DARK, WOOD);
-    mesh_box_c(m, 1.23f, 1.3f, 0.04f, 0.04f, 0, 0.08f, WOOD_DARK, WOOD);
-    amphora_lo(m, 1.38f, 1.3f, 0, 0.12f, CLAY);
-    amphora_lo(m, 1.45f, 1.27f, 0, 0.11f, color_scale(CLAY, 0.9f));
-    person(m, 0.5f, 1.4f, 0, 0.2f, 0xa83232);
-    mesh_set_detail(m, old);
-    // wooden watchtower
-    const float tx0 = 1.66f, tz0 = 0.14f, tx1 = 1.9f, tz1 = 0.38f;
     for (int i = 0; i < 4; i++) {
-        mesh_box_c(m, i & 1 ? tx1 - 0.015f : tx0 + 0.015f, i & 2 ? tz1 - 0.015f : tz0 + 0.015f, 0.015f, 0.015f, 0,
-            0.6f, WOOD, WOOD);
+        mesh_box_c(m, i & 1 ? 1.92f : 1.66f, i & 2 ? 0.58f : 0.34f, 0.012f, 0.012f, 0, 0.15f, WOOD_DARK, WOOD);
     }
-    mesh_box(m, tx0 - 0.02f, 0.4f, tz0 - 0.02f, tx1 + 0.02f, 0.43f, tz1 + 0.02f, WOOD_DARK, WOOD);
-    shape_low_wall(m, tx0 - 0.02f, tz0 - 0.02f, tx1 + 0.02f, tz1 + 0.02f, 0.43f, 0.07f, 0.015f, WOOD);
-    shape_roof(m, tx0, tz0, tx1, tz1, 0.6f, 0.1f, SHAPE_ROOF_HIP, 0.03f, THATCH, WOOD);
-    old = mesh_set_detail(m, 1);
-    beam(m, v3(tx0 + 0.015f, 0.05f, tz1), v3(tx1 - 0.015f, 0.38f, tz1), 0.006f, WOOD_DARK);
-    beam(m, v3(tx0 + 0.015f, 0.38f, tz1), v3(tx1 - 0.015f, 0.05f, tz1), 0.006f, WOOD_DARK);
+    amphora_lo(m, 1.7f, 0.45f, 0.19f, 0.1f, CLAY);
     mesh_set_detail(m, old);
-    // fence and banner
-    mesh_box(m, 1.9f, 0, 0.5f, 1.93f, 0.12f, 1.93f, WOOD, WOOD_DARK);
-    mesh_box(m, 1.15f, 0, 1.9f, 1.9f, 0.12f, 1.93f, WOOD, WOOD_DARK);
-    mesh_box(m, INSET + 0.01f, 0, 1.9f, 0.7f, 0.12f, 1.93f, WOOD, WOOD_DARK);
-    shape_flag(m, 1.4f, 1.72f, 0, 0.7f, WOOD_DARK, RED_CLOTH);
+    mesh_box_c(m, 1.06f, 1.64f, 0.04f, 0.04f, 0, 0.07f, CLAY, CLAY);
+    shrub(m, 1.06f, 1.64f, 0.07f, 0.06f, 0.09f, color_vary(LEAF, seed + 6, 0.08f));
+    person(m, 1.7f, 0.8f, 0, 0.2f, 0x8a6a4a);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1272,7 +1301,7 @@ int models_services(mesh *out, const building *b)
         case BUILDING_LIBRARY: library(out, seed); return MODEL_FIXED;
         case BUILDING_PREFECTURE: prefecture(out, seed); return MODEL_FIXED;
         case BUILDING_ENGINEERS_POST: engineers_post(out, seed); return MODEL_FIXED;
-        case BUILDING_MISSION_POST: mission_post(out, seed); return MODEL_ROTATABLE;
+        case BUILDING_MISSION_POST: mission_post(out, seed); return MODEL_FIXED;
         case BUILDING_NATIVE_HUT: native_hut(out, seed); return MODEL_ROTATABLE;
         case BUILDING_NATIVE_MEETING: native_meeting(out, seed); return MODEL_ROTATABLE;
         case BUILDING_NATIVE_CROPS: native_crops(out, seed); return MODEL_ROTATABLE;

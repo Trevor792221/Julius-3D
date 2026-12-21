@@ -50,6 +50,9 @@ int model_has_picture_colors(building_type type)
         case BUILDING_WEAPONS_WORKSHOP:
         case BUILDING_FURNITURE_WORKSHOP:
         case BUILDING_POTTERY_WORKSHOP:
+        case BUILDING_GOVERNORS_HOUSE:
+        case BUILDING_GOVERNORS_VILLA:
+        case BUILDING_MISSION_POST:
         case BUILDING_LARGE_TEMPLE_CERES:
         case BUILDING_LARGE_TEMPLE_NEPTUNE:
         case BUILDING_LARGE_TEMPLE_MERCURY:
