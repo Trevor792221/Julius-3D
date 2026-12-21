@@ -289,53 +289,11 @@ static void person(mesh *m, float x, float z, float y, float h, color_t tunic)
 // ---------------------------------------------------------------------------------------------
 // Colours
 
-#define EARTH 0xa88f66
-#define TILLED 0x977650
 #define WATER_LIGHT 0x5d98c6
 #define SPRAY 0xa8d0ea
 #define CHARRED 0x2c2622
 #define SOOT 0x4e4740
 #define EMBER 0xd0582a
-#define LEATHER 0x8a5a32
-#define MAIZE 0x6a8a32
-
-/** Totem pole of carved, painted blocks with thunderbird wings */
-static void totem(mesh *m, float x, float z, float height, unsigned int seed)
-{
-    static const color_t PAINT[] = { 0xa83a2a, 0x2a2420, 0xe0d8c8, 0xc8963c, 0x3c8a8a };
-    int blocks = 4;
-    float y = 0;
-    for (int i = 0; i < blocks; i++) {
-        float h = height * (i == blocks - 1 ? 0.22f : 0.26f);
-        float w = 0.034f + 0.01f * rnd(seed, i);
-        color_t c = PAINT[(hash(seed + (unsigned int) i) + (unsigned int) i) % 5];
-        mesh_box_c(m, x, z, w, w, y, y + h, color_scale(c, 0.9f), c);
-        int old = mesh_set_detail(m, 1);
-        // carved face: brow, eyes and mouth
-        for (int f = 2; f < 4; f += 2) {
-            vec3 n = face_n(f);
-            float fx = x + n.x * w, fz = z + n.z * w;
-            wbox(m, fx, fz, f, -w * 0.8f, w * 0.8f, y + h * 0.62f, y + h * 0.72f, 0, 0.012f, color_scale(c, 0.7f), c);
-            wquad(m, fx, fz, f, -w * 0.6f, -w * 0.15f, y + h * 0.45f, y + h * 0.58f, 0.002f, 0xe8e0d0);
-            wquad(m, fx, fz, f, w * 0.15f, w * 0.6f, y + h * 0.45f, y + h * 0.58f, 0.002f, 0xe8e0d0);
-            wquad(m, fx, fz, f, -w * 0.5f, w * 0.5f, y + h * 0.15f, y + h * 0.28f, 0.002f, 0x1a1410);
-        }
-        mesh_set_detail(m, old);
-        y += h;
-    }
-    // wings and beak
-    float wy = height * 0.78f;
-    color_t wing = PAINT[hash(seed + 11) % 5];
-    mesh_box(m, x - height * 0.24f, wy, z - 0.008f, x + height * 0.24f, wy + height * 0.1f, z + 0.008f,
-        color_scale(wing, 0.85f), wing);
-    int old = mesh_set_detail(m, 1);
-    mesh_box(m, x - height * 0.2f, wy - height * 0.04f, z - 0.006f, x - height * 0.06f, wy, z + 0.006f, 0xe0d8c8,
-        0xe0d8c8);
-    mesh_box(m, x + height * 0.06f, wy - height * 0.04f, z - 0.006f, x + height * 0.2f, wy, z + 0.006f, 0xe0d8c8,
-        0xe0d8c8);
-    beam(m, v3(x, height * 0.92f, z), v3(x, height * 0.9f, z + 0.07f), 0.012f, 0xc8963c);
-    mesh_set_detail(m, old);
-}
 
 /** Ring of stones with embers and a cooking tripod */
 static void fire_pit(mesh *m, float x, float z, float r, unsigned int seed)
@@ -740,22 +698,72 @@ static void library(mesh *m, unsigned int seed)
  */
 static void prefecture(mesh *m, unsigned int seed)
 {
-    color_t timber = color_vary(0x7a5a3c, seed, 0.04f);
-    color_t roof = color_vary(0xb0603a, seed + 1, 0.05f);
-    const float y0 = 0.045f;
-    paved_plot(m, 0.04f, 0.04f, 0.96f, 0.96f, seed + 2);
-    box_faces(m, 0.28f, y0, 0.24f, 0.78f, y0 + 0.36f, 0.74f, timber, timber, FACES_ALL);
-    door(m, 0.53f, 0.74f, y0, 0.24f, 0.26f, FACE_SOUTH, 1, color_scale(timber, 1.2f), OPENING);
-    shape_roof(m, 0.24f, 0.2f, 0.82f, 0.78f, y0 + 0.36f, 0.2f, SHAPE_ROOF_HIP, 0.04f, roof, roof);
+    color_t wood = color_vary(0xb08c60, seed, 0.04f);
+    color_t dark = color_vary(0x5a4430, seed + 1, 0.04f);
+    color_t roof = color_vary(0xc0683c, seed + 2, 0.05f);
+    const float x0 = 0.18f, x1 = 0.72f, z0 = 0.1f, z1 = 0.52f, h = 0.32f;
+    // pale kerb, pink forecourt
+    mesh_flat(m, 0, 0, 1, 1, 0.004f, color_vary(0xe8e0b8, seed + 3, 0.03f));
+    mesh_flat(m, 0.12f, 0.08f, 0.86f, 0.86f, 0.007f, PATTERN_COLOR(PATTERN_PAVING, color_vary(0xe8a8a0, seed + 4, 0.03f)));
+    // the hut: closed on three sides, a wide round arch to the south under a barrel roof
+    box_faces(m, x0, 0, z0, x1, h, z1, wood, wood, FACES_SOUTH);
+    box_faces(m, x0, 0, z0, x1, h, z1, dark, dark, FACES_NORTH | FACES_EAST | FACES_WEST);
+    const float xm = (x0 + x1) / 2;
+    const int n = 8;
+    float px = 0, py = 0;
+    for (int i = 0; i <= n; i++) {
+        float a = PI_F * (1 - (float) i / n);
+        float x = xm + cosf(a) * ((x1 - x0) / 2 + 0.05f), y = h - 0.02f + sinf(a) * 0.15f;
+        if (i) {
+            vec3 in = v3(xm, 0, 0.3f);
+            mesh_quad_out(m, v3(px, py, z0 - 0.05f), v3(x, y, z0 - 0.05f), v3(x, y, z1 + 0.06f), v3(px, py, z1 + 0.06f), in, roof);
+            mesh_quad_out(m, v3(px, py - 0.03f, z0 - 0.05f), v3(x, y - 0.03f, z0 - 0.05f), v3(x, y - 0.03f, z1 + 0.06f),
+                v3(px, py - 0.03f, z1 + 0.06f), v3(xm, 5, 0.3f), color_scale(roof, 0.5f));
+            for (int side = 0; side < 2; side++) {
+                float z = side ? z1 + 0.06f : z0 - 0.05f, zw = side ? z1 : z0;
+                vec3 back = v3(xm, py, side ? z - 1 : z + 1);
+                mesh_quad_out(m, v3(px, py - 0.03f, z), v3(x, y - 0.03f, z), v3(x, y, z), v3(px, py, z), back,
+                    color_scale(roof, 1.15f));
+                mesh_tri_out(m, v3(xm, h - 0.03f, zw), v3(px, py - 0.02f, zw), v3(x, y - 0.02f, zw), back, side ? wood : dark);
+            }
+        }
+        px = x;
+        py = y;
+    }
+    // the arch: pale voussoirs round a dark opening, a pale pier at each side
+    wquad(m, xm, z1, FACE_SOUTH, -0.2f, 0.2f, 0, 0.2f, 0.004f, 0xe8dcc4);
+    whalf_disc(m, xm, z1, FACE_SOUTH, 0, 0.2f, 0.2f, 0.004f, 8, 0xe8dcc4);
+    wquad(m, xm, z1, FACE_SOUTH, -0.16f, 0.16f, 0, 0.2f, 0.008f, OPENING);
+    whalf_disc(m, xm, z1, FACE_SOUTH, 0, 0.2f, 0.16f, 0.008f, 8, OPENING);
+    for (int i = 0; i < 4; i++) {
+        mesh_box_c(m, (i & 1) ? x1 - 0.015f : x0 + 0.015f, (i & 2) ? z1 : z0, 0.022f, 0.022f, 0, h, color_scale(wood, 0.8f), wood);
+    }
     int old = mesh_set_detail(m, 1);
-    // buckets and axes in the doorway
-    bucket(m, 0.47f, 0.7f, y0, 0.03f, 0x8a6a42);
-    bucket(m, 0.59f, 0.7f, y0, 0.03f, 0x8a6a42);
-    beam(m, v3(0.52f, y0, 0.71f), v3(0.54f, y0 + 0.18f, 0.7f), 0.012f, WOOD_DARK);
+    // fire buckets and ladders in the doorway, a bench and jars beside it
+    bucket(m, xm - 0.09f, z1 + 0.05f, 0, 0.03f, 0xc8a840);
+    bucket(m, xm + 0.08f, z1 + 0.04f, 0, 0.03f, 0xc8a840);
+    beam(m, v3(xm - 0.02f, 0, z1 + 0.06f), v3(xm + 0.01f, 0.27f, z1 + 0.012f), 0.012f, WOOD);
+    beam(m, v3(xm + 0.04f, 0, z1 + 0.06f), v3(xm + 0.06f, 0.27f, z1 + 0.012f), 0.012f, WOOD);
+    mesh_box(m, 0.06f, 0.05f, 0.42f, 0.13f, 0.075f, 0.68f, WOOD_DARK, 0x8a5048);
+    amphora_lo(m, 0.1f, 0.34f, 0, 0.14f, 0x8a4a38);
+    win(m, x1, 0.28f, 0.16f, 0.1f, 0.1f, FACE_EAST, 0, wood, 0);
     mesh_set_detail(m, old);
-    // a post in front, the banner pole behind the roof
-    beam(m, v3(0.62f, y0, 0.9f), v3(0.62f, y0 + 0.28f, 0.9f), 0.025f, 0x3a3028);
-    shape_flag(m, 0.42f, 0.4f, y0 + 0.4f, 0.75f, WOOD_DARK, 0xc02a20);
+    // a lamp post in front
+    beam(m, v3(0.76f, 0, 0.78f), v3(0.76f, 0.3f, 0.78f), 0.026f, 0x2c2a2a);
+    mesh_box_c(m, 0.76f, 0.78f, 0.03f, 0.03f, 0.3f, 0.36f, 0xd8dcec, 0xf0f0f8);
+    // the red banner of the vigiles on a cross bar over the roof
+    const float fx = 0.38f, fz = 0.4f, top = 0.84f;
+    beam(m, v3(fx, h + 0.1f, fz), v3(fx, top + 0.05f, fz), 0.016f, 0xc8a070);
+    beam(m, v3(fx - 0.15f, top, fz), v3(fx + 0.15f, top, fz), 0.02f, 0xc8a070);
+    for (int k = 0; k < 4; k++) {
+        float y0 = top - 0.065f * k, y1 = y0 - 0.065f, d0 = 0.012f * (k & 1), d1 = 0.012f * ((k + 1) & 1);
+        float s0 = -0.012f * k, s1 = -0.012f * (k + 1);
+        for (int side = -1; side <= 1; side += 2) {
+            mesh_quad_out(m, v3(fx - 0.12f + s0, y0, fz + d0 + 0.012f), v3(fx + 0.12f + s0, y0, fz + d0 + 0.012f),
+                v3(fx + 0.12f + s1, y1, fz + d1 + 0.012f), v3(fx - 0.12f + s1, y1, fz + d1 + 0.012f),
+                v3(fx, y0, fz + side), k & 1 ? 0xd81410 : 0xf02018);
+        }
+    }
 }
 
 /**
@@ -890,176 +898,165 @@ static void mission_post(mesh *m, unsigned int seed)
 // ---------------------------------------------------------------------------------------------
 // Natives
 
-/** Round hut: battered mud wall, conical thatch with eaves, door facing +z */
-static void round_hut(mesh *m, float cx, float cz, float r, float roof_top, int segments, color_t mud,
-    color_t thatch, color_t band)
+/** Pale field stones scattered in the grass */
+static void field_stones(mesh *m, float x, float z, float spread, int count, unsigned int seed)
 {
-    float s = r / 0.27f;
-    float wall_top = 0.22f * s;
-    float wr[] = { r + 0.012f * s, r, r - 0.006f * s };
-    float wh[] = { 0, wall_top * 0.5f, wall_top };
-    shape_lathe(m, cx, 0, cz, wr, wh, 3, segments, mud, 0);
-    float rr[] = { r - 0.012f * s, r + 0.09f * s, r + 0.072f * s, r * 0.6f, r * 0.2f, 0.0f };
-    float rh[] = { wall_top + 0.02f * s, wall_top - 0.03f * s, wall_top - 0.005f * s,
-        wall_top + (roof_top - wall_top) * 0.5f, wall_top + (roof_top - wall_top) * 0.88f, roof_top };
-    shape_lathe(m, cx, 0, cz, rr, rh, 6, segments, thatch, 0);
-    int old = mesh_set_detail(m, 1);
-    // painted band and the bindings of the thatch
-    float br[] = { r + 0.004f * s, r + 0.002f * s };
-    float bh[] = { wall_top * 0.55f, wall_top * 0.75f };
-    shape_lathe(m, cx, 0, cz, br, bh, 2, segments, band, 0);
-    float y0 = wall_top + (roof_top - wall_top) * 0.3f;
-    float t0 = 0.3f / 0.5f;
-    float r0 = r + 0.072f * s + (r * 0.6f - r - 0.072f * s) * t0 + 0.008f * s;
-    float kr[] = { r0, r0 - 0.03f * s };
-    float kh[] = { 0, 0.03f * s * (roof_top - wall_top) / (r * 0.47f) };
-    shape_lathe(m, cx, y0, cz, kr, kh, 2, segments, color_scale(thatch, 0.7f), 0);
-    // top knot
-    float nr[] = { r * 0.2f, r * 0.1f, 0.0f };
-    float nh[] = { 0, 0.05f * s, 0.07f * s };
-    shape_lathe(m, cx, roof_top - 0.03f * s, cz, nr, nh, 3, 6, color_scale(thatch, 0.75f), 0);
-    mesh_set_detail(m, old);
-    // door on the face that looks towards +z
-    float d = r * cosf(PI_F / segments) + 0.004f;
-    if ((segments / 2) % 2 == 1) {
-        d = r + 0.004f; // a vertex points to +z: the door stands just out of it
+    for (int i = 0; i < count; i++) {
+        float r = 0.022f + 0.035f * rnd(seed, i * 3);
+        mesh_blob(m, x + (rnd(seed, i * 3 + 1) - 0.5f) * spread, r * 0.5f, z + (rnd(seed, i * 3 + 2) - 0.5f) * spread,
+            r * 1.2f, r * 0.9f, r, color_vary(i & 1 ? 0xe8e4d0 : 0xd8d098, seed + (unsigned int) i, 0.06f));
     }
-    float dh = wall_top * 0.8f;
-    wquad(m, cx, cz + d, FACE_SOUTH, -0.045f * s, 0.045f * s, 0.0f, dh, 0, OPENING);
-    old = mesh_set_detail(m, 1);
-    wbox(m, cx, cz + d, FACE_SOUTH, -0.06f * s, -0.045f * s, 0, dh, 0, 0.012f, WOOD_DARK, WOOD);
-    wbox(m, cx, cz + d, FACE_SOUTH, 0.045f * s, 0.06f * s, 0, dh, 0, 0.012f, WOOD_DARK, WOOD);
-    wbox(m, cx, cz + d, FACE_SOUTH, -0.065f * s, 0.065f * s, dh, dh + 0.015f * s, 0, 0.014f, WOOD_DARK, WOOD);
-    hcyl(m, 0, cx - 0.045f * s, cx + 0.045f * s, dh - 0.012f * s, cz + d + 0.012f, 0.011f * s, 5, LEATHER, 0);
-    mesh_set_detail(m, old);
 }
 
+/**
+ * Native hut as the game draws it: a small round hut of dark upright poles under a low dome of
+ * weathered thatch with a tuft on top, on grass, with trodden earth and pale stones round it.
+ */
 static void native_hut(mesh *m, unsigned int seed)
 {
-    color_t mud = color_vary(MUDBRICK, seed, 0.06f);
-    color_t thatch = color_vary(THATCH, seed + 1, 0.06f);
-    static const color_t BANDS[] = { 0xa83a2a, 0x2a2420, 0xc8963c, 0xe0d8c8 };
-    mesh_flat(m, 0.08f, 0.08f, 0.92f, 0.92f, 0.004f, EARTH);
-    round_hut(m, 0.44f, 0.44f, 0.27f, 0.66f, 10, mud, thatch, BANDS[hash(seed) % 4]);
-    totem(m, 0.84f, 0.15f, 0.5f, seed);
-    fire_pit(m, 0.82f, 0.8f, 0.055f, seed);
-    if (seed & 4) {
-        // drying rack with a hide
-        beam(m, v3(0.1f, 0, 0.88f), v3(0.1f, 0.2f, 0.88f), 0.008f, WOOD);
-        beam(m, v3(0.4f, 0, 0.88f), v3(0.4f, 0.2f, 0.88f), 0.008f, WOOD);
-        beam(m, v3(0.09f, 0.19f, 0.88f), v3(0.41f, 0.19f, 0.88f), 0.006f, WOOD);
-        mesh_box(m, 0.15f, 0.06f, 0.877f, 0.35f, 0.185f, 0.883f, 0xb08a5a, 0xb08a5a);
-    } else {
-        // small granary on stilts
-        for (int i = 0; i < 4; i++) {
-            mesh_box_c(m, 0.13f + 0.1f * (i & 1), 0.8f + 0.1f * (i >> 1), 0.008f, 0.008f, 0, 0.08f, WOOD, WOOD);
+    color_t thatch = PATTERN_COLOR(PATTERN_THATCH, color_vary(0xb09084, seed, 0.05f));
+    color_t pole = PATTERN_COLOR(PATTERN_WOOD, color_vary(0x6a5248, seed + 1, 0.06f));
+    const float cx = 0.52f, cz = 0.44f, r = 0.205f, eave = 0.22f;
+    mesh_flat(m, 0, 0, 1, 1, 0.004f, 0x6a8a30);
+    disc(m, cx, 0.007f, cz + 0.04f, 0.38f, 12, PATTERN_COLOR(PATTERN_SAND, 0xb0a868));
+    mesh_cylinder(m, cx, cz, r - 0.012f, 0, eave, 14, color_scale(pole, 0.6f), pole);
+    // the poles of the wall, but for the doorway to the south-east
+    const int n = 20;
+    for (int i = 0; i < n; i++) {
+        float a = 2 * PI_F * i / n;
+        if (a > 0.45f && a < 1.1f) {
+            continue;
         }
-        mesh_cylinder(m, 0.18f, 0.85f, 0.075f, 0.08f, 0.2f, 8, color_vary(0xa88a5a, seed, 0.05f), 0);
-        mesh_cone(m, 0.18f, 0.85f, 0.1f, 0.19f, 0.3f, 8, thatch);
+        float x = cx + cosf(a) * r, z = cz + sinf(a) * r;
+        beam(m, v3(x, 0, z), v3(x, eave + 0.02f, z), 0.03f, color_vary(pole, seed + 10u + (unsigned int) i, 0.14f));
     }
+    float da = 0.78f;
+    vec3 dc = v3(cx + cosf(da) * (r - 0.004f), 0, cz + sinf(da) * (r - 0.004f));
+    vec3 t = v3(-sinf(da) * 0.07f, 0, cosf(da) * 0.07f), up = v3(0, 0.22f, 0);
+    mesh_quad_out(m, v3_sub(dc, t), v3_add(dc, t), v3_add(v3_add(dc, t), up), v3_add(v3_sub(dc, t), up), v3(cx, 0.1f, cz), OPENING);
+    // the dome of thatch, its ragged eave, the smoke hole's tuft
+    float pr[] = { r - 0.03f, r + 0.07f, r + 0.065f, r + 0.01f, r * 0.72f, r * 0.3f, 0.03f };
+    float ph[] = { eave - 0.01f, eave - 0.05f, eave - 0.01f, eave + 0.09f, eave + 0.17f, eave + 0.215f, eave + 0.225f };
+    shape_lathe(m, cx, 0, cz, pr, ph, 7, 14, thatch, 0);
+    mesh_cylinder(m, cx, cz, 0.03f, eave + 0.2f, eave + 0.28f, 6, color_scale(thatch, 1.15f), color_scale(thatch, 1.2f));
     int old = mesh_set_detail(m, 1);
-    float pr[] = { 0.03f, 0.04f, 0.025f, 0.03f };
-    float ph[] = { 0, 0.04f, 0.08f, 0.09f };
-    shape_lathe(m, 0.66f, 0, 0.9f, pr, ph, 4, 6, CLAY, 0);
+    for (int i = 0; i < 14; i++) {
+        float a = 2 * PI_F * (i + 0.3f * rnd(seed, i)) / 14;
+        beam(m, v3(cx + cosf(a) * 0.05f, eave + 0.225f, cz + sinf(a) * 0.05f),
+            v3(cx + cosf(a) * (r + 0.075f), eave - 0.055f + 0.02f * rnd(seed, i + 30), cz + sinf(a) * (r + 0.075f)) , 0.007f,
+            color_scale(thatch, 0.75f));
+    }
+    mesh_set_detail(m, old);
+    field_stones(m, 0.14f, 0.72f, 0.24f, 6, seed + 3);
+    field_stones(m, 0.66f, 0.84f, 0.22f, 5, seed + 4);
+    field_stones(m, 0.88f, 0.22f, 0.2f, 4, seed + 5);
+    old = mesh_set_detail(m, 1);
+    beam(m, v3(0.2f, 0.02f, 0.56f), v3(0.36f, 0.02f, 0.68f), 0.025f, WOOD_DARK);
+    beam(m, v3(0.22f, 0.045f, 0.55f), v3(0.35f, 0.045f, 0.7f), 0.022f, WOOD);
     mesh_set_detail(m, old);
 }
 
+/** Timber hut of the natives: walls of upright planks, a gable roof of long grey boards */
+static void plank_hut(mesh *m, float x0, float z0, float x1, float z1, float h, float rise, int along_z, unsigned int seed)
+{
+    color_t wall = PATTERN_COLOR(PATTERN_WOOD, color_vary(0x6e5850, seed, 0.06f));
+    color_t roof = PATTERN_COLOR(PATTERN_WOOD, color_vary(0xa88c80, seed + 1, 0.05f));
+    box_faces(m, x0, 0, z0, x1, h, z1, wall, wall, FACES_ALL);
+    shape_roof(m, x0, z0, x1, z1, h, rise, along_z ? SHAPE_ROOF_GABLE_Z : SHAPE_ROOF_GABLE_X, 0.045f, roof, wall);
+    int old = mesh_set_detail(m, 1);
+    // posts at the corners and along the walls, the crossed gable boards
+    for (int i = 0; i < 8; i++) {
+        float t = (float) (i & 3) / 3;
+        mesh_box_c(m, x0 + (x1 - x0) * t, i & 4 ? z1 : z0, 0.014f, 0.014f, 0, h, color_scale(wall, 0.75f), wall);
+        mesh_box_c(m, i & 4 ? x1 : x0, z0 + (z1 - z0) * t, 0.014f, 0.014f, 0, h, color_scale(wall, 0.75f), wall);
+    }
+    float mid = along_z ? (x0 + x1) / 2 : (z0 + z1) / 2, half = (along_z ? x1 - x0 : z1 - z0) / 2 + 0.045f;
+    for (int end = 0; end < 2; end++) {
+        float e = along_z ? (end ? z1 + 0.05f : z0 - 0.05f) : (end ? x1 + 0.05f : x0 - 0.05f);
+        for (int s = -1; s <= 1; s += 2) {
+            vec3 a = along_z ? v3(mid + s * half, h - 0.02f, e) : v3(e, h - 0.02f, mid + s * half);
+            vec3 b = along_z ? v3(mid - s * 0.03f, h + rise + 0.05f, e) : v3(e, h + rise + 0.05f, mid - s * 0.03f);
+            beam(m, a, b, 0.022f, color_scale(roof, 1.12f));
+        }
+    }
+    mesh_set_detail(m, old);
+}
+
+/** Low wattle fence from (x0, z0) to (x1, z1) */
+static void wattle(mesh *m, float x0, float z0, float x1, float z1, color_t c)
+{
+    int old = mesh_set_detail(m, 1);
+    int n = (int) (sqrtf((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0)) / 0.09f) + 1;
+    for (int i = 0; i <= n; i++) {
+        float t = (float) i / n;
+        beam(m, v3(x0 + (x1 - x0) * t, 0, z0 + (z1 - z0) * t), v3(x0 + (x1 - x0) * t, 0.12f, z0 + (z1 - z0) * t), 0.018f,
+            color_scale(c, 0.8f));
+    }
+    for (int k = 0; k < 3; k++) {
+        beam(m, v3(x0, 0.03f + 0.035f * k, z0), v3(x1, 0.03f + 0.035f * k, z1), 0.02f, color_vary(c, (unsigned int) k, 0.1f));
+    }
+    mesh_set_detail(m, old);
+}
+
+/**
+ * Native meeting place as the game draws it: three timber huts with roofs of grey boards round a
+ * yard of pale trodden sand with a fire in it, a low wattle fence towards the front, on grass.
+ */
 static void native_meeting(mesh *m, unsigned int seed)
 {
-    color_t mud = color_vary(MUDBRICK, seed, 0.05f);
-    color_t thatch = color_vary(THATCH, seed + 1, 0.05f);
-    const float cx = 1.0f, cz = 0.92f, r = 0.58f;
-    mesh_flat(m, INSET, INSET, 2 - INSET, 2 - INSET, 0.004f, EARTH);
-    // wall
-    float wr[] = { r + 0.025f, r, r - 0.01f };
-    float wh[] = { 0, 0.15f, 0.3f };
-    shape_lathe(m, cx, 0, cz, wr, wh, 3, 14, mud, 0);
-    // two tiers of thatch
-    float lr[] = { r - 0.02f, r + 0.14f, r + 0.12f, 0.36f };
-    float lh[] = { 0.33f, 0.25f, 0.29f, 0.72f };
-    shape_lathe(m, cx, 0, cz, lr, lh, 4, 14, thatch, 0);
-    float ur[] = { 0.34f, 0.52f, 0.5f, 0.22f, 0.07f, 0.0f };
-    float uh[] = { 0.7f, 0.62f, 0.66f, 0.96f, 1.1f, 1.14f };
-    shape_lathe(m, cx, 0, cz, ur, uh, 6, 14, color_scale(thatch, 1.05f), 0);
+    color_t twig = color_vary(0x8a6e60, seed, 0.05f);
+    color_t sand = PATTERN_COLOR(PATTERN_SAND, color_vary(0xe0cc98, seed + 1, 0.04f));
+    mesh_flat(m, 0, 0, 2, 2, 0.004f, 0x5c7c28);
+    disc(m, 1.12f, 0.007f, 1.0f, 0.44f, 14, sand);
+    disc(m, 1.42f, 0.0075f, 1.36f, 0.26f, 12, color_scale(sand, 0.94f));
+    disc(m, 0.86f, 0.007f, 1.55f, 0.2f, 10, color_scale(sand, 0.85f));
+    plank_hut(m, 0.26f, 0.24f, 0.8f, 0.78f, 0.32f, 0.2f, 1, seed + 2);
+    plank_hut(m, 0.5f, 1.02f, 0.93f, 1.48f, 0.22f, 0.17f, 1, seed + 3);
+    plank_hut(m, 1.08f, 0.16f, 1.62f, 0.78f, 0.24f, 0.17f, 0, seed + 4);
+    win(m, 0.8f, 0.5f, 0, 0.16f, 0.22f, FACE_EAST, 0, WOOD_DARK, 0);
+    win(m, 0.93f, 1.25f, 0, 0.14f, 0.17f, FACE_EAST, 0, WOOD_DARK, 0);
+    win(m, 0.71f, 1.48f, 0, 0.14f, 0.17f, FACE_SOUTH, 0, WOOD_DARK, 0);
+    win(m, 1.3f, 0.78f, 0, 0.16f, 0.18f, FACE_SOUTH, 0, WOOD_DARK, 0);
+    wattle(m, 0.52f, 1.6f, 1.0f, 1.62f, twig);
+    wattle(m, 1.0f, 1.62f, 1.16f, 1.5f, twig);
+    wattle(m, 1.72f, 0.7f, 1.7f, 1.1f, twig);
+    wattle(m, 1.7f, 1.1f, 1.46f, 1.24f, twig);
+    fire_pit(m, 1.22f, 0.98f, 0.075f, seed);
+    field_stones(m, 1.68f, 1.5f, 0.3f, 6, seed + 5);
+    field_stones(m, 0.9f, 1.7f, 0.2f, 4, seed + 6);
     int old = mesh_set_detail(m, 1);
-    float br[] = { r + 0.012f, r + 0.008f };
-    float bh[] = { 0.12f, 0.18f };
-    shape_lathe(m, cx, 0, cz, br, bh, 2, 14, 0xa83a2a, 0);
-    mesh_set_detail(m, old);
-    // poles out of the smoke hole
     for (int i = 0; i < 4; i++) {
-        float a = PI_F / 4 + PI_F / 2 * i;
-        beam(m, v3(cx + cosf(a) * 0.1f, 0.98f, cz + sinf(a) * 0.1f), v3(cx - cosf(a) * 0.06f, 1.27f,
-            cz - sinf(a) * 0.06f), 0.012f, WOOD_DARK);
+        amphora_lo(m, 1.0f + 0.07f * i, 1.18f + 0.03f * (i & 1), 0, 0.09f, i & 1 ? 0xb06a48 : 0xe8dcc4);
     }
-    // entrance passage with its own thatch roof
-    walls(m, 0.86f, cz + r - 0.08f, 1.14f, 1.74f, 0, 0.22f, mud, color_scale(mud, 0.8f));
-    shape_roof(m, 0.86f, cz + r - 0.08f, 1.14f, 1.74f, 0.22f, 0.11f, SHAPE_ROOF_GABLE_Z, 0.035f, thatch, mud);
-    door(m, 1.0f, 1.74f, 0, 0.12f, 0.17f, FACE_SOUTH, 0, WOOD_DARK, OPENING);
-    // totems by the entrance and behind the lodge
-    totem(m, 0.55f, 1.74f, 0.78f, seed);
-    totem(m, 1.45f, 1.74f, 0.78f, seed + 5);
-    fire_pit(m, 1.62f, 1.4f, 0.08f, seed);
-    // drums and a hide on a frame
-    float dr[] = { 0.05f, 0.055f, 0.05f };
-    float dh[] = { 0, 0.04f, 0.09f };
-    shape_lathe(m, 0.3f, 0, 1.5f, dr, dh, 3, 6, 0x8a5a32, 0);
-    old = mesh_set_detail(m, 1);
-    disc(m, 0.3f, 0.09f, 1.5f, 0.05f, 6, 0xd8c8a0);
-    beam(m, v3(0.16f, 0, 0.35f), v3(0.16f, 0.32f, 0.35f), 0.009f, WOOD);
-    beam(m, v3(0.16f, 0, 0.7f), v3(0.16f, 0.32f, 0.7f), 0.009f, WOOD);
-    beam(m, v3(0.16f, 0.3f, 0.34f), v3(0.16f, 0.3f, 0.71f), 0.007f, WOOD);
-    mesh_box(m, 0.157f, 0.1f, 0.4f, 0.163f, 0.29f, 0.65f, 0xb08a5a, 0xb08a5a);
+    person(m, 1.05f, 0.9f, 0, 0.2f, 0xc83028);
+    person(m, 1.35f, 1.08f, 0, 0.2f, 0xa08058);
     mesh_set_detail(m, old);
 }
 
+/** Native field as the game draws it: dark ploughed earth in furrows, a few pale shoots and stones */
 static void native_crops(mesh *m, unsigned int seed)
 {
-    mesh_flat(m, 0.04f, 0.04f, 0.96f, 0.96f, 0.006f, TILLED);
-    for (int r = 0; r < 4; r++) {
-        float z = 0.16f + 0.225f * r;
-        mesh_gable_roof(m, 0.08f, z - 0.075f, 0.92f, z + 0.075f, 0.006f, 0.045f, 0,
-            color_vary(TILLED, seed + (unsigned int) r, 0.06f), color_scale(TILLED, 0.85f));
-        if (r & 1) {
-            // squash and beans between the maize rows
-            for (int i = 0; i < 4; i++) {
-                float x = 0.16f + 0.2f * i + 0.05f * rnd(seed, r * 10 + i);
-                float pr[] = { 0.025f, 0.035f, 0.02f, 0.0f };
-                float ph[] = { 0, 0.02f, 0.04f, 0.045f };
-                shape_lathe(m, x, 0.045f, z + 0.02f * (rnd(seed, i + 40) - 0.5f), pr, ph, 4, 5,
-                    i & 1 ? 0xd88a2e : 0xc8a03a, 0);
-                int old = mesh_set_detail(m, 1);
-                mesh_quad_out(m, v3(x - 0.06f, 0.05f, z - 0.03f), v3(x + 0.02f, 0.06f, z - 0.05f),
-                    v3(x + 0.05f, 0.05f, z + 0.03f), v3(x - 0.03f, 0.055f, z + 0.05f), v3(x, 0, z), 0x5f8a34);
-                mesh_set_detail(m, old);
-            }
-        } else {
-            for (int i = 0; i < 6; i++) {
-                float x = 0.13f + 0.145f * i + 0.03f * (rnd(seed, r * 10 + i) - 0.5f);
-                float zz = z + 0.03f * (rnd(seed, r * 10 + i + 5) - 0.5f);
-                float h = 0.11f + 0.025f * rnd(seed, r * 10 + i + 9);
-                mesh_cone(m, x, zz, 0.012f, 0.04f, h, 4, MAIZE);
-                int old = mesh_set_detail(m, 1);
-                for (int k = 0; k < 2; k++) {
-                    float a = k * 2.2f + rnd(seed, i + r * 7) * 3.0f;
-                    vec3 base = v3(x, 0.05f + 0.04f * k, zz);
-                    vec3 tip = v3(x + cosf(a) * 0.06f, 0.08f + 0.04f * k, zz + sinf(a) * 0.06f);
-                    vec3 side = v3(-sinf(a) * 0.01f, 0, cosf(a) * 0.01f);
-                    mesh_tri_out(m, v3_add(base, side), v3_sub(base, side), tip, v3(x, -1, zz), 0x7a9a3c);
-                    mesh_tri_out(m, v3_add(base, side), v3_sub(base, side), tip, v3(x, 1, zz), 0x5a7a2c);
-                }
-                mesh_box_c(m, x + 0.012f, zz, 0.008f, 0.008f, h * 0.55f, h * 0.55f + 0.035f, 0xd8b04a, 0xe0c060);
-                mesh_cone(m, x, zz, 0.01f, h - 0.005f, h + 0.015f, 3, 0xc8a85a);
-                mesh_set_detail(m, old);
+    color_t soil = PATTERN_COLOR(PATTERN_ROCK, color_vary(0x5e4630, seed, 0.05f));
+    mesh_flat(m, 0, 0, 1, 1, 0.004f, soil);
+    const int rows = 7;
+    for (int r = 0; r < rows; r++) {
+        float z0 = 0.015f + 0.97f * r / rows, z1 = 0.015f + 0.97f * (r + 0.86f) / rows;
+        color_t ridge = color_vary(soil, seed + (unsigned int) r, 0.12f);
+        mesh_gable_roof(m, 0.01f, z0, 0.99f, z1, 0.004f, 0.035f, 0, ridge, ridge);
+        int old = mesh_set_detail(m, 1);
+        for (int i = 0; i < 6; i++) {
+            float x = 0.08f + 0.165f * (i + 0.6f * (rnd(seed, r * 12 + i) - 0.5f)), z = (z0 + z1) / 2;
+            float pick = rnd(seed, r * 31 + i * 7);
+            if (pick < 0.3f) {
+                mesh_blob(m, x, 0.036f, z + 0.02f, 0.016f, 0.01f, 0.014f, 0xb09a78);
+            } else if (pick > 0.62f) {
+                mesh_cone(m, x, z, 0.012f, 0.03f, 0.075f, 4, pick > 0.85f ? 0xa8a050 : 0x6e8a30);
+            } else {
+                mesh_blob(m, x, 0.034f, z, 0.026f, 0.012f, 0.016f, color_scale(soil, 0.75f));
             }
         }
+        mesh_set_detail(m, old);
     }
-    // a scarecrow pole
-    int old = mesh_set_detail(m, 1);
-    beam(m, v3(0.9f, 0, 0.9f), v3(0.9f, 0.17f, 0.9f), 0.006f, WOOD);
-    beam(m, v3(0.85f, 0.14f, 0.9f), v3(0.95f, 0.14f, 0.9f), 0.005f, WOOD);
-    mesh_box_c(m, 0.9f, 0.9f, 0.02f, 0.015f, 0.08f, 0.15f, 0xb08a5a, 0xb08a5a);
-    mesh_set_detail(m, old);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1302,9 +1299,9 @@ int models_services(mesh *out, const building *b)
         case BUILDING_PREFECTURE: prefecture(out, seed); return MODEL_FIXED;
         case BUILDING_ENGINEERS_POST: engineers_post(out, seed); return MODEL_FIXED;
         case BUILDING_MISSION_POST: mission_post(out, seed); return MODEL_FIXED;
-        case BUILDING_NATIVE_HUT: native_hut(out, seed); return MODEL_ROTATABLE;
-        case BUILDING_NATIVE_MEETING: native_meeting(out, seed); return MODEL_ROTATABLE;
-        case BUILDING_NATIVE_CROPS: native_crops(out, seed); return MODEL_ROTATABLE;
+        case BUILDING_NATIVE_HUT: native_hut(out, seed); return MODEL_FIXED;
+        case BUILDING_NATIVE_MEETING: native_meeting(out, seed); return MODEL_FIXED;
+        case BUILDING_NATIVE_CROPS: native_crops(out, seed); return MODEL_FIXED;
         case BUILDING_RESERVOIR: reservoir(out, seed); return MODEL_FIXED;
         case BUILDING_FOUNTAIN: fountain(out, seed); return MODEL_FIXED;
         case BUILDING_WELL: well(out, seed); return MODEL_FIXED;

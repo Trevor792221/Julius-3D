@@ -388,91 +388,165 @@ static void flag_pole(mesh *m, float x, float z, float y, float h, color_t cloth
 // ---------------------------------------------------------------------------------------------
 // Amphitheater (3x3)
 
+/** Height of the amphitheater's rim: low at the front (south-east), rising towards the back */
+static float amphi_rim(float a)
+{
+    return 0.8f - 0.16f * cosf(a - PI_F / 4);
+}
+
+/** Row of columns with a beam along the straight line (x0, z0)-(x1, z1) */
+static void stage_columns(mesh *m, float x0, float z0, float x1, float z1, int count, float y0, float y1, color_t c)
+{
+    for (int i = 0; i < count; i++) {
+        float t = count > 1 ? (float) i / (count - 1) : 0;
+        column(m, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, y0, y1, 0.042f, COL_TUSCAN, c);
+    }
+}
+
+/**
+ * Amphitheater as the game draws it: a round of white seats that is low at the front and higher
+ * at the back, over one row of small reddish arches; a stage under a curved colonnade at the
+ * north-east, a tall stage building with a flat sandy roof on columns along the north, a straight
+ * side with one big arch on the east, stone slabs round the plot.
+ */
 static void amphitheater(mesh *m, unsigned int seed)
 {
-    oval o = { 1.5f, 1.5f, 1.34f, 1.2f };
-    color_t wall = color_vary(SANDSTONE, seed, 0.03f);
-    const int segs = 24;
-    const float full = (float) (2 * M_PI);
-    mesh_flat(m, INSET, INSET, 3 - INSET, 3 - INSET, 0.004f, color_vary(PAVING, seed, 0.04f));
-    float top = oval_arcades(m, o, 0, full, segs, 2, 0.25f, 0.02f, wall, 1);
-    // plinth
-    oval_band(m, o, 0, full, segs, 0, 0.02f, 0.012f, color_scale(wall, 0.8f));
-    // parapet
-    float py = top;
+    const float cx = 1.4f, cz = 1.5f;
+    oval o = { cx, cz, 1.32f, 1.32f };
+    color_t wall = color_vary(0xd8c8a4, seed, 0.03f);
+    color_t light = color_scale(wall, 1.12f);
+    color_t red = color_vary(0xa8685c, seed + 1, 0.04f);
+    color_t dark_red = 0x7a1c18;
+    const int segs = 26;
+    const float full = 2 * PI_F;
+    mesh_flat(m, 0.02f, 0.02f, 2.98f, 2.98f, 0.004f, color_vary(0xd8cca0, seed + 2, 0.04f));
+    // the round wall: arches at its foot, a band of corbels, the sloping rim
     for (int i = 0; i < segs; i++) {
-        float b0 = full * i / segs, b1 = full * (i + 1) / segs;
-        vec3 p0 = oval_pt(o, b0, 0, 0), p1 = oval_pt(o, b1, 0, 0);
-        attic_bay(m, p0, p1, seg_normal(p0, p1), py, 0.07f, 0, color_scale(wall, 0.97f));
+        float a0 = full * i / segs, a1 = full * (i + 1) / segs, am = (a0 + a1) / 2;
+        vec3 p0 = oval_pt(o, a0, 0, 0), p1 = oval_pt(o, a1, 0, 0);
+        if (p0.x > 2.56f && p1.x > 2.56f && p0.z < 1.9f) {
+            continue; // behind the straight east side
+        }
+        vec3 n = seg_normal(p0, p1);
+        float h0 = amphi_rim(a0), h1 = amphi_rim(a1);
+        vec3 in = v3(cx, 0.4f, cz);
+        bay(m, p0, p1, n, 0, 0.4f, 0.66f, 0.4f, i & 1 ? red : color_scale(red, 1.06f), ARCH_DARK);
+        mesh_quad_out(m, v3(p0.x, 0.4f, p0.z), v3(p1.x, 0.4f, p1.z), v3(p1.x, h1, p1.z), v3(p0.x, h0, p0.z), in, wall);
+        // pale pillar between two arches
+        shape_sector_block(m, cx, cz, o.rx - 0.02f, o.rx + 0.035f, a0 - 0.022f, a0 + 0.022f, 0, 0.42f, light, light);
+        int old = mesh_set_detail(m, 1);
+        for (int k = 0; k < 3; k++) {
+            float b = a0 + (a1 - a0) * (k + 0.5f) / 3;
+            shape_sector_block(m, cx, cz, o.rx, o.rx + 0.045f, b - 0.014f, b + 0.014f, amphi_rim(b) - 0.17f,
+                amphi_rim(b) - 0.09f, color_scale(wall, 0.85f), light);
+        }
+        mesh_set_detail(m, old);
+        // the rim: a broad pale walk that stands out over the wall
+        vec3 q0 = oval_pt(o, a0, 0.05f, h0), q1 = oval_pt(o, a1, 0.05f, h1);
+        vec3 r0 = oval_pt(o, a0, -0.15f, h0), r1 = oval_pt(o, a1, -0.15f, h1);
+        mesh_quad_out(m, q0, q1, r1, r0, v3(cx, -5, cz), light);
+        mesh_quad_out(m, v3(q0.x, h0 - 0.09f, q0.z), v3(q1.x, h1 - 0.09f, q1.z), q1, q0, in, light);
+        mesh_quad_out(m, v3(q0.x, h0 - 0.09f, q0.z), v3(q1.x, h1 - 0.09f, q1.z), v3(p1.x, h1 - 0.09f, p1.z),
+            v3(p0.x, h0 - 0.09f, p0.z), v3(cx, 5, cz), color_scale(wall, 0.7f));
+        mesh_quad_out(m, v3(r0.x, h0 - 0.12f, r0.z), v3(r1.x, h1 - 0.12f, r1.z), r1, r0,
+            v3(cx + 4 * cosf(am), 0.6f, cz + 4 * sinf(am)), color_scale(wall, 0.8f));
     }
-    float rim = py + 0.07f;
-    oval_ring_top(m, o, -0.05f, 0.0f, 0, full, segs, rim, color_scale(wall, 1.05f));
-    // inner face of the parapet
-    oval_inner_wall(m, (oval) { o.cx, o.cz, o.rx - 0.05f, o.rz - 0.05f }, 0, full, segs, top - 0.04f, rim, 0.0f,
-        color_scale(wall, 0.9f));
-    // seats
-    oval arena = { o.cx, o.cz, 0.6f, 0.46f };
-    oval_seats(m, o, 0.64f, 0.5f, o.rx - 0.04f, o.rz - 0.04f, 0.12f, top - 0.04f, 6, 0, full, segs, SEATS, seed);
-    // sand floor, podium wall and the gates of the arena
-    oval_floor(m, arena, 0, full, segs, 0.012f, color_vary(SAND, seed, 0.03f));
-    oval_inner_wall(m, (oval) { o.cx, o.cz, 0.64f, 0.5f }, 0, full, segs, 0.0f, 0.12f, 0.0f, MARBLE_SHADE);
-    int old = mesh_set_detail(m, 1);
-    for (int side = 0; side < 2; side++) {
-        float x = side ? o.cx + 0.643f : o.cx - 0.643f;
-        mesh_quad_out(m, v3(x, 0.012f, o.cz - 0.06f), v3(x, 0.012f, o.cz + 0.06f), v3(x, 0.1f, o.cz + 0.06f),
-            v3(x, 0.1f, o.cz - 0.06f), v3(o.cx * 2 - x, 0.05f, o.cz), ARCH_DARK);
-        // gladiators' props in the arena
-        mesh_box_c(m, o.cx + (side ? 0.25f : -0.25f), o.cz + 0.1f, 0.018f, 0.018f, 0.012f, 0.1f, WOOD_DARK, WOOD_DARK);
+    // seats all round but for the stage, in white marble with dark gangways
+    const float s0 = -0.35f, s1 = 4.3f;
+    const int blocks = 9;
+    for (int k = 0; k < blocks; k++) {
+        float a0 = s0 + (s1 - s0) * k / blocks, a1 = s0 + (s1 - s0) * (k + 1) / blocks;
+        float top = amphi_rim((a0 + a1) / 2) - 0.1f;
+        color_t seat = k == 5 ? 0xd8c8a0 : 0xe8e4e4;
+        oval_seats(m, o, 0.62f, 0.62f, 1.18f, 1.18f, 0.2f, top, 6, a0 + 0.02f, a1 - 0.02f, 3, seat, seed + (unsigned int) k);
+        shape_sector_block(m, cx, cz, 0.62f, 1.18f, a0 - 0.021f, a0 + 0.021f, 0, top - 0.1f, 0x6a6058, 0x6a6058);
     }
-    mesh_blob(m, o.cx, 0.03f, o.cz - 0.12f, 0.03f, 0.02f, 0.03f, BRONZE);
-    // aisles: darker steps on the seats
-    for (int k = 0; k < 8; k++) {
-        float a = full * (k + 0.5f) / 8;
-        vec3 p0 = oval_pt((oval) { o.cx, o.cz, 0.66f, 0.52f }, a, 0, 0.13f);
-        vec3 p1 = oval_pt((oval) { o.cx, o.cz, o.rx - 0.06f, o.rz - 0.06f }, a, 0, top - 0.03f);
-        beam(m, v3_add(p0, v3(0, 0.012f, 0)), v3_add(p1, v3(0, 0.012f, 0)), 0.018f, color_scale(SEATS, 0.72f));
+    // the sand and the podium
+    oval_floor(m, (oval) { cx, cz, 0.64f, 0.64f }, 0, full, 24, 0.012f, color_vary(0xb09a6c, seed + 3, 0.03f));
+    oval_inner_wall(m, (oval) { cx, cz, 0.62f, 0.62f }, s0, s1, 24, 0, 0.2f, 0, 0x6e6258);
+    // the stage: boards over the north-east of the sand, a red cloth along its edge
+    const float t0 = s1 - full, t1 = s0;
+    for (int i = 0; i < 8; i++) {
+        float a0 = t0 + (t1 - t0) * i / 8, a1 = t0 + (t1 - t0) * (i + 1) / 8;
+        shape_sector_block(m, cx, cz, 0.5f, 1.22f, a0, a1, 0, 0.16f, 0x5a4432, PATTERN_COLOR(PATTERN_WOOD, 0x94785a));
+        shape_sector_block(m, cx, cz, 0.485f, 0.51f, a0, a1, 0.1f, 0.18f, RED_CLOTH, RED_CLOTH);
+        // the wall behind the stage: dark red panels
+        float y = amphi_rim((a0 + a1) / 2);
+        shape_sector_block(m, cx, cz, 1.2f, 1.26f, a0, a1, 0.16f, y, i & 1 ? dark_red : color_scale(wall, 0.72f), wall);
     }
-    mesh_set_detail(m, old);
-    // gates on the long axis, flags on the rim
-    arena_gate(m, o.cx + o.rx, o.cz, FACE_EAST, 0.34f, 0.4f, 0.05f, color_scale(wall, 1.04f));
-    arena_gate(m, o.cx - o.rx, o.cz, FACE_WEST, 0.34f, 0.4f, 0.05f, color_scale(wall, 1.04f));
-    // the game draws the north side raised: a colonnade on the rim from west round to east,
-    // with an entablature and a flat roof, and a tall arcaded block on the east
-    const float g0 = -2.6f, g1 = 0.25f, gh = 0.42f;
-    const int gsegs = 10;
-    color_t light = color_scale(wall, 1.08f);
-    for (int i = 0; i <= gsegs; i++) {
-        float a = g0 + (g1 - g0) * i / gsegs;
-        vec3 p = oval_pt(o, a, -0.06f, rim);
-        column(m, p.x, p.z, rim, rim + gh, 0.03f, COL_TUSCAN, light);
-        if (i < gsegs) {
-            float b = g0 + (g1 - g0) * (i + 1) / gsegs;
-            vec3 q0 = oval_pt(o, a, 0.0f, 0), q1 = oval_pt(o, b, 0.0f, 0);
-            vec3 i0 = oval_pt(o, a, -0.16f, 0), i1 = oval_pt(o, b, -0.16f, 0);
-            vec3 up0 = v3(0, rim + gh, 0), up1 = v3(0, rim + gh + 0.08f, 0);
-            vec3 c = v3(o.cx, rim + gh, o.cz);
-            mesh_quad_out(m, v3(q0.x, up0.y, q0.z), v3(q1.x, up0.y, q1.z), v3(q1.x, up1.y, q1.z), v3(q0.x, up1.y, q0.z),
-                c, light);
-            mesh_quad_out(m, v3(i0.x, up0.y, i0.z), v3(i1.x, up0.y, i1.z), v3(i1.x, up1.y, i1.z), v3(i0.x, up1.y, i0.z),
-                v3(q0.x * 2 - o.cx, rim + gh, q0.z * 2 - o.cz), wall);
-            mesh_quad_out(m, v3(q0.x, up1.y, q0.z), v3(q1.x, up1.y, q1.z), v3(i1.x, up1.y, i1.z), v3(i0.x, up1.y, i0.z),
-                v3(o.cx, 0, o.cz), color_vary(0xe0c89a, seed + 9, 0.03f));
-            mesh_quad_out(m, v3(q0.x, up0.y, q0.z), v3(q1.x, up0.y, q1.z), v3(i1.x, up0.y, i1.z), v3(i0.x, up0.y, i0.z),
-                v3(o.cx, 5, o.cz), color_scale(wall, 0.7f));
+    // the curved colonnade over it, from the west round the back to the east side
+    const float g0 = -2.95f, g1 = -0.5f, gh = 1.3f;
+    const int gs = 14;
+    for (int i = 0; i < gs; i++) {
+        float a0 = g0 + (g1 - g0) * i / gs, a1 = g0 + (g1 - g0) * (i + 1) / gs;
+        shape_sector_block(m, cx, cz, 1.0f, 1.38f, a0, a1, gh - 0.07f, gh, light, light);
+        if (!(i & 1)) {
+            vec3 p = oval_pt(o, a0 + 0.04f, -0.14f, 0);
+            column(m, p.x, p.z, amphi_rim(a0), gh - 0.07f, 0.045f, COL_TUSCAN, wall);
+        }
+        if (i > 4) {
+            vec3 q = oval_pt(o, a0, -0.28f, 0); // inner row by the stage, standing on it
+            if (i & 1) {
+                column(m, q.x, q.z, 0.16f, gh - 0.07f, 0.045f, COL_TUSCAN, wall);
+            }
         }
     }
-    const float eb = 1.08f;
-    mesh_box(m, 2.52f, 0, 0.5f, 2.96f, eb, 1.85f, wall, light);
-    mesh_box(m, 2.5f, eb, 0.48f, 2.98f, eb + 0.05f, 1.87f, light, light);
-    for (int i = 0; i < 3; i++) {
-        door(m, 2.96f, 0.72f + 0.45f * i, 0.02f, 0.24f, 0.4f, FACE_EAST, light, ARCH_DARK);
-        window(m, 2.96f, 0.72f + 0.45f * i, 0.62f, 0.16f, 0.24f, FACE_EAST, light);
+    // the stage building along the north: two storeys of dark wall, an open loft, a flat roof
+    const float bx0 = 0.72f, bx1 = 2.6f, bz0 = 0.05f, bz1 = 0.46f, by = 1.3f, bt = 1.66f;
+    mesh_box(m, bx0, 0, bz0, bx1, by, bz1, wall, light);
+    mesh_box(m, bx0 - 0.03f, by - 0.06f, bz0 - 0.03f, bx1 + 0.03f, by, bz1 + 0.03f, light, light);
+    stage_columns(m, bx0 + 0.05f, bz1 - 0.05f, bx1 - 0.05f, bz1 - 0.05f, 6, by, bt, wall);
+    stage_columns(m, bx0 + 0.05f, bz0 + 0.05f, bx1 - 0.05f, bz0 + 0.05f, 6, by, bt, wall);
+    mesh_box(m, bx0 + 0.1f, by, bz0 + 0.16f, bx1 - 0.1f, bt, bz0 + 0.2f, color_scale(wall, 0.6f), wall);
+    mesh_box(m, bx0 - 0.05f, bt, bz0 - 0.05f, bx1 + 0.05f, bt + 0.1f, bz1 + 0.05f, light, light);
+    mesh_box(m, bx0 - 0.07f, bt + 0.05f, bz0 - 0.07f, bx1 + 0.07f, bt + 0.1f, bz1 + 0.07f, light, light);
+    mesh_flat(m, bx0 + 0.03f, bz0 + 0.03f, bx1 - 0.03f, bz1 - 0.03f, bt + 0.103f, PATTERN_COLOR(PATTERN_SAND, 0xe0b888));
+    // its front: columns between dark red panels, two storeys high
+    for (int i = 0; i < 6; i++) {
+        float x = bx0 + 0.16f + 0.312f * i;
+        column(m, x, bz1 + 0.05f, 0.16f, 0.7f, 0.036f, COL_TUSCAN, light);
+        column(m, x, bz1 + 0.05f, 0.78f, by - 0.06f, 0.032f, COL_TUSCAN, light);
+        if (i < 5) {
+            wall_quad(m, x + 0.156f, bz1, FACE_SOUTH, -0.1f, 0.1f, 0.18f, 0.66f, 0.004f, i & 1 ? ARCH_DARK : dark_red);
+            wall_quad(m, x + 0.156f, bz1, FACE_SOUTH, -0.1f, 0.1f, 0.82f, 1.18f, 0.004f, i & 1 ? dark_red : 0x4a2a1c);
+        }
     }
-    door(m, 2.74f, 1.85f, 0.02f, 0.24f, 0.4f, FACE_SOUTH, light, ARCH_DARK);
-    window(m, 2.74f, 1.85f, 0.62f, 0.16f, 0.24f, FACE_SOUTH, light);
-    // the giver's box over the arena, hung with red
-    mesh_box(m, 2.2f, 0.3f, 0.9f, 2.52f, 0.42f, 1.5f, light, light);
-    mesh_box(m, 2.18f, 0.18f, 0.95f, 2.2f, 0.3f, 1.45f, RED_CLOTH, RED_CLOTH);
+    mesh_box(m, bx0, 0.7f, bz1, bx1, 0.78f, bz1 + 0.1f, light, light);
+    for (int i = 0; i < 5; i++) {
+        float x = bx0 + 0.2f + 0.37f * i;
+        door(m, x, bz0, 0.02f, 0.2f, 0.36f, FACE_NORTH, light, ARCH_DARK);
+        window(m, x, bz0, 0.72f, 0.14f, 0.24f, FACE_NORTH, light);
+    }
+    window(m, bx1, 0.26f, 0.75f, 0.14f, 0.24f, FACE_EAST, light);
+    // the straight east side steps down from the stage building to the front, with a big arch
+    static const float EZ[6] = { 0.46f, 0.72f, 1.0f, 1.34f, 1.7f, 2.0f };
+    static const float EH[5] = { 1.12f, 1.0f, 0.9f, 0.8f, 0.7f };
+    for (int i = 0; i < 5; i++) {
+        float inner = cx + sqrtf(fmaxf(0, 1.3f * 1.3f - (EZ[i + 1] - cz) * (EZ[i + 1] - cz))) - 0.12f;
+        mesh_box(m, fminf(inner, 2.5f), 0, EZ[i], 2.68f, EH[i], EZ[i + 1], wall, light);
+        mesh_box(m, 2.62f, EH[i] - 0.05f, EZ[i], 2.72f, EH[i] + 0.02f, EZ[i + 1], light, light);
+        mesh_box(m, 2.66f, 0, EZ[i] - 0.03f, 2.71f, EH[i], EZ[i] + 0.03f, light, light);
+    }
+    door(m, 2.68f, 1.36f, 0.02f, 0.4f, 0.6f, FACE_EAST, light, ARCH_DARK);
+    door(m, 2.68f, 0.73f, 0.02f, 0.2f, 0.42f, FACE_EAST, light, ARCH_DARK);
+    // statues on the rim, a player on the stage, slabs round the plot
+    vec3 st = oval_pt(o, -2.95f, -0.05f, 0);
+    statue_figure(m, st.x, st.z, amphi_rim(-2.95f), 0.85f, 0xe8e4dc);
+    st = oval_pt(o, 0.05f, -0.06f, 0);
+    statue_figure(m, st.x, st.z, amphi_rim(0.05f), 0.6f, 0xe8e4dc);
+    int old = mesh_set_detail(m, 1);
+    float px = cx + 0.62f, pz = cz - 0.42f;
+    mesh_box_c(m, px, pz, 0.025f, 0.02f, 0.16f, 0.28f, 0xd8a070, 0xd8a070);
+    mesh_box_c(m, px, pz, 0.045f, 0.03f, 0.27f, 0.42f, 0x2a9a30, 0x2a9a30);
+    mesh_blob(m, px, 0.465f, pz, 0.026f, 0.032f, 0.026f, 0xd8a070);
+    for (int i = 0; i < 9; i++) {
+        float t = 0.15f + 0.33f * i;
+        color_t slab = color_vary(0xe0d8b8, seed + 20u + (unsigned int) i, 0.05f);
+        mesh_box(m, t, 0, 2.8f, t + 0.2f, 0.03f, 2.93f, 0x6a6250, slab);
+        mesh_box(m, 2.82f, 0, t, 2.95f, 0.03f, t + 0.2f, 0x6a6250, slab);
+        mesh_box(m, 0.05f, 0, t, 0.17f, 0.03f, t + 0.2f, 0x6a6250, slab);
+    }
+    mesh_set_detail(m, old);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1180,70 +1254,110 @@ static void mask(mesh *m, float x, float y, float z, float s, color_t c, int sad
     mesh_box_c(m, x, z + 0.008f * s, 0.012f * s, 0.004f, my, my + 0.008f * s, dark, dark);
 }
 
-/** One arched bay of a round arcade, between angles a0 and a1 at radius r, from the ground to h */
-static void ring_bay(mesh *m, float cx, float cz, float r, float a0, float a1, float h, color_t pier, color_t top_c)
+/**
+ * One arched bay of a round arcade, between angles a0 and a1 at radius r, from the ground to h:
+ * slender columns in two rows carry it
+ */
+static void ring_bay(mesh *m, float cx, float cz, float r, float w, float a0, float a1, float h, color_t pier,
+    color_t top_c)
 {
-    const float w = 0.14f;
-    float am = (a0 + a1) / 2, da = (a1 - a0) * 0.2f;
-    shape_sector_block(m, cx, cz, r - w, r + w, a0, a0 + da, 0, h, pier, pier);
-    shape_sector_block(m, cx, cz, r - w, r + w, a1 - da, a1, 0, h, pier, pier);
+    float am = (a0 + a1) / 2, da = (a1 - a0) * 0.1f;
+    for (int row = 0; row < 2; row++) {
+        float cr = row ? r + w - 0.04f : r - w + 0.04f;
+        column(m, cx + cr * cosf(a0), cz + cr * sinf(a0), 0, h * 0.64f, 0.034f, COL_TUSCAN, pier);
+    }
+    shape_sector_block(m, cx, cz, r - w, r + w, a0, a0 + da, h * 0.62f, h, pier, pier);
+    shape_sector_block(m, cx, cz, r - w, r + w, a1 - da, a1, h * 0.62f, h, pier, pier);
     // the walk on top, in two pieces for a smoother curve
-    shape_sector_block(m, cx, cz, r - w - 0.01f, r + w + 0.01f, a0, am, h * 0.66f, h, pier, top_c);
-    shape_sector_block(m, cx, cz, r - w - 0.01f, r + w + 0.01f, am, a1, h * 0.66f, h, pier, top_c);
+    shape_sector_block(m, cx, cz, r - w - 0.01f, r + w + 0.01f, a0, am, h * 0.84f, h, pier, top_c);
+    shape_sector_block(m, cx, cz, r - w - 0.01f, r + w + 0.01f, am, a1, h * 0.84f, h, pier, top_c);
     // the haunches of the arch under it
-    shape_sector_block(m, cx, cz, r - w + 0.01f, r + w - 0.01f, a0 + da, am - (a1 - a0) * 0.16f, h * 0.52f, h * 0.66f,
+    shape_sector_block(m, cx, cz, r - w + 0.01f, r + w - 0.01f, a0 + da, am - (a1 - a0) * 0.16f, h * 0.72f, h * 0.85f,
         pier, pier);
-    shape_sector_block(m, cx, cz, r - w + 0.01f, r + w - 0.01f, am + (a1 - a0) * 0.16f, a1 - da, h * 0.52f, h * 0.66f,
+    shape_sector_block(m, cx, cz, r - w + 0.01f, r + w - 0.01f, am + (a1 - a0) * 0.16f, a1 - da, h * 0.72f, h * 0.85f,
         pier, pier);
 }
 
 /**
- * Actor colony as the game draws it: a pink paved yard with grass in the corners, a round arcade
- * of white arches under a flat terracotta walk, a smaller ring and steps round the rehearsal floor
- * inside, the players' house with a tiled roof at the north-east, masks hung in the arches.
+ * Actor colony as the game draws it: a pink paved yard with grass in its corners, a round arcade
+ * of slender white columns under a flat terracotta walk with dark red ribs, open at the
+ * south-west behind a thin white arch, the players' house like a small temple at the back with
+ * its tiled roof and pediment to the south, a terrace and a columned stage before it, masks hung
+ * in the arches.
  */
 static void actor_colony(mesh *m, unsigned int seed)
 {
     color_t white = color_vary(0xeae6dc, seed, 0.02f);
     color_t walk = color_vary(0xe0a67c, seed + 1, 0.04f);
     color_t roof = color_vary(TERRACOTTA, seed + 2, 0.05f);
-    const float cx = 1.38f, cz = 1.58f, r = 1.12f, h = 0.56f;
-    mesh_flat(m, 0.04f, 0.04f, 2.96f, 2.96f, 0.004f, color_vary(0xece0c8, seed + 3, 0.03f));
-    mesh_flat(m, 0.16f, 0.16f, 2.84f, 2.84f, 0.006f, color_vary(0xd89a94, seed + 4, 0.04f));
-    mesh_flat(m, 0.12f, 2.4f, 0.6f, 2.88f, 0.008f, 0x6e9a40);
-    mesh_flat(m, 2.4f, 2.4f, 2.88f, 2.88f, 0.008f, 0x6e9a40);
-    // the players' house in the north-east corner, the ring runs into it
-    mesh_box(m, 1.85f, 0, 0.18f, 2.86f, 0.66f, 1.3f, color_vary(0x8a8884, seed + 5, 0.03f), white);
-    shape_roof(m, 1.8f, 0.13f, 2.91f, 1.35f, 0.66f, 0.3f, SHAPE_ROOF_HIP, 0.0f, roof, white);
-    door(m, 2.2f, 1.3f, 0, 0.16f, 0.3f, FACE_SOUTH, white, ARCH_DARK);
-    door(m, 1.85f, 0.75f, 0, 0.16f, 0.3f, FACE_WEST, white, ARCH_DARK);
-    // the outer arcade: 14 bays, leaving out those inside the house
-    const int bays = 14;
+    color_t grey = color_vary(0x9a9894, seed + 5, 0.03f);
+    const float cx = 1.5f, cz = 1.6f, r = 1.1f, w = 0.17f, h = 0.58f;
+    mesh_flat(m, 0.0f, 0.0f, 3.0f, 3.0f, 0.004f, color_vary(0xece0c8, seed + 3, 0.03f));
+    mesh_flat(m, 0.14f, 0.14f, 2.86f, 2.86f, 0.007f, PATTERN_COLOR(PATTERN_PAVING, color_vary(0xe09c94, seed + 4, 0.04f)));
+    mesh_flat(m, 0.12f, 2.42f, 0.58f, 2.88f, 0.01f, 0x6e9a40);
+    mesh_flat(m, 2.42f, 2.42f, 2.88f, 2.88f, 0.01f, 0x6e9a40);
+    mesh_flat(m, 2.42f, 0.12f, 2.88f, 0.58f, 0.01f, 0x6e9a40);
+    // the players' house: ridge along z, pediments to the south and the north
+    const float hx0 = 0.96f, hx1 = 2.2f, hz0 = 0.12f, hz1 = 0.8f, hh = 0.8f;
+    mesh_box(m, hx0, 0, hz0, hx1, hh, hz1, grey, white);
+    mesh_box(m, hx0 - 0.02f, 0, hz0 - 0.02f, hx1 + 0.02f, 0.12f, hz1 + 0.02f, color_scale(grey, 0.85f), white);
+    shape_temple_roof(m, hx0, hz0, hx1, hz1, hh, 0.27f, 1, roof, white);
+    door(m, hx1, 0.45f, 0, 0.18f, 0.36f, FACE_EAST, white, ARCH_DARK);
+    door(m, hx0, 0.45f, 0, 0.18f, 0.36f, FACE_WEST, white, ARCH_DARK);
+    window(m, 1.35f, hz0, 0.4f, 0.12f, 0.2f, FACE_NORTH, white);
+    window(m, 1.8f, hz0, 0.4f, 0.12f, 0.2f, FACE_NORTH, white);
+    door(m, 1.4f, hz1, 0, 0.2f, 0.4f, FACE_SOUTH, white, ARCH_DARK);
+    door(m, 1.85f, hz1, 0, 0.2f, 0.4f, FACE_SOUTH, white, ARCH_DARK);
+    // the terrace before it, on columns, joins the walk
+    mesh_box(m, hx0, h - 0.12f, hz1, hx1, h, hz1 + 0.32f, white, walk);
+    for (int i = 0; i < 5; i++) {
+        column(m, hx0 + 0.06f + (hx1 - hx0 - 0.12f) * i / 4, hz1 + 0.27f, 0, h - 0.12f, 0.034f, COL_TUSCAN, white);
+    }
+    // the round arcade, leaving out what lies inside the house
+    const int bays = 18;
     for (int i = 0; i < bays; i++) {
         float a0 = 2 * PI_F * i / bays, a1 = 2 * PI_F * (i + 1) / bays, am = (a0 + a1) / 2;
         float x = cx + cosf(am) * r, z = cz + sinf(am) * r;
-        if (x > 1.85f && z < 1.3f) {
+        if (x > hx0 - 0.1f && x < hx1 + 0.02f && z < hz1 + 0.05f) {
             continue;
         }
-        ring_bay(m, cx, cz, r, a0, a1, h, white, walk);
+        if (am > 1.95f && am < 2.75f) {
+            continue; // the entrance
+        }
+        ring_bay(m, cx, cz, r, w, a0, a1, h, white, walk);
         int old = mesh_set_detail(m, 1);
-        float b = a0 + (a1 - a0) * 0.16f;
-        shape_sector_block(m, cx, cz, r + 0.15f, r + 0.155f, b, b + 0.03f, h * 0.7f, h * 0.98f, 0xa04a3a, 0xa04a3a);
-        if (sinf(am) > 0.3f && (i & 1)) {
-            mask(m, x + cosf(am) * 0.12f, h * 0.42f, z + sinf(am) * 0.12f, 1.6f, (i & 2) ? 0x5a6ec8 : 0xd8b850, i & 2);
+        shape_sector_block(m, cx, cz, r - w - 0.02f, r + w + 0.02f, a0 - 0.016f, a0 + 0.016f, h - 0.03f, h + 0.012f, 0x8a3428,
+            0x8a3428);
+        if (cosf(am - PI_F / 4) > 0.1f) {
+            static const color_t MASKS[4] = { 0x5a6ec8, 0xd8b850, 0xd87a70, 0x3a8a8a };
+            mask(m, x + cosf(am) * 0.17f, h * 0.6f, z + sinf(am) * 0.15f, 1.7f, MASKS[i & 3], i & 1);
         }
         mesh_set_detail(m, old);
     }
-    // the inner ring round the rehearsal floor, and steps up to its stage
-    for (int i = 0; i < 8; i++) {
-        float a0 = PI_F * (0.6f + 1.3f * i / 8), a1 = PI_F * (0.6f + 1.3f * (i + 1) / 8);
-        ring_bay(m, cx, cz, 0.52f, a0, a1, h * 0.85f, white, walk);
+    // a thin arch bridges the entrance
+    vec3 prev = v3(0, 0, 0);
+    for (int i = 0; i <= 8; i++) {
+        float t = i / 8.0f, a = 1.9f + (2.8f - 1.9f) * t;
+        vec3 p = v3(cx + (r - w) * cosf(a), h * 0.8f + 0.12f * sinf(PI_F * t), cz + (r - w) * sinf(a));
+        if (i) {
+            beam(m, prev, p, 0.05f, white);
+        }
+        prev = p;
     }
-    mesh_box(m, cx - 0.05f, 0, cz - 0.6f, cx + 0.42f, 0.18f, cz - 0.1f, white, color_vary(0xe8c8a8, seed + 6, 0.04f));
-    shape_stairs(m, cx - 0.05f, cz - 0.1f, cx + 0.42f, cz + 0.12f, 0, 0.18f, FACE_SOUTH, 3, white);
-    statue_figure(m, cx + 0.1f, cz - 0.4f, 0.18f, 0.8f, white);
-    // a cypress in the west corner
-    shape_cypress(m, 0.3f, 2.2f, 0, 0.75f, 0.1f, color_vary(0x2e5a2a, seed + 7, 0.08f));
+    // the players' stage on the rehearsal floor: steps to the south, columns round it
+    const float sx0 = 1.32f, sx1 = 1.86f, sz0 = 1.12f, sz1 = 1.6f;
+    mesh_box(m, sx0, 0, sz0, sx1, 0.2f, sz1, white, PATTERN_COLOR(PATTERN_MARBLE, white));
+    shape_stairs(m, sx0 + 0.04f, sz1, sx1 - 0.04f, sz1 + 0.26f, 0, 0.2f, FACE_SOUTH, 4, white);
+    for (int k = 0; k < 4; k++) {
+        column(m, (k & 1) ? sx1 - 0.05f : sx0 + 0.05f, (k & 2) ? sz1 - 0.05f : sz0 + 0.05f, 0.2f, 0.56f, 0.034f, COL_TUSCAN,
+            white);
+    }
+    mesh_box(m, sx0, 0.56f, sz1 - 0.1f, sx1, 0.63f, sz1, white, white);
+    mesh_box(m, sx0, 0.56f, sz0, sx1, 0.63f, sz0 + 0.1f, white, white);
+    statue_figure(m, 1.6f, 1.3f, 0.2f, 0.7f, white);
+    shape_column(m, 1.02f, 1.5f, 0, 0.42f, 0.04f, COLUMN_DORIC, white);
+    // a cypress in the south-west corner
+    shape_cypress(m, 0.38f, 2.62f, 0, 0.72f, 0.1f, color_vary(0x2e5a2a, seed + 7, 0.08f));
 }
 
 /** Spoked wheel with its axle along x (axis 0) or z (axis 1) */
@@ -1278,64 +1392,104 @@ static void chariot(mesh *m, float x, float z, float s, color_t body, color_t wh
     // facing +z, wheels on axles along x
     float wr = 0.1f * s;
     mesh_box_c(m, x, z, 0.1f * s, 0.07f * s, wr * 0.8f, wr * 0.8f + 0.04f * s, WOOD_DARK, WOOD);
-    // curved front screen
-    mesh_box_c(m, x, z + 0.06f * s, 0.1f * s, 0.012f * s, wr * 0.8f + 0.04f * s, wr * 0.8f + 0.15f * s, body, GOLD);
-    mesh_box_c(m, x - 0.095f * s, z + 0.01f * s, 0.008f * s, 0.05f * s, wr * 0.8f + 0.04f * s, wr * 0.8f + 0.11f * s,
-        body, body);
-    mesh_box_c(m, x + 0.095f * s, z + 0.01f * s, 0.008f * s, 0.05f * s, wr * 0.8f + 0.04f * s, wr * 0.8f + 0.11f * s,
-        body, body);
+    // the body: a round screen, high at the front and lower along the sides
+    for (int i = 0; i < 6; i++) {
+        float a0 = PI_F * i / 6, a1 = PI_F * (i + 1) / 6;
+        float y0 = wr * 0.8f + 0.03f * s, y1 = wr * 0.8f + (i == 0 || i == 5 ? 0.1f : (i == 1 || i == 4 ? 0.135f : 0.155f)) * s;
+        shape_sector_block(m, x, z, 0.085f * s, 0.102f * s, a0, a1, y0, y1, body, GOLD);
+    }
+    mesh_box_c(m, x - 0.093f * s, z - 0.035f * s, 0.008f * s, 0.035f * s, wr * 0.8f + 0.03f * s, wr * 0.8f + 0.08f * s,
+        body, GOLD);
+    mesh_box_c(m, x + 0.093f * s, z - 0.035f * s, 0.008f * s, 0.035f * s, wr * 0.8f + 0.03f * s, wr * 0.8f + 0.08f * s,
+        body, GOLD);
     wheel(m, x - 0.13f * s, wr, z, wr, 0, wheels);
     wheel(m, x + 0.13f * s, wr, z, wr, 0, wheels);
     beam(m, v3(x - 0.15f * s, wr, z), v3(x + 0.15f * s, wr, z), 0.008f * s, IRON);
     // draught pole
-    beam(m, v3(x, wr * 0.8f, z + 0.06f * s), v3(x, 0.14f * s, z + 0.4f * s), 0.01f * s, WOOD);
+    beam(m, v3(x, wr * 0.8f, z + 0.06f * s), v3(x, 0.03f * s, z + 0.3f * s), 0.01f * s, WOOD);
+}
+
+/** Wing of the chariot maker's house: grey stone below, white plaster above, a low tiled roof */
+static void maker_wing(mesh *m, float x0, float z0, float x1, float z1, float h, int along_z, color_t plaster,
+    color_t stone, color_t roof)
+{
+    mesh_box(m, x0, 0, z0, x1, 0.46f, z1, stone, stone);
+    mesh_box(m, x0, 0.46f, z0, x1, h, z1, plaster, plaster);
+    shape_roof(m, x0, z0, x1, z1, h, 0.2f, along_z ? SHAPE_ROOF_GABLE_Z : SHAPE_ROOF_GABLE_X, 0.05f, roof, plaster);
 }
 
 /**
- * Chariot maker as the game draws it: a white workshop with a red tiled roof in an L along the
- * north and east, a wooden stair and gallery inside the L, a yard behind low stone walls with
- * finished chariots on their white wheels and a red one being painted.
+ * Chariot maker as the game draws it: a two-storey house with a tiled roof round three sides of a
+ * yard (a short wing on the west, a longer one on the east), stone below and plaster above, a
+ * wooden gallery along the upper floor with stairs down on the west, low stone walls that go on
+ * along both sides, the yard open to the south with chariots being built in it.
  */
 static void chariot_maker(mesh *m, unsigned int seed)
 {
     color_t plaster = color_vary(0xe8e2d0, seed, 0.02f);
-    color_t base = color_vary(0x8a8270, seed + 1, 0.03f);
+    color_t stone = PATTERN_COLOR(PATTERN_STONE, color_vary(0xa49c8a, seed + 1, 0.03f));
     color_t roof = color_vary(TERRACOTTA, seed + 2, 0.05f);
-    color_t stone = color_vary(0xd8cca8, seed + 3, 0.03f);
-    mesh_flat(m, 0.04f, 0.04f, 2.96f, 2.96f, 0.006f, color_vary(0xd8b8a0, seed + 4, 0.04f));
-    // the north wing along x and the east wing along z
-    const float wh = 0.72f;
-    mesh_box(m, 0.2f, 0, 0.12f, 2.88f, wh, 0.95f, plaster, plaster);
-    mesh_box(m, 2.05f, 0, 0.95f, 2.88f, wh, 2.2f, plaster, plaster);
-    mesh_box(m, 0.19f, 0, 0.11f, 2.89f, 0.22f, 0.96f, base, base);
-    mesh_box(m, 2.04f, 0, 0.95f, 2.89f, 0.22f, 2.21f, base, base);
-    shape_roof(m, 0.14f, 0.06f, 2.94f, 1.01f, wh, 0.3f, SHAPE_ROOF_GABLE_X, 0.0f, roof, plaster);
-    shape_roof(m, 1.99f, 1.01f, 2.94f, 2.26f, wh, 0.3f, SHAPE_ROOF_GABLE_Z, 0.0f, roof, plaster);
-    door(m, 0.9f, 0.95f, 0, 0.36f, 0.38f, FACE_SOUTH, WOOD_DARK, ARCH_DARK);
-    door(m, 2.05f, 1.6f, 0, 0.36f, 0.38f, FACE_WEST, WOOD_DARK, ARCH_DARK);
-    window(m, 0.45f, 0.95f, 0.42f, 0.1f, 0.12f, FACE_SOUTH, plaster);
-    window(m, 2.05f, 2.0f, 0.42f, 0.1f, 0.12f, FACE_WEST, plaster);
-    // the wooden gallery along the inside of the L and a stair up to it
-    mesh_box(m, 1.0f, 0.36f, 0.95f, 2.05f, 0.4f, 1.18f, WOOD_DARK, WOOD);
-    beam(m, v3(1.0f, 0.4f, 1.18f), v3(2.05f, 0.4f, 1.18f), 0.012f, WOOD_DARK);
-    beam(m, v3(1.0f, 0.5f, 1.18f), v3(2.05f, 0.5f, 1.18f), 0.01f, WOOD);
-    for (int i = 0; i < 4; i++) {
-        float x = 1.05f + 0.33f * i;
-        beam(m, v3(x, 0, 1.16f), v3(x, 0.5f, 1.16f), 0.014f, WOOD_DARK);
+    color_t pale = color_vary(0xe4d8b0, seed + 3, 0.03f);
+    color_t boards = PATTERN_COLOR(PATTERN_WOOD, 0xa8683c);
+    const float wh = 0.88f, gy = 0.46f;
+    mesh_flat(m, 0.0f, 0.0f, 3.0f, 3.0f, 0.004f, color_vary(0xf0e8d8, seed + 5, 0.02f));
+    mesh_flat(m, 0.08f, 0.08f, 2.92f, 2.92f, 0.008f, PATTERN_COLOR(PATTERN_PAVING, color_vary(0xe0b8a0, seed + 4, 0.04f)));
+    maker_wing(m, 0.14f, 0.12f, 2.84f, 0.74f, wh, 0, plaster, stone, roof);
+    maker_wing(m, 0.14f, 0.74f, 0.66f, 1.44f, wh, 1, plaster, stone, roof);
+    maker_wing(m, 2.24f, 0.74f, 2.84f, 1.3f, wh, 1, plaster, stone, roof);
+    // the outer walls on the north and east are bare stone up to the roof
+    mesh_box(m, 2.83f, 0.4f, 0.12f, 2.845f, wh, 1.3f, stone, stone);
+    mesh_box(m, 0.14f, 0.4f, 0.115f, 2.84f, wh, 0.13f, stone, stone);
+    // the gallery along the yard, on posts, with its rail
+    mesh_box(m, 0.66f, gy - 0.05f, 0.74f, 2.24f, gy, 1.02f, WOOD_DARK, boards);
+    mesh_box(m, 0.66f, gy - 0.05f, 1.02f, 0.9f, gy, 1.44f, WOOD_DARK, boards);
+    beam(m, v3(0.9f, gy + 0.14f, 1.02f), v3(2.24f, gy + 0.14f, 1.02f), 0.014f, WOOD);
+    beam(m, v3(0.9f, gy + 0.14f, 1.02f), v3(0.9f, gy + 0.14f, 1.44f), 0.014f, WOOD);
+    for (int i = 0; i < 6; i++) {
+        float x = 0.9f + 0.262f * i;
+        beam(m, v3(x, 0, 1.01f), v3(x, gy + 0.15f, 1.01f), 0.016f, WOOD_DARK);
     }
-    shape_stairs(m, 0.7f, 1.0f, 1.0f, 1.18f, 0, 0.38f, FACE_WEST, 5, WOOD);
-    // low stone walls round the yard on the west and the south
-    mesh_box(m, 0.08f, 0, 0.95f, 0.28f, 0.26f, 2.92f, stone, color_scale(stone, 1.06f));
-    mesh_box(m, 0.28f, 0, 2.72f, 2.88f, 0.26f, 2.92f, stone, color_scale(stone, 1.06f));
-    mesh_box(m, 2.68f, 0, 2.2f, 2.88f, 0.4f, 2.72f, stone, color_scale(stone, 1.06f));
-    // chariots in the yard, a spare wheel, timber
-    chariot(m, 0.7f, 1.6f, 2.3f, color_vary(0xe8e0d0, seed, 0.03f), 0xe8e0c8);
-    chariot(m, 1.45f, 1.45f, 2.1f, color_vary(RED_CLOTH, seed, 0.06f), 0xe0d4b0);
-    chariot(m, 1.55f, 2.2f, 2.3f, color_vary(0xe0d8c4, seed + 1, 0.03f), 0xe8e0c8);
+    beam(m, v3(0.9f, 0, 1.43f), v3(0.9f, gy + 0.15f, 1.43f), 0.016f, WOOD_DARK);
+    // stairs down to the south, beside the west wing
+    shape_stairs(m, 0.66f, 1.44f, 0.88f, 2.02f, 0, gy, FACE_SOUTH, 8, WOOD);
+    beam(m, v3(0.89f, gy + 0.12f, 1.44f), v3(0.89f, 0.14f, 2.0f), 0.014f, WOOD);
+    // doors and windows: wide workshop doors below, doors and shutters on the gallery
+    door(m, 1.12f, 0.74f, 0, 0.3f, 0.38f, FACE_SOUTH, pale, ARCH_DARK);
+    door(m, 1.75f, 0.74f, 0, 0.34f, 0.38f, FACE_SOUTH, pale, ARCH_DARK);
+    door(m, 2.24f, 1.12f, 0, 0.2f, 0.38f, FACE_WEST, pale, ARCH_DARK);
+    door(m, 0.98f, 0.74f, gy, 0.18f, 0.3f, FACE_SOUTH, WOOD_DARK, ARCH_DARK);
+    door(m, 1.6f, 0.74f, gy, 0.18f, 0.3f, FACE_SOUTH, WOOD_DARK, ARCH_DARK);
+    window(m, 1.3f, 0.74f, gy + 0.14f, 0.14f, 0.16f, FACE_SOUTH, WOOD_DARK);
+    window(m, 1.95f, 0.74f, gy + 0.14f, 0.14f, 0.16f, FACE_SOUTH, WOOD_DARK);
+    window(m, 0.36f, 1.44f, 0.52f, 0.12f, 0.2f, FACE_SOUTH, plaster);
+    window(m, 2.55f, 1.3f, 0.5f, 0.16f, 0.24f, FACE_SOUTH, plaster);
+    for (int i = 0; i < 4; i++) {
+        window(m, 0.5f + 0.65f * i, 0.115f, 0.55f, 0.12f, 0.18f, FACE_NORTH, plaster);
+    }
+    window(m, 0.14f, 0.8f, 0.55f, 0.12f, 0.18f, FACE_WEST, plaster);
+    window(m, 2.845f, 0.7f, 0.55f, 0.12f, 0.18f, FACE_EAST, plaster);
+    // the low walls: pale on the west, a higher one on the east
+    mesh_box(m, 0.14f, 0, 1.44f, 0.32f, 0.36f, 2.5f, pale, color_scale(pale, 1.06f));
+    mesh_box(m, 0.11f, 0, 2.42f, 0.35f, 0.4f, 2.62f, pale, color_scale(pale, 1.06f));
+    mesh_box(m, 2.66f, 0, 1.3f, 2.84f, 0.48f, 2.3f, stone, color_scale(pale, 1.04f));
+    mesh_box(m, 2.63f, 0, 2.2f, 2.87f, 0.52f, 2.4f, pale, color_scale(pale, 1.06f));
+    // chariots at work: a pale one by the west wall, a red one, one by the east wall, spare wheels
+    chariot(m, 0.8f, 2.36f, 2.5f, color_vary(0xe8e0d0, seed, 0.03f), 0xf0ead0);
+    chariot(m, 1.32f, 1.95f, 2.2f, color_vary(RED_CLOTH, seed, 0.06f), 0xe0d4b0);
+    chariot(m, 2.2f, 2.2f, 2.5f, color_vary(0xe0d8c4, seed + 1, 0.03f), 0xf0ead0);
+    wheel(m, 1.55f, 0.22f, 1.3f, 0.2f, 1, 0xe8e0c8);
+    wheel(m, 1.7f, 0.2f, 1.62f, 0.18f, 0, 0xe8e0c8);
     int old = mesh_set_detail(m, 1);
-    wheel(m, 1.75f, 0.2f, 1.25f, 0.18f, 1, 0xd8ccb0);
-    beam(m, v3(2.3f, 0.03f, 2.35f), v3(2.6f, 0.03f, 2.5f), 0.03f, WOOD);
-    beam(m, v3(2.3f, 0.08f, 2.4f), v3(2.6f, 0.08f, 2.55f), 0.03f, WOOD);
+    wheel(m, 1.98f, 0.17f, 1.12f, 0.16f, 1, 0xd8ccb0);
+    // a workbench, timber and tools
+    mesh_box(m, 1.9f, 0.13f, 1.4f, 2.12f, 0.16f, 1.68f, WOOD_DARK, WOOD);
+    for (int k = 0; k < 4; k++) {
+        beam(m, v3((k & 1) ? 2.1f : 1.92f, 0, (k & 2) ? 1.66f : 1.42f), v3((k & 1) ? 2.1f : 1.92f, 0.14f, (k & 2) ? 1.66f : 1.42f),
+            0.012f, WOOD_DARK);
+    }
+    for (int k = 0; k < 4; k++) {
+        beam(m, v3(1.1f + 0.05f * k, 0.03f + 0.03f * (k & 1), 1.2f), v3(1.12f + 0.05f * k, 0.03f + 0.03f * (k & 1), 1.62f), 0.022f, WOOD);
+    }
     mesh_set_detail(m, old);
 }
 

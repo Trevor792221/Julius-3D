@@ -25,7 +25,7 @@ typedef struct {
     color_t *pixels;
     int width;
     int height;
-    int tint;
+    int tint;           // 0 = picture, 1 = brightness pattern, 2 = pattern that also shifts the hue
     // HD versions of a picture (0 if not made): hd is hd_scale times as big, hd_half twice as big
     const color_t *hd;
     const color_t *hd_half;

@@ -14,6 +14,7 @@
 #include "map/grid.h"
 #include "map/terrain.h"
 #include "render3d/shapes.h"
+#include "render3d/texture.h"
 #include "scenario/property.h"
 
 #include <math.h>
@@ -54,6 +55,11 @@
 #define FLOWER_YELLOW 0xe3c443
 
 #define INSET 0.06f
+
+/** Colours of surfaces with a pattern of their own */
+#define MASONRY(c) PATTERN_COLOR(PATTERN_MASONRY, c)
+#define COBBLES(c) PATTERN_COLOR(PATTERN_COBBLES, c)
+#define BOARDS(c) PATTERN_COLOR(PATTERN_BOARDS, c)
 
 enum {
     ROOF_FLAT = 0,

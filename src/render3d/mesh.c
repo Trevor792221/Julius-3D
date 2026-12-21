@@ -106,7 +106,8 @@ static int clamp255(float value)
 
 color_t color_scale(color_t c, float f)
 {
-    return ((color_t) clamp255(((c >> 16) & 0xff) * f) << 16) |
+    // the top byte may name the pattern of the surface (PATTERN_COLOR)
+    return (c & 0xff000000) | ((color_t) clamp255(((c >> 16) & 0xff) * f) << 16) |
         ((color_t) clamp255(((c >> 8) & 0xff) * f) << 8) |
         (color_t) clamp255((c & 0xff) * f);
 }
@@ -127,7 +128,7 @@ color_t color_vary(color_t c, unsigned int seed, float amount)
     float f = 1.0f + amount * (((h & 0xff) / 255.0f) * 2.0f - 1.0f);
     float fr = f + amount * 0.3f * ((((h >> 8) & 0xff) / 255.0f) * 2.0f - 1.0f);
     float fg = f + amount * 0.3f * ((((h >> 16) & 0xff) / 255.0f) * 2.0f - 1.0f);
-    return ((color_t) clamp255(((c >> 16) & 0xff) * fr) << 16) |
+    return (c & 0xff000000) | ((color_t) clamp255(((c >> 16) & 0xff) * fr) << 16) |
         ((color_t) clamp255(((c >> 8) & 0xff) * fg) << 8) |
         (color_t) clamp255((c & 0xff) * f);
 }

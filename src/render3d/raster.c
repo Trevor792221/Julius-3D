@@ -467,6 +467,9 @@ static inline color_t bilinear_texel(const color_t *texels, int tw, int th, int 
     }
     color_t t00 = texels[v0 * tw + u0], t10 = texels[v0 * tw + u1];
     color_t t01 = texels[v1 * tw + u0], t11 = texels[v1 * tw + u1];
+    if (wrap == 2) {
+        return blend_rgb(blend_rgb(t00, t10, fu), blend_rgb(t01, t11, fu), fv);
+    }
     if (wrap) {
         unsigned int top = (t00 & 0xff) * (256 - fu) + (t10 & 0xff) * fu;
         unsigned int bottom = (t01 & 0xff) * (256 - fu) + (t11 & 0xff) * fu;
@@ -710,7 +713,11 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
                         texel = texels[tv * tw + tu];
                     }
                     int cr, cg, cb;
-                    if (wrap) {
+                    if (wrap == 2) {
+                        cr = ((rr >> 8) * (int) ((texel >> 16) & 0xff)) >> 7;
+                        cg = ((gg >> 8) * (int) ((texel >> 8) & 0xff)) >> 7;
+                        cb = ((bb >> 8) * (int) (texel & 0xff)) >> 7;
+                    } else if (wrap) {
                         int k2 = (int) (texel & 0xff); // brightness, 128 = unchanged
                         cr = ((rr >> 8) * k2) >> 7;
                         cg = ((gg >> 8) * k2) >> 7;

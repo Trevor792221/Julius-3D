@@ -39,6 +39,9 @@ typedef enum {
     PATTERN_FOLIAGE,
     PATTERN_CLOTH,
     PATTERN_WINDOWS,
+    PATTERN_MASONRY,    // courses of squared stones of mixed tones (only when a model asks for it)
+    PATTERN_COBBLES,    // round stones set in earth (the same)
+    PATTERN_BOARDS,     // narrow weathered boards side by side, running along x (the same)
     PATTERN_COUNT
 } texture3d_pattern;
 
@@ -59,6 +62,12 @@ typedef struct {
 
 /** Size and other facts about a game image (key as for texture3d_get). Returns 0 if unavailable. */
 int texture3d_info_get(int key, texture3d_info *info);
+
+/**
+ * A model colour that asks for a pattern itself instead of having one picked by its colour: the
+ * pattern is kept in the top byte, which color_scale and color_vary leave alone.
+ */
+#define PATTERN_COLOR(pattern, color) (((color_t) ((pattern) + 1) << 24) | ((color) & 0xffffff))
 
 /** Picks a generated pattern that suits a surface of this colour (and slope) */
 texture3d_pattern texture3d_pattern_for(color_t color, int is_vertical, int is_roof);

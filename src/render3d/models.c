@@ -43,6 +43,9 @@ int model_has_picture_colors(building_type type)
         return 1;
     }
     switch (type) {
+        case BUILDING_NATIVE_HUT:
+        case BUILDING_NATIVE_MEETING:
+        case BUILDING_NATIVE_CROPS:
         case BUILDING_GRANARY:
         case BUILDING_MARBLE_QUARRY:
         case BUILDING_IRON_MINE:
@@ -128,9 +131,9 @@ float model_building_height(const building *b)
         case BUILDING_WAREHOUSE: return 1.36f;
         case BUILDING_SENATE: return 2.6f;
         case BUILDING_COLOSSEUM: return 2.3f;
-        case BUILDING_TOWER: case BUILDING_GATEHOUSE: return 1.75f;
+        case BUILDING_TOWER: case BUILDING_GATEHOUSE: return 1.67f;
         case BUILDING_ORACLE: return 1.5f;
-        case BUILDING_TRIUMPHAL_ARCH: return 2.15f;
+        case BUILDING_TRIUMPHAL_ARCH: return 2.34f;
         case BUILDING_LARGE_TEMPLE_CERES: case BUILDING_LARGE_TEMPLE_NEPTUNE:
         case BUILDING_LARGE_TEMPLE_MERCURY: case BUILDING_LARGE_TEMPLE_MARS:
         case BUILDING_LARGE_TEMPLE_VENUS:

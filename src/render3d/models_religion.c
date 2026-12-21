@@ -1045,88 +1045,133 @@ static void arched_span(mesh *m, float xa, float xb, float ys, float ytop, float
     mesh_flat(m, xa, z0, xb, z1, ytop, c);
 }
 
+/** Steps of a plinth round x0..x1, z0..z1, widest at the ground: up to `h` */
+static void stepped_plinth(mesh *m, float x0, float z0, float x1, float z1, float h, color_t c, color_t top)
+{
+    // out from the wall, and the height of each tier's top as a part of h
+    static const float OUT[5] = { 0.13f, 0.1f, 0.06f, 0.1f, 0.07f };
+    static const float UP[5] = { 0.18f, 0.32f, 0.8f, 0.9f, 1.0f };
+    float y = 0;
+    for (int i = 0; i < 5; i++) {
+        mesh_box(m, x0 - OUT[i], y, z0 - OUT[i], x1 + OUT[i], h * UP[i], z1 + OUT[i], c, top);
+        y = h * UP[i];
+    }
+}
+
+/** Fluted strip on a wall facing along x (axis 0) or z (axis 1): `count` upright ribs */
+static void ribs(mesh *m, float c, float dir, int axis, float a0, float a1, float y0, float y1, int count, color_t color)
+{
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < count; i++) {
+        float a = a0 + (a1 - a0) * (i + 0.5f) / count, w = (a1 - a0) / count * 0.28f;
+        float c0 = fminf(c, c + dir * 0.012f), c1 = fmaxf(c, c + dir * 0.012f);
+        if (axis) {
+            mesh_box(m, a - w, y0, c0, a + w, y1, c1, color, color);
+        } else {
+            mesh_box(m, c0, y0, a - w, c1, y1, a + w, color, color);
+        }
+    }
+    mesh_set_detail(m, old);
+}
+
+/**
+ * Triumphal arch as the game draws it: a long marble block about half as deep as its plot, one tall
+ * arch (along z) between two piers on stepped plinths, Corinthian columns in pairs by the arch, fluted
+ * dado, an attic that steps out over the columns, a pale roof slab with a block at each corner,
+ * a cobbled street with kerbs through it.
+ */
 static void triumphal_arch(mesh *m, unsigned int seed)
 {
-    // as the game draws it: one deep block of weathered marble with a single tall arch, columns
-    // beside the arch, a plain attic with blocks at its corners
-    color_t marble = color_vary(0xd6cdb8, seed, 0.02f);
-    color_t shade = color_scale(marble, 0.86f);
-    color_t soffit = color_scale(marble, 0.62f);
-    color_t base = color_vary(0x9a9282, seed + 1, 0.03f);
-    const float x0 = 0.45f, x1 = 2.55f, z0 = 0.55f, z1 = 2.45f;
-    const float xa = 0.86f, xb = 2.14f, ys = 0.86f, top = 1.8f, attic = 2.1f;
-    mesh_flat(m, 0.06f, 0.06f, 2.94f, 2.94f, 0.004f, color_vary(PAVING, seed, 0.04f));
-    // the piers on a dark plinth
+    color_t marble = color_vary(0xcfc7b2, seed, 0.02f);
+    color_t light = color_vary(0xece4d0, seed + 1, 0.02f);
+    color_t shade = color_scale(marble, 0.84f);
+    color_t base = color_vary(0xa79f8d, seed + 2, 0.03f);
+    const float x0 = 0.27f, x1 = 2.79f, xa = 1.02f, xb = 2.04f, z0 = 0.9f, z1 = 2.1f;
+    const float yp = 0.52f, ys = 1.2f, ye = 1.8f, yc = 1.98f, top = 2.24f;
+    mesh_flat(m, 0, 0, 3, 3, 0.004f, COBBLES(color_vary(0xa89f8c, seed + 3, 0.03f)));
+    mesh_flat(m, xa + 0.02f, 0, xb - 0.02f, 3, 0.007f, COBBLES(color_vary(0x9a9488, seed + 4, 0.03f)));
+    mesh_box(m, xa + 0.02f, 0, 0, xa + 0.05f, 0.015f, 3, 0x8a8270, 0x9a927e);
+    mesh_box(m, xb - 0.05f, 0, 0, xb - 0.02f, 0.015f, 3, 0x8a8270, 0x9a927e);
     for (int k = 0; k < 2; k++) {
         float pa = k ? xb : x0, pb = k ? x1 : xa;
-        mesh_box(m, pa - 0.02f, 0, z0 - 0.02f, pb + 0.02f, 0.22f, z1 + 0.02f, base, base);
-        mesh_box(m, pa - 0.03f, 0.22f, z0 - 0.03f, pb + 0.03f, 0.26f, z1 + 0.03f, shade, marble);
-        mesh_box(m, pa, 0.26f, z0, pb, top, z1, marble, marble);
+        // the plinth leaves the way through the arch free
+        stepped_plinth(m, k ? pa + 0.1f : pa, z0, k ? pb : pb - 0.1f, z1, yp, base, light);
+        mesh_box(m, pa, yp, z0, pb, ye, z1, marble, marble);
+        // the outer end: a fluted dado, a moulding, a plain panel in a frame
+        float x = k ? x1 : x0, d = k ? 1.0f : -1.0f;
+        ribs(m, x, d, 0, z0 + 0.1f, z1 - 0.1f, yp + 0.02f, yp + 0.22f, 14, marble);
+        mesh_box(m, x - 0.03f, yp + 0.22f, z0 - 0.02f, x + 0.03f, yp + 0.27f, z1 + 0.02f, shade, light);
+        int old = mesh_set_detail(m, 1);
+        mesh_quad_out(m, v3(x + d * 0.004f, yp + 0.34f, z0 + 0.16f), v3(x + d * 0.004f, yp + 0.34f, z1 - 0.16f),
+            v3(x + d * 0.004f, ye - 0.1f, z1 - 0.16f), v3(x + d * 0.004f, ye - 0.1f, z0 + 0.16f), v3(x - d, 1, 1.5f),
+            PATTERN_COLOR(PATTERN_PLASTER, color_scale(marble, 1.07f)));
+        mesh_set_detail(m, old);
+        // fluted walls inside the passage, and the impost the vault springs from
+        ribs(m, k ? xb : xa, k ? -1.0f : 1.0f, 0, z0 + 0.06f, z1 - 0.06f, yp + 0.05f, ys - 0.12f, 16, marble);
+        mesh_box(m, (k ? xb : xa) - 0.03f, ys - 0.07f, z0 - 0.03f, (k ? xb : xa) + 0.03f, ys, z1 + 0.03f, shade, light);
     }
-    // the arch and the vault through the block
-    arched_span(m, xa, xb, ys, top, z0, z1, marble, soffit);
-    mesh_box(m, xa - 0.001f, 0.0f, z0 + 0.02f, xb + 0.001f, 0.004f, z1 - 0.02f, PAVING, color_vary(PAVING, seed + 2, 0.05f));
+    arched_span(m, xa, xb, ys, ye, z0, z1, marble, color_scale(marble, 0.7f));
     int old = mesh_set_detail(m, 1);
-    // coffers in the vault
-    for (int i = 1; i < 5; i++) {
-        float z = z0 + (z1 - z0) * i / 5;
+    const float r = (xb - xa) / 2, cx = (xa + xb) / 2;
+    for (int i = 1; i < 6; i++) {
+        float z = z0 + (z1 - z0) * i / 6; // coffers in the vault
         for (int j = 0; j < 8; j++) {
             float a0 = (float) (M_PI * j / 8), a1 = (float) (M_PI * (j + 1) / 8);
-            float r = (xb - xa) / 2 - 0.005f, cx = (xa + xb) / 2;
-            beam(m, v3(cx + r * cosf(a0), ys + r * sinf(a0), z), v3(cx + r * cosf(a1), ys + r * sinf(a1), z), 0.018f,
-                shade);
+            beam(m, v3(cx + r * cosf(a0), ys + r * sinf(a0), z), v3(cx + r * cosf(a1), ys + r * sinf(a1), z), 0.018f, shade);
         }
     }
     mesh_set_detail(m, old);
-    // on both arch faces: archivolt, keystone, imposts and pairs of engaged columns
     for (int side = 0; side < 2; side++) {
-        float z = side ? z1 : z0;
-        float d = side ? 1.0f : -1.0f;
-        float r = (xb - xa) / 2, cx = (xa + xb) / 2;
-        for (int i = 0; i < 8; i++) {
-            float a0 = (float) (M_PI * i / 8), a1 = (float) (M_PI * (i + 1) / 8);
-            beam(m, v3(cx + (r + 0.035f) * cosf(a0), ys + (r + 0.035f) * sinf(a0), z + d * 0.01f),
-                v3(cx + (r + 0.035f) * cosf(a1), ys + (r + 0.035f) * sinf(a1), z + d * 0.01f), 0.03f, shade);
+        float z = side ? z1 : z0, d = side ? 1.0f : -1.0f;
+        // two mouldings round the arch, the keystone
+        for (int ring = 0; ring < 2; ring++) {
+            float rr = r + 0.03f + ring * 0.055f;
+            for (int i = 0; i < 12; i++) {
+                float a0 = (float) (M_PI * i / 12), a1 = (float) (M_PI * (i + 1) / 12);
+                beam(m, v3(cx + rr * cosf(a0), ys + rr * sinf(a0), z + d * 0.012f),
+                    v3(cx + rr * cosf(a1), ys + rr * sinf(a1), z + d * 0.012f), ring ? 0.022f : 0.036f, ring ? shade : light);
+            }
         }
-        mesh_box(m, cx - 0.05f, ys + r - 0.01f, fminf(z, z + d * 0.03f), cx + 0.05f, ys + r + 0.12f,
-            fmaxf(z, z + d * 0.03f), shade, marble);
-        mesh_box(m, xa - 0.04f, ys - 0.05f, fminf(z, z + d * 0.02f), xa + 0.005f, ys, fmaxf(z, z + d * 0.02f), shade, marble);
-        mesh_box(m, xb - 0.005f, ys - 0.05f, fminf(z, z + d * 0.02f), xb + 0.04f, ys, fmaxf(z, z + d * 0.02f), shade, marble);
-        static const float CX[4] = { 0.56f, 0.76f, 2.24f, 2.44f };
-        for (int i = 0; i < 4; i++) {
-            float zc = z + d * 0.055f;
-            pedestal(m, CX[i], zc, 0.0f, 0.06f, 0.05f, 0.3f, base);
-            column(m, CX[i], zc, 0.3f, top - 0.18f, 0.04f, COL_CORINTHIAN, marble);
-            mesh_box_c(m, CX[i], zc, 0.06f, 0.05f, top - 0.18f, top, marble, marble);
+        mesh_box(m, cx - 0.05f, ys + r - 0.01f, fminf(z, z + d * 0.05f), cx + 0.05f, ye, fmaxf(z, z + d * 0.05f), shade, light);
+        // a pair of columns on each pier, on pedestals of their own
+        for (int k = 0; k < 2; k++) {
+            float ca = k ? xb + 0.2f : x0 + 0.08f, cb = k ? x1 - 0.08f : xa - 0.2f, zc = z + d * 0.08f;
+            column(m, ca, zc, yp + 0.02f, ye, 0.055f, COL_CORINTHIAN, marble);
+            column(m, cb, zc, yp + 0.02f, ye, 0.055f, COL_CORINTHIAN, marble);
+            ribs(m, z, d, 1, fminf(ca, cb) + 0.08f, fmaxf(ca, cb) - 0.08f, yp + 0.02f, yp + 0.24f, 5, marble);
+            // the entablature and the attic step out over the pair
+            mesh_box(m, ca - 0.09f, ye, fminf(z, z + d * 0.16f), cb + 0.09f, yc, fmaxf(z, z + d * 0.16f), marble, light);
+            mesh_box(m, ca - 0.12f, yc - 0.05f, fminf(z, z + d * 0.19f), cb + 0.12f, yc, fmaxf(z, z + d * 0.19f), light, light);
         }
-    }
-    // relief panels on the ends of the block
-    old = mesh_set_detail(m, 1);
-    for (int k = 0; k < 2; k++) {
-        float x = k ? x1 : x0, d = k ? 1.0f : -1.0f;
-        mesh_box(m, fminf(x, x + d * 0.012f), 0.45f, z0 + 0.35f, fmaxf(x, x + d * 0.012f), 1.1f, z1 - 0.35f,
-            color_scale(marble, 0.9f), marble);
-        for (int f = 0; f < 3; f++) {
-            mesh_blob(m, x + d * 0.016f, 0.72f, z0 + 0.6f + f * 0.35f, 0.01f, 0.16f, 0.05f, color_scale(marble, 0.8f));
+        // relief beside the arch
+        old = mesh_set_detail(m, 1);
+        for (int k = 0; k < 2; k++) {
+            mesh_blob(m, k ? xb - 0.03f : xa + 0.03f, ys + r * 0.92f, z + d * 0.004f, 0.07f, 0.09f, 0.016f, shade);
         }
+        mesh_set_detail(m, old);
     }
-    mesh_set_detail(m, old);
-    // entablature, cornice, the attic and its corner blocks
-    mesh_box(m, x0 - 0.02f, top - 0.14f, z0 - 0.09f, x1 + 0.02f, top, z1 + 0.09f, marble, marble);
-    shape_cornice(m, x0 - 0.02f, z0 - 0.09f, x1 + 0.02f, z1 + 0.09f, top - 0.04f, 0.05f, 0.03f, shade);
-    mesh_box(m, x0 + 0.02f, top + 0.01f, z0 - 0.02f, x1 - 0.02f, attic, z1 + 0.02f, marble, color_scale(marble, 1.04f));
-    shape_cornice(m, x0 + 0.02f, z0 - 0.02f, x1 - 0.02f, z1 + 0.02f, attic - 0.05f, 0.05f, 0.03f, shade);
-    for (int k = 0; k < 4; k++) {
-        float cx = (k & 1) ? x1 - 0.1f : x0 + 0.1f, cz = (k & 2) ? z1 - 0.06f : z0 + 0.06f;
-        mesh_box_c(m, cx, cz, 0.09f, 0.09f, attic, attic + 0.06f, shade, marble);
-    }
+    // entablature, attic with sunk panels, cornice and the roof slab
+    mesh_box(m, x0 - 0.02f, ye, z0 - 0.03f, x1 + 0.02f, yc, z1 + 0.03f, marble, light);
+    shape_cornice(m, x0 - 0.02f, z0 - 0.03f, x1 + 0.02f, z1 + 0.03f, yc - 0.05f, 0.05f, 0.05f, light);
+    mesh_box(m, x0, yc, z0 - 0.02f, x1, top, z1 + 0.02f, marble, light);
     old = mesh_set_detail(m, 1);
     for (int side = 0; side < 2; side++) {
         float z = side ? z1 + 0.02f : z0 - 0.02f, d = side ? 1.0f : -1.0f;
-        mesh_box(m, 0.9f, top + 0.06f, fminf(z, z + d * 0.014f), 2.1f, attic - 0.08f, fmaxf(z, z + d * 0.014f),
-            shade, marble);
+        mesh_box(m, x0 + 0.26f, yc + 0.05f, fminf(z, z + d * 0.012f), x1 - 0.26f, top - 0.06f, fmaxf(z, z + d * 0.012f),
+            color_scale(marble, 0.9f), shade);
+        float x = side ? x1 : x0;
+        mesh_box(m, fminf(x, x + d * 0.012f), yc + 0.05f, z0 + 0.2f, fmaxf(x, x + d * 0.012f), top - 0.06f, z1 - 0.2f,
+            color_scale(marble, 0.9f), shade);
     }
     mesh_set_detail(m, old);
+    for (int k = 0; k < 4; k++) {
+        float bx0 = (k & 1) ? x1 - 0.2f : x0 - 0.05f, bz0 = (k & 2) ? z1 - 0.12f : z0 - 0.08f;
+        mesh_box(m, bx0, yc, bz0, bx0 + 0.25f, top, bz0 + 0.2f, marble, light);
+        mesh_box(m, bx0 - 0.03f, top, bz0 - 0.03f, bx0 + 0.28f, top + 0.1f, bz0 + 0.23f, light, light);
+    }
+    shape_cornice(m, x0, z0 - 0.02f, x1, z1 + 0.02f, top - 0.03f, 0.08f, 0.05f, light);
+    mesh_box(m, x0 - 0.03f, top, z0 - 0.05f, x1 + 0.03f, top + 0.07f, z1 + 0.05f, light,
+        PATTERN_COLOR(PATTERN_PLASTER, color_scale(light, 1.03f)));
 }
 
 // ---------------------------------------------------------------------------------------------

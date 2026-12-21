@@ -401,6 +401,10 @@ static void wrap_pattern_uv(r3d_tvertex *out)
 
 static int pattern_key(color_t base, vec3 n)
 {
+    int asked = (int) (base >> 24); // see PATTERN_COLOR
+    if (asked > 0 && asked <= PATTERN_COUNT) {
+        return TEXTURE3D_PATTERN | (asked - 1);
+    }
     int vertical = fabsf(n.y) < 0.5f;
     int roof = n.y > 0.3f && n.y < 0.95f;
     return TEXTURE3D_PATTERN | texture3d_pattern_for(base, vertical, roof);

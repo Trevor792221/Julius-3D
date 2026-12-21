@@ -162,6 +162,57 @@ static float wall_foot(int y, int x, int seed)
     return 0.8f + 0.2f * (from_bottom / ragged);
 }
 
+/** The stone a pixel of a stone pattern belongs to */
+typedef struct {
+    int bx, by, w;      // place in the stone, its width (masonry)
+    float edge;         // distance to the edge of the stone (cobbles)
+    float tone, hue;    // 0..1, the same for the whole stone
+} stone_at;
+
+/** Eight courses a unit; stones 1/8 to 1/4 unit long, cut at different places in each course */
+static stone_at masonry_stone(int x, int y)
+{
+    stone_at st;
+    int course = y / 16;
+    int sx = (x + (int) (noise_at(course, 3, 101) * 4) * 8) & (PATTERN_SIZE - 1);
+    int cell = sx / 32, cx = sx % 32;
+    int cut = noise_at(cell, course, 103) < 0.85f ? 12 + (int) (noise_at(cell, course, 105) * 5) * 2 : 32;
+    int second = cx >= cut;
+    st.bx = second ? cx - cut : cx;
+    st.w = second ? 32 - cut : cut;
+    st.by = y % 16;
+    st.edge = 0;
+    st.tone = noise_at(cell * 2 + second, course, 107);
+    st.hue = noise_at(cell * 2 + second, course, 109);
+    return st;
+}
+
+/** Rounded stones about 1/12 unit across, one in each cell of a loose grid */
+static stone_at cobble_stone(int x, int y)
+{
+    const int cell = 8, cells = PATTERN_SIZE / cell;
+    float best = 1e9f, second = 1e9f;
+    int bi = 0, bj = 0;
+    for (int j = y / cell - 1; j <= y / cell + 1; j++) {
+        for (int i = x / cell - 1; i <= x / cell + 1; i++) {
+            int wi = (i + cells) % cells, wj = (j + cells) % cells;
+            float px = (i + 0.15f + 0.7f * noise_at(wi, wj, 121)) * cell;
+            float py = (j + 0.15f + 0.7f * noise_at(wi, wj, 123)) * cell;
+            float d = sqrtf((px - x) * (px - x) + (py - y) * (py - y));
+            if (d < best) {
+                second = best;
+                best = d;
+                bi = wi;
+                bj = wj;
+            } else if (d < second) {
+                second = d;
+            }
+        }
+    }
+    stone_at st = { 0, 0, 0, second - best, noise_at(bi, bj, 125), noise_at(bi, bj, 127) };
+    return st;
+}
+
 static float pattern_value(texture3d_pattern pattern, int x, int y)
 {
     float n = noise_at(x, y, pattern);
@@ -356,9 +407,57 @@ static float pattern_value(texture3d_pattern pattern, int x, int y)
             }
             return (1.0f + (f - 0.5f) * 0.18f + (n - 0.5f) * 0.05f) * wall_foot(y, x, 8);
         }
+        case PATTERN_MASONRY: {
+            stone_at st = masonry_stone(x, y);
+            float v = block_shade(st.bx, st.by, st.w, 16, 2, 0.15f);
+            v *= 0.84f + st.tone * 0.3f + (f - 0.5f) * 0.16f + (n - 0.5f) * 0.1f;
+            return v * wall_foot(y, x, 9);
+        }
+        case PATTERN_COBBLES: {
+            stone_at st = cobble_stone(x, y);
+            float edge = st.edge > 2.2f ? 1 : st.edge / 2.2f;
+            return 0.5f + edge * (0.34f + st.tone * 0.36f) + (n - 0.5f) * 0.1f;
+        }
+        case PATTERN_BOARDS: {
+            int board = y / 16, by = y % 16;
+            int part = (x + (int) (noise_at(board, 0, 111) * 128)) / 64;
+            float grain = smooth_noise((float) x * 0.25f, (float) y * 4, 16, 113 + board);
+            float v = 0.78f + noise_at(part, board, 115) * 0.26f + grain * 0.18f + (n - 0.5f) * 0.05f;
+            if (by >= 13) {
+                v *= 0.45f;
+            } else if (by == 0) {
+                v *= 1.1f;
+            }
+            return v;
+        }
         default:
             return 1;
     }
+}
+
+/** How far a pattern's colour leans to yellow (1) or grey-blue (-1) at a pixel, for the patterns with hues */
+static float pattern_warmth(texture3d_pattern pattern, int x, int y)
+{
+    if (pattern == PATTERN_MASONRY) {
+        stone_at st = masonry_stone(x, y);
+        return st.hue < 0.16f ? 0.9f : (st.hue > 0.75f ? -0.25f : 0.2f);
+    }
+    if (pattern == PATTERN_COBBLES) {
+        stone_at st = cobble_stone(x, y);
+        return st.edge < 1.5f ? 0.5f : st.hue * 1.6f - 0.9f;
+    }
+    return 0;
+}
+
+static int pattern_has_hues(texture3d_pattern pattern)
+{
+    return pattern == PATTERN_MASONRY || pattern == PATTERN_COBBLES;
+}
+
+static color_t pattern_level(float v)
+{
+    int k = (int) (v * 128 + 0.5f);
+    return (color_t) (k < 0 ? 0 : (k > 255 ? 255 : k));
 }
 
 static void make_patterns(void)
@@ -373,15 +472,16 @@ static void make_patterns(void)
         }
         for (int y = 0; y < PATTERN_SIZE; y++) {
             for (int x = 0; x < PATTERN_SIZE; x++) {
-                int k = (int) (pattern_value((texture3d_pattern) p, x, y) * 128 + 0.5f);
-                k = k < 0 ? 0 : (k > 255 ? 255 : k);
-                pixels[y * PATTERN_SIZE + x] = ALPHA_OPAQUE | ((color_t) k << 16) | ((color_t) k << 8) | (color_t) k;
+                float v = pattern_value((texture3d_pattern) p, x, y);
+                float warm = pattern_warmth((texture3d_pattern) p, x, y);
+                pixels[y * PATTERN_SIZE + x] = ALPHA_OPAQUE | (pattern_level(v * (1 + warm * 0.05f)) << 16) |
+                    (pattern_level(v) << 8) | pattern_level(v * (1 - warm * 0.2f));
             }
         }
         data.patterns[p].pixels = pixels;
         data.patterns[p].width = PATTERN_SIZE;
         data.patterns[p].height = PATTERN_SIZE;
-        data.patterns[p].tint = 1;
+        data.patterns[p].tint = pattern_has_hues((texture3d_pattern) p) ? 2 : 1;
     }
     data.patterns_made = 1;
 }
