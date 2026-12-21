@@ -39,6 +39,9 @@ int model_has_picture_colors(building_type type)
 {
     // models built to match the game's picture, coloured from it by hand: they need no colours
     // matched to the picture
+    if (type >= BUILDING_HOUSE_SMALL_TENT && type <= BUILDING_HOUSE_LARGE_CASA) {
+        return 1;
+    }
     switch (type) {
         case BUILDING_GRANARY:
         case BUILDING_MARBLE_QUARRY:

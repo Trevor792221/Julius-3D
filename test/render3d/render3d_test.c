@@ -564,6 +564,18 @@ static void test_save(const char *file, const char *dir, int width, int height)
 #include "building/properties.h"
 #include "city/view.h"
 #include "map/orientation.h"
+#include "map/image.h"
+#include "core/image_group.h"
+
+// the picture group of each house level (as building/house.c has it)
+static const int HOUSE_GROUP[20] = {
+    GROUP_BUILDING_HOUSE_TENT, GROUP_BUILDING_HOUSE_TENT, GROUP_BUILDING_HOUSE_SHACK, GROUP_BUILDING_HOUSE_SHACK,
+    GROUP_BUILDING_HOUSE_HOVEL, GROUP_BUILDING_HOUSE_HOVEL, GROUP_BUILDING_HOUSE_CASA, GROUP_BUILDING_HOUSE_CASA,
+    GROUP_BUILDING_HOUSE_INSULA_1, GROUP_BUILDING_HOUSE_INSULA_1, GROUP_BUILDING_HOUSE_INSULA_2,
+    GROUP_BUILDING_HOUSE_INSULA_2, GROUP_BUILDING_HOUSE_VILLA_1, GROUP_BUILDING_HOUSE_VILLA_1,
+    GROUP_BUILDING_HOUSE_VILLA_2, GROUP_BUILDING_HOUSE_VILLA_2, GROUP_BUILDING_HOUSE_PALACE_1,
+    GROUP_BUILDING_HOUSE_PALACE_1, GROUP_BUILDING_HOUSE_PALACE_2, GROUP_BUILDING_HOUSE_PALACE_2
+};
 
 // a picture to show in place of the map's, for a stand-in building (see compare_buildings)
 static int stand_in_image;
@@ -779,9 +791,10 @@ static int compare_buildings(const char *file, const char *dir, const char *list
             if (t > 0 && t <= BUILDING_TYPE_MAX) {
                 wanted[t] = 1;
             }
-            // <type>=<host type>: a type the save lacks, shown on the first building of the host type
-            // (same size), with the type's first picture
+            // <type>=<host type>[@<picture>]: a type the save lacks, shown on the first building of the host
+            // type (same size), with the type's first picture; a house takes picture <picture> of its group
             const char *eq = strchr(tok, '=');
+            const char *at = strchr(tok, '@');
             int host = eq ? atoi(eq + 1) : 0;
             building *b = 0;
             for (int i = 1; host > 0 && i <= building_get_highest_id() && !b; i++) {
@@ -798,6 +811,17 @@ static int compare_buildings(const char *file, const char *dir, const char *list
                 if (building_is_farm(t) && building_is_farm(old)) {
                     stand_in_image = 0; // the same farmhouse; the crops follow the type
                 }
+                int is_house = t >= BUILDING_HOUSE_SMALL_TENT && t <= BUILDING_HOUSE_LUXURY_PALACE;
+                int old_level = b->subtype.house_level, old_population = b->house_population;
+                int old_image = map_image_at(b->grid_offset);
+                if (is_house) {
+                    // the map's own picture, so that the model picks the same variant as the 2D
+                    b->subtype.house_level = t - BUILDING_HOUSE_SMALL_TENT;
+                    b->house_population = 10;
+                    map_image_set(b->grid_offset, image_group(HOUSE_GROUP[t - BUILDING_HOUSE_SMALL_TENT]) +
+                        (at ? atoi(at + 1) : 0));
+                    stand_in_image = 0;
+                }
                 farm_growth(b);
                 printf("  type %d: on building %d (type %d) at %d,%d size %d\n", t, b->id, host, b->x, b->y, b->size);
                 scene3d_set_solo_building(b->id);
@@ -805,6 +829,11 @@ static int compare_buildings(const char *file, const char *dir, const char *list
                 scene3d_update();
                 compare_building(b, dir);
                 stand_in_image = 0;
+                if (is_house) {
+                    map_image_set(b->grid_offset, old_image);
+                    b->subtype.house_level = old_level;
+                    b->house_population = old_population;
+                }
                 b->type = old;
                 wanted[t] = 0;
             }
