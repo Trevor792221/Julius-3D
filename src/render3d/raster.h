@@ -38,7 +38,21 @@ typedef struct {
     float u, v;      // texel coordinates
     color_t color;   // lit colour where the texture is transparent, or the colour to tint
     float light;     // brightness of the texels, 1 = as drawn in the image
+    unsigned int shade; // for the shadow map: r3d_shade(), 0 = no shadows
 } r3d_tvertex;
+
+/**
+ * Packs what the shadow map needs of a vertex: the share of its light that comes straight from
+ * the sun (0..1) and how far to move along its normal to look up the map (avoids self shadows).
+ */
+static inline unsigned int r3d_shade(float direct, float nx, float ny, float nz)
+{
+    int d = (int) (direct * 255.0f + 0.5f);
+    int x = (int) (nx * 127.0f), y = (int) (ny * 127.0f), z = (int) (nz * 127.0f);
+    d = d < 1 ? 1 : (d > 255 ? 255 : d);
+    return (unsigned int) d | ((unsigned int) (x & 0xff) << 8) | ((unsigned int) (y & 0xff) << 16) |
+        ((unsigned int) (z & 0xff) << 24);
+}
 
 typedef struct {
     int triangles_submitted;
@@ -90,6 +104,28 @@ float r3d_depth_at(float u, float v);
 
 /** Returns 1 if the axis-aligned box may be visible (frustum test). */
 int r3d_box_visible(vec3 min, vec3 max);
+
+/**
+ * Sun shadows and ambient occlusion for textured triangles whose vertices have a shade.
+ * `map` holds width x height cells of `cells_per_unit` per world unit, starting at world (0, 0),
+ * two floats each: the height below which a point is in the sun's shadow, and the height of
+ * the nearby surroundings (for ambient occlusion). Null switches shadows off.
+ * `tile_max` holds, for each whole world unit (tile), the highest of both over its cells and
+ * their neighbours: what is higher than these needs no lookups.
+ */
+void r3d_set_shadow_map(const float *map, int width, int height, float cells_per_unit, const float *tile_max);
+
+/** Whether the next textured triangles use the shadow map */
+void r3d_use_shadows(int use);
+
+/** Light factor 0..1 the shadow map gives a vertex with this shade (r3d_shade) */
+float r3d_shadow_at(float x, float y, float z, unsigned int shade);
+
+/**
+ * Light factors (255 = fully lit) for each vertex of the next r3d_draw_textured() call only,
+ * e.g. shadows looked up once with r3d_shadow_at(). Cheaper than the shadow map for far things.
+ */
+void r3d_set_vertex_light(const unsigned char *light);
 
 const r3d_stats *r3d_get_stats(void);
 

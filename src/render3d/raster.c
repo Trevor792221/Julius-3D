@@ -9,6 +9,8 @@ typedef struct {
     float r, g, b;    // colour 0..255
     float u, v;       // texel coordinates
     float l, f;       // texel brightness, fog amount
+    float sx, sy, sz; // where to look up the shadow map
+    float d;          // share of direct sunlight, 0 = no shadows
 } clip_vertex;
 
 typedef struct {
@@ -17,6 +19,8 @@ typedef struct {
     float r, g, b;
     float uw, vw; // u / w, v / w
     float l, f;
+    float sxw, syw, szw; // shadow map position / w
+    float d;
 } screen_vertex;
 
 static struct {
@@ -43,7 +47,107 @@ static struct {
 static struct {
     const r3d_texture *texture;
     int alpha_test;
+    int shadows;
 } current;
+
+static struct {
+    const float *map;
+    const float *tile_max;
+    int width;
+    int height;
+    int tiles_x;
+    int tiles_z;
+    float cells_per_unit;
+    int use;
+} shadow;
+
+// shadow edges are this soft (world units), and shadows a little bluer than they are dark
+#define SHADOW_SOFTNESS 0.05f
+#define SHADOW_BIAS 0.02f
+#define AO_STRENGTH 1.6f
+#define AO_MAX 0.42f
+#define AO_THRESHOLD 0.015f
+
+void r3d_set_shadow_map(const float *map, int width, int height, float cells_per_unit, const float *tile_max)
+{
+    shadow.map = map;
+    shadow.tile_max = tile_max;
+    shadow.width = width;
+    shadow.height = height;
+    shadow.cells_per_unit = cells_per_unit;
+    shadow.tiles_x = cells_per_unit > 0 ? (int) (width / cells_per_unit) : 0;
+    shadow.tiles_z = cells_per_unit > 0 ? (int) (height / cells_per_unit) : 0;
+}
+
+/** Whether points from (x0, z0) to (x1, z1), all at least `y` high, are surely in full light */
+static inline int surely_lit(float x0, float z0, float x1, float z1, float y)
+{
+    int ix0 = (int) (x0 < x1 ? x0 : x1), ix1 = (int) (x0 < x1 ? x1 : x0);
+    int iz0 = (int) (z0 < z1 ? z0 : z1), iz1 = (int) (z0 < z1 ? z1 : z0);
+    if (ix1 - ix0 > 1 || iz1 - iz0 > 1 || ix0 < 0 || iz0 < 0 || ix1 >= shadow.tiles_x || iz1 >= shadow.tiles_z) {
+        return 0;
+    }
+    for (int iz = iz0; iz <= iz1; iz++) {
+        for (int ix = ix0; ix <= ix1; ix++) {
+            const float *t = &shadow.tile_max[(iz * shadow.tiles_x + ix) * 2];
+            if (y < t[0] + SHADOW_SOFTNESS * 0.5f - SHADOW_BIAS || y < t[1] - AO_THRESHOLD) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+void r3d_use_shadows(int use)
+{
+    shadow.use = use;
+}
+
+static const unsigned char *vertex_light;
+
+void r3d_set_vertex_light(const unsigned char *light)
+{
+    vertex_light = light;
+}
+
+/** Light factor (256 = fully lit) for a point at world (x, y, z) with `direct` share of sunlight */
+static inline int shadow_factor(float x, float y, float z, float direct)
+{
+    float fx = x * shadow.cells_per_unit - 0.5f;
+    float fz = z * shadow.cells_per_unit - 0.5f;
+    float max_x = (float) (shadow.width - 1), max_z = (float) (shadow.height - 1);
+    fx = fx < 0 ? 0 : (fx > max_x - 0.001f ? max_x - 0.001f : fx);
+    fz = fz < 0 ? 0 : (fz > max_z - 0.001f ? max_z - 0.001f : fz);
+    int ix = (int) fx, iz = (int) fz;
+    float tx = fx - ix, tz = fz - iz;
+    const float *c0 = &shadow.map[(iz * shadow.width + ix) * 2];
+    const float *c1 = c0 + shadow.width * 2;
+    float s0 = c0[0] + (c0[2] - c0[0]) * tx;
+    float s1 = c1[0] + (c1[2] - c1[0]) * tx;
+    float a0 = c0[1] + (c0[3] - c0[1]) * tx;
+    float a1 = c1[1] + (c1[3] - c1[1]) * tx;
+    float sun_height = s0 + (s1 - s0) * tz;
+    float around = a0 + (a1 - a0) * tz;
+    float lit = (y - sun_height + SHADOW_BIAS) * (1.0f / SHADOW_SOFTNESS) + 0.5f;
+    lit = lit < 0 ? 0 : (lit > 1 ? 1 : lit);
+    float occlusion = (around - y - AO_THRESHOLD) * AO_STRENGTH;
+    occlusion = occlusion < 0 ? 0 : (occlusion > AO_MAX ? AO_MAX : occlusion);
+    float f = (1 - direct) * (1 - occlusion) + direct * lit;
+    return (int) (f * 256.0f);
+}
+
+#define SHADE_OFFSET (0.11f / 127.0f)
+
+float r3d_shadow_at(float x, float y, float z, unsigned int shade)
+{
+    if (!shadow.map || !shade) {
+        return 1;
+    }
+    return shadow_factor(x + (float) (signed char) (shade >> 8) * SHADE_OFFSET,
+        y + (float) (signed char) (shade >> 16) * SHADE_OFFSET,
+        z + (float) (signed char) (shade >> 24) * SHADE_OFFSET, (float) (shade & 0xff) * (1.0f / 255.0f)) *
+        (1.0f / 256.0f);
+}
 
 void r3d_begin(color_t *pixels, int stride, int x, int y, int width, int height)
 {
@@ -129,6 +233,10 @@ static inline void to_screen(const clip_vertex *c, screen_vertex *s)
     s->vw = c->v * iw;
     s->l = c->l;
     s->f = c->f;
+    s->sxw = c->sx * iw;
+    s->syw = c->sy * iw;
+    s->szw = c->sz * iw;
+    s->d = c->d;
 }
 
 static inline int clamp_color(int value)
@@ -284,6 +392,29 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
     if (total_height < 1e-6f) {
         return;
     }
+    int shadows = current.shadows && (a->d > 0 || b->d > 0 || c->d > 0);
+    screen_vertex shaded[3];
+    if (shadows) {
+        float min_x = fminf(a->x, fminf(b->x, c->x)), max_x = fmaxf(a->x, fmaxf(b->x, c->x));
+        if (total_height < 12 && max_x - min_x < 24) {
+            // small: shadows at the corners are enough
+            const screen_vertex *corners[3] = { a, b, c };
+            for (int k = 0; k < 3; k++) {
+                shaded[k] = *corners[k];
+                float w = 1.0f / shaded[k].iw;
+                int sf = shadow_factor(shaded[k].sxw * w, shaded[k].syw * w, shaded[k].szw * w, shaded[k].d);
+                float lit = sf * (1.0f / 256.0f);
+                shaded[k].r *= lit;
+                shaded[k].g *= lit;
+                shaded[k].b *= (sf + ((256 - sf) >> 3)) * (1.0f / 256.0f);
+                shaded[k].l *= lit;
+            }
+            a = &shaded[0];
+            b = &shaded[1];
+            c = &shaded[2];
+            shadows = 0;
+        }
+    }
     float denom = (b->x - a->x) * (c->y - a->y) - (c->x - a->x) * (b->y - a->y);
     if (denom > -1e-6f && denom < 1e-6f) {
         return;
@@ -301,6 +432,17 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
     float dbdx = GRAD_X(b), dbdy = GRAD_Y(b);
     float dldx = GRAD_X(l), dldy = GRAD_Y(l);
     float dfdx = GRAD_X(f), dfdy = GRAD_Y(f);
+    float dsxdx = 0, dsxdy = 0, dsydx = 0, dsydy = 0, dszdx = 0, dszdy = 0, dddx = 0, dddy = 0;
+    if (shadows) {
+        dsxdx = GRAD_X(sxw);
+        dsxdy = GRAD_Y(sxw);
+        dsydx = GRAD_X(syw);
+        dsydy = GRAD_Y(syw);
+        dszdx = GRAD_X(szw);
+        dszdy = GRAD_Y(szw);
+        dddx = GRAD_X(d);
+        dddy = GRAD_Y(d);
+    }
 #undef GRAD_X
 #undef GRAD_Y
 
@@ -365,6 +507,19 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
         int count = xe - xs;
         float iw0 = z;
         float u0 = uw / iw0, v0 = vw / iw0;
+        float sxw = 0, syw = 0, szw = 0, sd = 0, sx0 = 0, sy0 = 0, sz0 = 0;
+        if (shadows) {
+            sxw = a->sxw + dsxdx * fx + dsxdy * fy;
+            syw = a->syw + dsydx * fx + dsydy * fy;
+            szw = a->szw + dszdx * fx + dszdy * fy;
+            sd = a->d + dddx * fx + dddy * fy;
+            sx0 = sxw / iw0;
+            sy0 = syw / iw0;
+            sz0 = szw / iw0;
+        }
+        // magnified textures: dither the texel lookup, which looks almost like bilinear filtering
+        int dither_row = (y & 1) ? 0x8000 : 0;
+        int have_shade = 0, last_shade = 256;
         for (int i = 0; i < count; ) {
             int n = count - i < SPAN ? count - i : SPAN;
             float iw1 = iw0 + dzdx * n;
@@ -373,9 +528,52 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
             int u = (int) (u0 * 65536.0f), v = (int) (v0 * 65536.0f);
             int du = (int) ((u1 - u0) * 65536.0f) / n;
             int dv = (int) ((v1 - v0) * 65536.0f) / n;
+            int dither = du < 0xa000 && du > -0xa000 && dv < 0xa000 && dv > -0xa000;
+            float sx1 = 0, sy1 = 0, sz1 = 0;
+            if (shadows) {
+                sxw += dsxdx * n;
+                syw += dsydx * n;
+                szw += dszdx * n;
+                sx1 = sxw / iw1;
+                sy1 = syw / iw1;
+                sz1 = szw / iw1;
+            }
+            // shadows are looked up at both ends of the span and blended into the colours
+            int rr = r, gg = g, bb = bl, ll = l, drr = dr, dgg = dg, dbb = db, dll = dl;
+            if (shadows) {
+                int s0 = 256, s1 = 256;
+                if (surely_lit(sx0, sz0, sx1, sz1, sy0 < sy1 ? sy0 : sy1)) {
+                    have_shade = 0;
+                } else {
+                    s0 = have_shade ? last_shade : shadow_factor(sx0, sy0, sz0, sd);
+                    s1 = shadow_factor(sx1, sy1, sz1, sd + dddx * n);
+                    last_shade = s1;
+                    have_shade = 1;
+                }
+                if (s0 < 256 || s1 < 256) {
+                    // shadows are lit by the blue sky: they keep a little more blue
+                    int b0 = s0 + ((256 - s0) >> 3), b1 = s1 + ((256 - s1) >> 3);
+                    rr = (r * s0) >> 8;
+                    gg = (g * s0) >> 8;
+                    bb = (bl * b0) >> 8;
+                    ll = (int) (((long long) l * s0) >> 8);
+                    drr = (((r + dr * n) * s1 >> 8) - rr) / n;
+                    dgg = (((g + dg * n) * s1 >> 8) - gg) / n;
+                    dbb = (((bl + db * n) * b1 >> 8) - bb) / n;
+                    dll = (int) ((((long long) (l + dl * n) * s1 >> 8) - ll) / n);
+                }
+            }
             for (int k = 0; k < n; k++, i++) {
                 if (z > depth[i]) {
-                    int tu = u >> 16, tv = v >> 16;
+                    int tu, tv;
+                    if (dither) {
+                        int o = ((xs + i) & 1) ? 0x8000 : 0;
+                        tu = (u + (o ^ dither_row) - 0x4000) >> 16;
+                        tv = (v + o - 0x4000) >> 16;
+                    } else {
+                        tu = u >> 16;
+                        tv = v >> 16;
+                    }
                     if (wrap) {
                         tu &= umask;
                         tv &= vmask;
@@ -387,20 +585,20 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
                     int cr, cg, cb;
                     if (wrap) {
                         int k2 = (int) (texel & 0xff); // brightness, 128 = unchanged
-                        cr = ((r >> 8) * k2) >> 7;
-                        cg = ((g >> 8) * k2) >> 7;
-                        cb = ((bl >> 8) * k2) >> 7;
+                        cr = ((rr >> 8) * k2) >> 7;
+                        cg = ((gg >> 8) * k2) >> 7;
+                        cb = ((bb >> 8) * k2) >> 7;
                     } else if (texel & 0xff000000) {
-                        int lk = l >> 8; // 256 = unchanged
+                        int lk = ll >> 8; // 256 = unchanged
                         cr = (int) (((texel >> 16) & 0xff) * lk) >> 8;
                         cg = (int) (((texel >> 8) & 0xff) * lk) >> 8;
                         cb = (int) ((texel & 0xff) * lk) >> 8;
                     } else if (alpha_test) {
                         goto next;
                     } else {
-                        cr = r >> 8;
-                        cg = g >> 8;
-                        cb = bl >> 8;
+                        cr = rr >> 8;
+                        cg = gg >> 8;
+                        cb = bb >> 8;
                     }
                     if (f > 0) {
                         int fk = f >> 8; // 0..256
@@ -416,17 +614,25 @@ next:
                 z += dzdx;
                 u += du;
                 v += dv;
-                r += dr;
-                g += dg;
-                bl += db;
-                l += dl;
+                rr += drr;
+                gg += dgg;
+                bb += dbb;
+                ll += dll;
                 f += df;
             }
+            r += dr * n;
+            g += dg * n;
+            bl += db * n;
+            l += dl * n;
+            sd += dddx * n;
             iw0 = iw1;
             uw = uw1;
             vw = vw1;
             u0 = u1;
             v0 = v1;
+            sx0 = sx1;
+            sy0 = sy1;
+            sz0 = sz1;
         }
     }
     if (drawn) {
@@ -447,6 +653,10 @@ static inline void lerp_clip(const clip_vertex *a, const clip_vertex *b, float t
     out->v = a->v + (b->v - a->v) * t;
     out->l = a->l + (b->l - a->l) * t;
     out->f = a->f + (b->f - a->f) * t;
+    out->sx = a->sx + (b->sx - a->sx) * t;
+    out->sy = a->sy + (b->sy - a->sy) * t;
+    out->sz = a->sz + (b->sz - a->sz) * t;
+    out->d = a->d + (b->d - a->d) * t;
 }
 
 #define NEAR_W 0.001f
@@ -580,6 +790,7 @@ void r3d_draw_tinted(const r3d_vertex *vertices, int vertex_count, float dx, flo
             tri[k].g = (float) ((v->color >> 8) & 0xff);
             tri[k].b = (float) (v->color & 0xff);
             tri[k].u = tri[k].v = tri[k].l = tri[k].f = 0;
+            tri[k].sx = tri[k].sy = tri[k].sz = tri[k].d = 0;
             if (tinted) {
                 tri[k].r *= tr;
                 tri[k].g *= tg;
@@ -605,6 +816,7 @@ void r3d_draw_textured(const r3d_tvertex *vertices, int vertex_count, const r3d_
     }
     current.texture = texture;
     current.alpha_test = mode == R3D_TEXTURE_ALPHA_TEST;
+    current.shadows = shadow.use && shadow.map && !rotate && dx == 0 && dy == 0 && dz == 0;
     const mat4 *m = &r3d.view_projection;
     clip_vertex tri[3];
     for (int i = 0; i + 2 < vertex_count; i += 3) {
@@ -625,10 +837,28 @@ void r3d_draw_textured(const r3d_tvertex *vertices, int vertex_count, const r3d_
             tri[k].v = v->v;
             tri[k].l = v->light;
             tri[k].f = fog_amount(&tri[k]);
+            if (vertex_light) {
+                float lit = vertex_light[i + k] * (1.0f / 255.0f);
+                float lit_blue = lit + (1 - lit) * 0.125f;
+                tri[k].r *= lit;
+                tri[k].g *= lit;
+                tri[k].b *= lit_blue;
+                tri[k].l *= lit;
+            }
+            if (current.shadows && v->shade) {
+                tri[k].d = (float) (v->shade & 0xff) * (1.0f / 255.0f);
+                tri[k].sx = v->x + (float) (signed char) (v->shade >> 8) * SHADE_OFFSET;
+                tri[k].sy = v->y + (float) (signed char) (v->shade >> 16) * SHADE_OFFSET;
+                tri[k].sz = v->z + (float) (signed char) (v->shade >> 24) * SHADE_OFFSET;
+            } else {
+                tri[k].d = tri[k].sx = tri[k].sy = tri[k].sz = 0;
+            }
         }
         draw_clip_triangle(tri, double_sided);
     }
     current.texture = 0;
+    current.shadows = 0;
+    vertex_light = 0;
 }
 
 void r3d_draw(const r3d_vertex *vertices, int vertex_count, float dx, float dy, float dz, float yaw,

@@ -33,6 +33,7 @@
 #define CHECK_INTERVAL_MILLIS 200
 #define MAX_BUILDING_TILES 5
 #define DETAIL_DISTANCE 28.0f
+#define SHADOW_PIXEL_DISTANCE 24.0f
 
 // triangles of a chunk that share a texture
 typedef struct {
@@ -42,6 +43,8 @@ typedef struct {
     r3d_tvertex *v;
     int count;
     int capacity;
+    unsigned char *baked; // shadows looked up for each vertex, for far away
+    int baked_capacity;
 } batch;
 
 typedef struct {
@@ -53,6 +56,7 @@ typedef struct {
     vec3 box_max;
     unsigned int hash;
     int valid;
+    int baked;        // shadows of the vertices are up to date
 } chunk;
 
 typedef struct {
@@ -73,7 +77,6 @@ static struct {
     int force_rebuild;
     mesh scratch;
     mesh model;
-    mesh border;
     int border_width;
     int border_height;
     int use_art;      // the player's choice: game art or plain models
@@ -256,6 +259,7 @@ static r3d_tvertex *batch_reserve(chunk *c, int key, int double_sided, int detai
 
 static void clear_batches(chunk *c)
 {
+    c->baked = 0;
     for (int i = 0; i < c->batch_count; i++) {
         c->batches[i].count = 0;
     }
@@ -265,6 +269,7 @@ static void free_batches(chunk *c)
 {
     for (int i = 0; i < c->batch_count; i++) {
         free(c->batches[i].v);
+        free(c->batches[i].baked);
     }
     free(c->batches);
     c->batches = 0;
@@ -328,11 +333,15 @@ static float emit_model(chunk *c, const mesh *src, float dx, float dy, float dz,
         vec3 p[3];
         color_t base[3];
         float vertex_light[3];
+        float vertex_direct[3];
+        vec3 vertex_normal[3];
         for (int k = 0; k < 3; k++) {
             const r3d_vertex *s = &src->v[t * 3 + k];
             vec3 sn = src->vertex_normals[t * 3 + k];
             vec3 rsn = v3_normalize(v3(sn.x * ca + sn.z * sa, sn.y / height_scale, -sn.x * sa + sn.z * ca));
             vertex_light[k] = mesh_light_factor(rsn);
+            vertex_direct[k] = mesh_direct_light(rsn);
+            vertex_normal[k] = rsn;
             float x = s->x - pivot_x, z = s->z - pivot_z;
             p[k] = v3(x * ca + z * sa + pivot_x + dx, s->y * height_scale + dy, -x * sa + z * ca + pivot_z + dz);
             base[k] = s->color;
@@ -381,6 +390,7 @@ static float emit_model(chunk *c, const mesh *src, float dx, float dy, float dz,
             out[k].y = p[k].y;
             out[k].z = p[k].z;
             out[k].color = color_scale(base[k], vertex_light[k]);
+            out[k].shade = r3d_shade(vertex_direct[k], vertex_normal[k].x, vertex_normal[k].y, vertex_normal[k].z);
             if (use_art) {
                 out[k].u = uv[k][0];
                 out[k].v = uv[k][1];
@@ -396,7 +406,7 @@ static float emit_model(chunk *c, const mesh *src, float dx, float dy, float dz,
 }
 
 /** Adds one terrain triangle: game art projected straight down (vertical 0), or a pattern */
-static void emit_surface(chunk *c, vec3 a, vec3 b, vec3 d, color_t color, const art_projection *art,
+static void emit_surface(chunk *c, vec3 a, vec3 b, vec3 d, const color_t *colors, const art_projection *art,
     int pattern)
 {
     vec3 n = v3_normalize(v3_cross(v3_sub(b, a), v3_sub(d, a)));
@@ -410,11 +420,13 @@ static void emit_surface(chunk *c, vec3 a, vec3 b, vec3 d, color_t color, const 
     vec3 p[3] = { a, b, d };
     // the art is shaded for flat ground already: only slopes get extra light or shade
     float art_light = light / mesh_light_factor(v3(0, 1, 0));
+    unsigned int shade = r3d_shade(mesh_direct_light(n), n.x * 0.3f, n.y * 0.3f, n.z * 0.3f);
     for (int k = 0; k < 3; k++) {
         out[k].x = p[k].x;
         out[k].y = p[k].y;
         out[k].z = p[k].z;
-        out[k].color = color_scale(color, light);
+        out[k].shade = shade;
+        out[k].color = color_scale(colors[k], light);
         if (texture) {
             artmap_project(art, p[k], n, 0, &out[k].u, &out[k].v);
             out[k].light = art_light;
@@ -567,7 +579,7 @@ static color_t terrain_color(int x, int y, int grid_offset)
         return color_vary(0x8a8070, seed, 0.05f);
     }
     if (terrain & TERRAIN_TREE) {
-        return color_vary(color_scale(grass_color(), 0.8f), seed, 0.05f);
+        return color_vary(color_scale(grass_color(), 0.93f), seed, 0.05f);
     }
     if (terrain & TERRAIN_MEADOW) {
         c = scene.climate == CLIMATE_DESERT ? 0xa8a860 : 0x98aa52;
@@ -614,12 +626,43 @@ static int terrain_pattern(int grid_offset)
     return scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS;
 }
 
+/** Colour at a tile corner: blended with the tiles around it that look alike, for smooth ground */
+static color_t corner_color(int cx, int cy, int pattern, color_t own)
+{
+    int r = 0, g = 0, b = 0, count = 0;
+    for (int dy = -1; dy <= 0; dy++) {
+        for (int dx = -1; dx <= 0; dx++) {
+            int x = cx + dx, y = cy + dy;
+            if (!inside(x, y)) {
+                continue;
+            }
+            int grid_offset = offset_of(x, y);
+            if (terrain_pattern(grid_offset) != pattern) {
+                continue;
+            }
+            color_t c = terrain_color(x, y, grid_offset);
+            r += (c >> 16) & 0xff;
+            g += (c >> 8) & 0xff;
+            b += c & 0xff;
+            count++;
+        }
+    }
+    if (!count) {
+        return own;
+    }
+    return ((color_t) (r / count) << 16) | ((color_t) (g / count) << 8) | (color_t) (b / count);
+}
+
 static void add_terrain_tile(chunk *c, int x, int y)
 {
     int grid_offset = offset_of(x, y);
     tile_info *t = tile_at(x, y);
     color_t color = terrain_color(x, y, grid_offset);
     int pattern = terrain_pattern(grid_offset);
+    color_t corner[4] = {
+        corner_color(x, y, pattern, color), corner_color(x + 1, y, pattern, color),
+        corner_color(x + 1, y + 1, pattern, color), corner_color(x, y + 1, pattern, color)
+    };
     art_projection art;
     // the ground under a building is hidden by its model: a pattern is enough there
     int has_art = scene.art && !map_terrain_is(grid_offset, TERRAIN_BUILDING) &&
@@ -634,11 +677,13 @@ static void add_terrain_tile(chunk *c, int x, int y)
     vec3 p3 = v3((float) x, t->corner[3], (float) y + 1);
     // counter-clockwise seen from above: p0, p3, p2, p1
     if (t->corner[0] == t->corner[2]) {
-        emit_surface(c, p0, p3, p2, color, top_art, pattern);
-        emit_surface(c, p0, p2, p1, color, top_art, pattern);
+        const color_t first[3] = { corner[0], corner[3], corner[2] }, second[3] = { corner[0], corner[2], corner[1] };
+        emit_surface(c, p0, p3, p2, first, top_art, pattern);
+        emit_surface(c, p0, p2, p1, second, top_art, pattern);
     } else {
-        emit_surface(c, p0, p3, p1, color, top_art, pattern);
-        emit_surface(c, p1, p3, p2, color, top_art, pattern);
+        const color_t first[3] = { corner[0], corner[3], corner[1] }, second[3] = { corner[1], corner[3], corner[2] };
+        emit_surface(c, p0, p3, p1, first, top_art, pattern);
+        emit_surface(c, p1, p3, p2, second, top_art, pattern);
     }
     // skirts down to lower neighbours
     static const int DX[4] = {0, 1, 0, -1};
@@ -682,8 +727,9 @@ static void add_terrain_tile(chunk *c, int x, int y)
     }
     int skirt_pattern = map_terrain_is(grid_offset, TERRAIN_WATER) ? PATTERN_WATER : PATTERN_ROCK;
     for (int i = 0; i + 2 < m->count; i += 3) {
+        const color_t colors[3] = { m->v[i].color, m->v[i].color, m->v[i].color };
         emit_surface(c, v3(m->v[i].x, m->v[i].y, m->v[i].z), v3(m->v[i + 1].x, m->v[i + 1].y, m->v[i + 1].z),
-            v3(m->v[i + 2].x, m->v[i + 2].y, m->v[i + 2].z), m->v[i].color, 0, skirt_pattern);
+            v3(m->v[i + 2].x, m->v[i + 2].y, m->v[i + 2].z), colors, 0, skirt_pattern);
     }
 }
 
@@ -968,6 +1014,272 @@ static void update_chunk_bounds(chunk *c, int cx, int cy)
     c->box_max = hi;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Shadows. A height map of everything, SHADOW_CELLS cells per tile, is rasterized from the
+// chunks' triangles. From it comes the shadow map the rasterizer uses: for each cell the height
+// below which the sun is hidden, and the average height around it (for ambient occlusion).
+
+#define SHADOW_CELLS 8
+#define SHADOW_REACH 6   // tiles the triangles of a chunk may stick out of it
+#define AO_RADIUS 3      // cells
+#define SHADOW_FLOOR (-0.5f)
+
+static struct {
+    float *height;
+    float *map;   // 2 floats a cell: sun height, surroundings
+    float *temp;
+    float *tile_max; // 2 floats a tile: highest of both values over the tile and around it
+    int width;    // cells
+    int depth;    // cells
+    int valid;
+    int x0, z0, x1, z1; // tiles to update: [x0, x1) x [z0, z1)
+} shadows;
+
+static int shadow_alloc(void)
+{
+    int width = scene.width * SHADOW_CELLS, depth = scene.height * SHADOW_CELLS;
+    if (width != shadows.width || depth != shadows.depth || !shadows.height) {
+        free(shadows.height);
+        free(shadows.map);
+        free(shadows.temp);
+        free(shadows.tile_max);
+        size_t cells = (size_t) width * depth;
+        shadows.height = malloc(cells * sizeof(float));
+        shadows.map = malloc(cells * 2 * sizeof(float));
+        shadows.temp = malloc(cells * sizeof(float));
+        shadows.tile_max = malloc((size_t) scene.width * scene.height * 2 * sizeof(float));
+        shadows.width = width;
+        shadows.depth = depth;
+        shadows.valid = 0;
+        if (!shadows.height || !shadows.map || !shadows.temp || !shadows.tile_max) {
+            free(shadows.height);
+            free(shadows.map);
+            free(shadows.temp);
+            free(shadows.tile_max);
+            shadows.height = shadows.map = shadows.temp = shadows.tile_max = 0;
+            shadows.width = shadows.depth = 0;
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void shadow_mark(int x0, int z0, int x1, int z1)
+{
+    if (shadows.x1 <= shadows.x0) {
+        shadows.x0 = x0;
+        shadows.z0 = z0;
+        shadows.x1 = x1;
+        shadows.z1 = z1;
+        return;
+    }
+    shadows.x0 = x0 < shadows.x0 ? x0 : shadows.x0;
+    shadows.z0 = z0 < shadows.z0 ? z0 : shadows.z0;
+    shadows.x1 = x1 > shadows.x1 ? x1 : shadows.x1;
+    shadows.z1 = z1 > shadows.z1 ? z1 : shadows.z1;
+}
+
+/** Rasterizes the triangles of a chunk into the height map, inside cells [x0, x1) x [z0, z1) */
+static void shadow_raster_chunk(const chunk *c, int x0, int z0, int x1, int z1)
+{
+    const float cells = (float) SHADOW_CELLS;
+    float rx0 = (float) x0 / cells, rz0 = (float) z0 / cells, rx1 = (float) x1 / cells, rz1 = (float) z1 / cells;
+    if (c->box_max.x < rx0 || c->box_min.x > rx1 || c->box_max.z < rz0 || c->box_min.z > rz1) {
+        return;
+    }
+    for (int b = 0; b < c->batch_count; b++) {
+        const batch *tb = &c->batches[b];
+        for (int t = 0; t + 2 < tb->count; t += 3) {
+            const r3d_tvertex *a = &tb->v[t], *bv = &tb->v[t + 1], *cv = &tb->v[t + 2];
+            float min_x = fminf(a->x, fminf(bv->x, cv->x)), max_x = fmaxf(a->x, fmaxf(bv->x, cv->x));
+            float min_z = fminf(a->z, fminf(bv->z, cv->z)), max_z = fmaxf(a->z, fmaxf(bv->z, cv->z));
+            if (max_x < rx0 || min_x > rx1 || max_z < rz0 || min_z > rz1) {
+                continue;
+            }
+            float area = (bv->x - a->x) * (cv->z - a->z) - (cv->x - a->x) * (bv->z - a->z);
+            int i0 = (int) ceilf(min_x * cells - 0.5f), i1 = (int) floorf(max_x * cells - 0.5f);
+            int j0 = (int) ceilf(min_z * cells - 0.5f), j1 = (int) floorf(max_z * cells - 0.5f);
+            if (area > -1e-7f && area < 1e-7f) {
+                continue; // standing straight up: the tops cover it
+            }
+            if (i0 > i1 || j0 > j1) {
+                // smaller than a cell: posts, heads, small things still cast a little shadow
+                int i = (int) ((a->x + bv->x + cv->x) * (cells / 3)), j = (int) ((a->z + bv->z + cv->z) * (cells / 3));
+                if (i >= x0 && i < x1 && j >= z0 && j < z1) {
+                    float top = fmaxf(a->y, fmaxf(bv->y, cv->y));
+                    float *h = &shadows.height[j * shadows.width + i];
+                    if (*h < top) {
+                        *h = top;
+                    }
+                }
+                continue;
+            }
+            i0 = i0 < x0 ? x0 : i0;
+            j0 = j0 < z0 ? z0 : j0;
+            i1 = i1 >= x1 ? x1 - 1 : i1;
+            j1 = j1 >= z1 ? z1 - 1 : j1;
+            float inv_area = 1.0f / area;
+            for (int j = j0; j <= j1; j++) {
+                float pz = (j + 0.5f) / cells;
+                float *row = &shadows.height[j * shadows.width];
+                for (int i = i0; i <= i1; i++) {
+                    float px = (i + 0.5f) / cells;
+                    // barycentric weights of b and c
+                    float wb = ((px - a->x) * (cv->z - a->z) - (cv->x - a->x) * (pz - a->z)) * inv_area;
+                    float wc = ((bv->x - a->x) * (pz - a->z) - (px - a->x) * (bv->z - a->z)) * inv_area;
+                    if (wb < -0.001f || wc < -0.001f || wb + wc > 1.001f) {
+                        continue;
+                    }
+                    float y = a->y + (bv->y - a->y) * wb + (cv->y - a->y) * wc;
+                    if (row[i] < y) {
+                        row[i] = y;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Remakes the height map in tiles [x0, x1) x [z0, z1) from all chunks that may reach there */
+static void shadow_raster_region(int x0, int z0, int x1, int z1)
+{
+    int i0 = x0 * SHADOW_CELLS, j0 = z0 * SHADOW_CELLS, i1 = x1 * SHADOW_CELLS, j1 = z1 * SHADOW_CELLS;
+    for (int j = j0; j < j1; j++) {
+        for (int i = i0; i < i1; i++) {
+            shadows.height[j * shadows.width + i] = SHADOW_FLOOR;
+        }
+    }
+    int cx0 = (x0 - SHADOW_REACH) / CHUNK_SIZE, cz0 = (z0 - SHADOW_REACH) / CHUNK_SIZE;
+    int cx1 = (x1 - 1) / CHUNK_SIZE, cz1 = (z1 - 1) / CHUNK_SIZE;
+    cx0 = cx0 < 0 ? 0 : cx0;
+    cz0 = cz0 < 0 ? 0 : cz0;
+    for (int cz = cz0; cz <= cz1 && cz < scene.chunks_y; cz++) {
+        for (int cx = cx0; cx <= cx1 && cx < scene.chunks_x; cx++) {
+            shadow_raster_chunk(&scene.chunks[cz * scene.chunks_x + cx], i0, j0, i1, j1);
+        }
+    }
+}
+
+/** Remakes the shadow map in tiles [x0, x1) x [z0, z1) from the height map */
+static void shadow_compute(int x0, int z0, int x1, int z1)
+{
+    int w = shadows.width, d = shadows.depth;
+    int i0 = x0 * SHADOW_CELLS, j0 = z0 * SHADOW_CELLS, i1 = x1 * SHADOW_CELLS, j1 = z1 * SHADOW_CELLS;
+    const float *h = shadows.height;
+    float *map = shadows.map;
+    // sun heights: step one cell along x towards the sun, and part of a cell along z
+    vec3 sun = mesh_sun_direction();
+    int step_i = sun.x < 0 ? -1 : 1;
+    float step_j = fabsf(sun.z / sun.x);
+    int dj = sun.z < 0 ? -1 : 1;
+    float rise = fabsf(sun.y / sun.x) / SHADOW_CELLS;
+    if (step_j > 1) {
+        step_j = 1;
+    }
+    for (int n = 0; n < i1 - i0; n++) {
+        int i = step_i < 0 ? i0 + n : i1 - 1 - n;
+        int prev = i + step_i;
+        for (int j = j0; j < j1; j++) {
+            float sun_height = SHADOW_FLOOR - 100;
+            if (prev >= 0 && prev < w) {
+                int jn = j + dj;
+                jn = jn < 0 ? 0 : (jn >= d ? d - 1 : jn);
+                int a = j * w + prev, b = jn * w + prev;
+                float ha = h[a] > map[a * 2] ? h[a] : map[a * 2];
+                float hb = h[b] > map[b * 2] ? h[b] : map[b * 2];
+                sun_height = ha + (hb - ha) * step_j - rise;
+            }
+            map[(j * w + i) * 2] = sun_height;
+        }
+    }
+    // surroundings: a box blur of the heights, first along x, then along z
+    int jb0 = j0 - AO_RADIUS < 0 ? 0 : j0 - AO_RADIUS, jb1 = j1 + AO_RADIUS > d ? d : j1 + AO_RADIUS;
+    const float inv = 1.0f / (2 * AO_RADIUS + 1);
+    for (int j = jb0; j < jb1; j++) {
+        const float *row = &h[j * w];
+        for (int i = i0; i < i1; i++) {
+            float sum = 0;
+            for (int k = -AO_RADIUS; k <= AO_RADIUS; k++) {
+                int ii = i + k < 0 ? 0 : (i + k >= w ? w - 1 : i + k);
+                sum += row[ii];
+            }
+            shadows.temp[j * w + i] = sum * inv;
+        }
+    }
+    for (int j = j0; j < j1; j++) {
+        for (int i = i0; i < i1; i++) {
+            float sum = 0;
+            for (int k = -AO_RADIUS; k <= AO_RADIUS; k++) {
+                int jj = j + k < jb0 ? jb0 : (j + k >= jb1 ? jb1 - 1 : j + k);
+                sum += shadows.temp[jj * w + i];
+            }
+            map[(j * w + i) * 2 + 1] = sum * inv;
+        }
+    }
+    // the highest values of each tile, with a cell around it for bilinear lookups
+    for (int tz = z0; tz < z1; tz++) {
+        for (int tx = x0; tx < x1; tx++) {
+            float max_sun = -1e9f, max_around = -1e9f;
+            int ci0 = tx * SHADOW_CELLS - 1, cj0 = tz * SHADOW_CELLS - 1;
+            for (int j = cj0; j <= cj0 + SHADOW_CELLS + 1; j++) {
+                int jj = j < 0 ? 0 : (j >= d ? d - 1 : j);
+                for (int i = ci0; i <= ci0 + SHADOW_CELLS + 1; i++) {
+                    int ii = i < 0 ? 0 : (i >= w ? w - 1 : i);
+                    const float *cell = &map[(jj * w + ii) * 2];
+                    max_sun = cell[0] > max_sun ? cell[0] : max_sun;
+                    max_around = cell[1] > max_around ? cell[1] : max_around;
+                }
+            }
+            shadows.tile_max[(tz * scene.width + tx) * 2] = max_sun;
+            shadows.tile_max[(tz * scene.width + tx) * 2 + 1] = max_around;
+        }
+    }
+}
+
+static void shadow_update(void)
+{
+    if (!shadow_alloc()) {
+        return;
+    }
+    if (!shadows.valid) {
+        shadows.x0 = shadows.z0 = 0;
+        shadows.x1 = scene.width;
+        shadows.z1 = scene.height;
+    }
+    if (shadows.x1 <= shadows.x0 || shadows.z1 <= shadows.z0) {
+        return;
+    }
+    int x0 = shadows.x0 < 0 ? 0 : shadows.x0, z0 = shadows.z0 < 0 ? 0 : shadows.z0;
+    int x1 = shadows.x1 > scene.width ? scene.width : shadows.x1;
+    int z1 = shadows.z1 > scene.height ? scene.height : shadows.z1;
+    shadow_raster_region(x0, z0, x1, z1);
+    // shadows fall a few tiles away from what casts them
+    const int fall = 5;
+    x0 = x0 - fall < 0 ? 0 : x0 - fall;
+    z0 = z0 - fall < 0 ? 0 : z0 - fall;
+    x1 = x1 + fall > scene.width ? scene.width : x1 + fall;
+    z1 = z1 + fall > scene.height ? scene.height : z1 + fall;
+    shadow_compute(x0, z0, x1, z1);
+    for (int cz = z0 / CHUNK_SIZE; cz <= (z1 - 1) / CHUNK_SIZE && cz < scene.chunks_y; cz++) {
+        for (int cx = x0 / CHUNK_SIZE; cx <= (x1 - 1) / CHUNK_SIZE && cx < scene.chunks_x; cx++) {
+            scene.chunks[cz * scene.chunks_x + cx].baked = 0;
+        }
+    }
+    // triangles may stick into the chunks below and right of their own
+    for (int cz = (z0 - SHADOW_REACH) / CHUNK_SIZE; cz < z0 / CHUNK_SIZE; cz++) {
+        for (int cx = 0; cz >= 0 && cx < scene.chunks_x; cx++) {
+            scene.chunks[cz * scene.chunks_x + cx].baked = 0;
+        }
+    }
+    for (int cx = (x0 - SHADOW_REACH) / CHUNK_SIZE; cx >= 0 && cx < x0 / CHUNK_SIZE; cx++) {
+        for (int cz = 0; cz < scene.chunks_y; cz++) {
+            scene.chunks[cz * scene.chunks_x + cx].baked = 0;
+        }
+    }
+    shadows.valid = 1;
+    shadows.x0 = shadows.z0 = shadows.x1 = shadows.z1 = 0;
+}
+
 static unsigned int compute_chunk_hash(int cx, int cy)
 {
     unsigned int h = 0x12345u + (unsigned int) scene.climate;
@@ -1007,19 +1319,28 @@ static void reset_chunks(void)
     }
 }
 
+// the land around the map
+static chunk border_chunk;
+
 static void build_border(void)
 {
-    mesh_clear(&scene.border);
-    mesh_clear(&scene.scratch);
+    clear_batches(&border_chunk);
     float w = (float) scene.width, h = (float) scene.height;
-    const float far = 400;
+    // texel coordinates must stay below 32768 (64 texels a unit)
+    const float far = 300;
     const float y = -0.3f;
-    color_t c = scene.climate == CLIMATE_DESERT ? 0x9a8a64 : 0x4f6a3a;
-    mesh_flat(&scene.scratch, -far, -far, w + far, 0, y, c);
-    mesh_flat(&scene.scratch, -far, h, w + far, h + far, y, c);
-    mesh_flat(&scene.scratch, -far, 0, 0, h, y, c);
-    mesh_flat(&scene.scratch, w, 0, w + far, h, y, c);
-    mesh_emit(&scene.border, &scene.scratch, 0, 0, 0, 0, 0, 0);
+    color_t c = color_scale(grass_color(), 0.82f);
+    int pattern = scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS;
+    const color_t colors[3] = { c, c, c };
+    const float quads[4][4] = { { -far, -far, w + far, 0 }, { -far, h, w + far, h + far }, { -far, 0, 0, h },
+        { w, 0, w + far, h } };
+    for (int i = 0; i < 4; i++) {
+        vec3 a = v3(quads[i][0], y, quads[i][1]), b = v3(quads[i][2], y, quads[i][1]);
+        vec3 d = v3(quads[i][2], y, quads[i][3]), e = v3(quads[i][0], y, quads[i][3]);
+        // counter-clockwise seen from above
+        emit_surface(&border_chunk, a, e, d, colors, 0, pattern);
+        emit_surface(&border_chunk, a, d, b, colors, 0, pattern);
+    }
     scene.border_width = scene.width;
     scene.border_height = scene.height;
 }
@@ -1065,9 +1386,11 @@ void scene3d_update(void)
         scene.chunks_x = (width + CHUNK_SIZE - 1) / CHUNK_SIZE;
         scene.chunks_y = (height + CHUNK_SIZE - 1) / CHUNK_SIZE;
         reset_chunks();
+        shadows.valid = 0;
         scene.force_rebuild = 0;
     }
-    if (scene.border_width != scene.width || scene.border_height != scene.height || resized) {
+    if (scene.border_width != scene.width || scene.border_height != scene.height || resized ||
+        !border_chunk.batch_count) {
         build_border();
     }
     int any_dirty = 0;
@@ -1079,6 +1402,8 @@ void scene3d_update(void)
                 c->valid = 0;
                 c->hash = h;
                 any_dirty = 1;
+                shadow_mark(cx * CHUNK_SIZE, cy * CHUNK_SIZE, (cx + 1) * CHUNK_SIZE + SHADOW_REACH,
+                    (cy + 1) * CHUNK_SIZE + SHADOW_REACH);
             }
         }
     }
@@ -1104,6 +1429,7 @@ void scene3d_update(void)
             }
         }
     }
+    shadow_update();
     // tile tops of unchanged chunks were reset by compute_heights(): restore them
     for (int i = 1; i <= building_get_highest_id(); i++) {
         building *b = building_get(i);
@@ -1257,6 +1583,7 @@ static int draw_sprite(int key, int is_enemy, vec3 position, vec3 eye)
         v[i].v = cv[k];
         v[i].color = 0;
         v[i].light = 1;
+        v[i].shade = 0;
     }
     r3d_draw_textured(v, 6, texture, R3D_TEXTURE_ALPHA_TEST, 0, 0, 0, 0, 1);
     return 1;
@@ -1375,6 +1702,27 @@ static int compare_chunk_order(const void *a, const void *b)
     return da < db ? -1 : (da > db ? 1 : 0);
 }
 
+/** Looks up the shadows of each vertex of a chunk once: cheaper than the shadow map far away */
+static void bake_shadows(chunk *c)
+{
+    for (int b = 0; b < c->batch_count; b++) {
+        batch *tb = &c->batches[b];
+        if (tb->count > tb->baked_capacity) {
+            unsigned char *baked = realloc(tb->baked, (size_t) tb->capacity);
+            if (!baked) {
+                continue;
+            }
+            tb->baked = baked;
+            tb->baked_capacity = tb->capacity;
+        }
+        for (int i = 0; i < tb->count; i++) {
+            const r3d_tvertex *v = &tb->v[i];
+            tb->baked[i] = (unsigned char) (r3d_shadow_at(v->x, v->y, v->z, v->shade) * 255.0f + 0.5f);
+        }
+    }
+    c->baked = 1;
+}
+
 void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
 {
     if (!scene.width) {
@@ -1407,25 +1755,41 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
     }
     qsort(order, count, sizeof(chunk_order), compare_chunk_order);
     int phase = (int) (time_get_millis() / 60);
+    r3d_set_shadow_map(shadows.valid ? shadows.map : 0, shadows.width, shadows.depth, (float) SHADOW_CELLS,
+        shadows.tile_max);
     for (int i = 0; i < count; i++) {
         chunk *c = &scene.chunks[order[i].index];
         if (c->geometry.count) {
             r3d_draw(c->geometry.v, c->geometry.count, 0, 0, 0, 0, 0);
         }
+        // shadows: looked up for each pixel nearby, for each vertex far away
+        int near = order[i].distance < SHADOW_PIXEL_DISTANCE;
+        int baked = !near && shadows.valid;
+        if (baked && !c->baked) {
+            bake_shadows(c);
+        }
+        r3d_use_shadows(near);
         for (int b = 0; b < c->batch_count; b++) {
             const batch *tb = &c->batches[b];
             // small detail is only drawn near the camera
             if (tb->count && (!tb->detail || order[i].distance < DETAIL_DISTANCE)) {
+                if (baked && tb->baked_capacity >= tb->count) {
+                    r3d_set_vertex_light(tb->baked);
+                }
                 r3d_draw_textured(tb->v, tb->count, texture3d_get(tb->key), R3D_TEXTURE_FALLBACK, 0, 0, 0, 0,
                     tb->double_sided);
             }
         }
+        r3d_use_shadows(0);
         int cx = order[i].index % scene.chunks_x;
         int cy = order[i].index / scene.chunks_x;
         // walkers far away are too small to see
         draw_chunk_dynamic(cx, cy, draw_figures && order[i].distance < 70, phase, eye);
     }
-    r3d_draw(scene.border.v, scene.border.count, 0, 0, 0, 0, 0);
+    for (int b = 0; b < border_chunk.batch_count; b++) {
+        const batch *tb = &border_chunk.batches[b];
+        r3d_draw_textured(tb->v, tb->count, texture3d_get(tb->key), R3D_TEXTURE_FALLBACK, 0, 0, 0, 0, 0);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1529,7 +1893,7 @@ void scene3d_free(void)
     }
     mesh_free(&scene.scratch);
     mesh_free(&scene.model);
-    mesh_free(&scene.border);
+    free_batches(&border_chunk);
     for (int i = 0; i < MAX_CACHED_FIGURES; i++) {
         mesh_free(&figure_cache.model[i]);
         figure_cache.key[i] = 0;
@@ -1539,6 +1903,14 @@ void scene3d_free(void)
     scene.border_width = scene.border_height = 0;
     reset_fit_cache();
     free_batches(&preview_chunk);
+    free(shadows.height);
+    free(shadows.map);
+    free(shadows.temp);
+    free(shadows.tile_max);
+    shadows.height = shadows.map = shadows.temp = shadows.tile_max = 0;
+    shadows.width = shadows.depth = 0;
+    shadows.valid = 0;
+    r3d_set_shadow_map(0, 0, 0, 0, 0);
     texture3d_free();
 }
 

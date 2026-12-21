@@ -101,6 +101,12 @@ void mesh_emit_yaw(mesh *dst, const mesh *src, float dx, float dy, float dz, flo
 /** Brightness the sun gives a face with the given normal (about 0.5 to 1.1) */
 float mesh_light_factor(vec3 normal);
 
+/** The share of mesh_light_factor() that comes straight from the sun (what a shadow takes away) */
+float mesh_direct_light(vec3 normal);
+
+/** Direction towards the sun */
+vec3 mesh_sun_direction(void);
+
 /** Lit colour of a face with the given normal */
 color_t mesh_light(color_t color, vec3 normal);
 

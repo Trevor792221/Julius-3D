@@ -3,15 +3,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define AMBIENT 0.52f
-#define DIFFUSE 0.58f
+#define AMBIENT 0.5f
+#define DIFFUSE 0.64f
 
 static vec3 sun_direction(void)
 {
     static vec3 sun;
     static int initialized;
     if (!initialized) {
-        sun = v3_normalize(v3(-0.45f, 0.85f, 0.30f));
+        sun = v3_normalize(v3(-0.5f, 0.74f, 0.36f));
         initialized = 1;
     }
     return sun;
@@ -130,6 +130,20 @@ color_t color_vary(color_t c, unsigned int seed, float amount)
     return ((color_t) clamp255(((c >> 16) & 0xff) * fr) << 16) |
         ((color_t) clamp255(((c >> 8) & 0xff) * fg) << 8) |
         (color_t) clamp255((c & 0xff) * f);
+}
+
+vec3 mesh_sun_direction(void)
+{
+    return sun_direction();
+}
+
+float mesh_direct_light(vec3 normal)
+{
+    float d = v3_dot(normal, sun_direction());
+    if (d <= 0) {
+        return 0;
+    }
+    return DIFFUSE * d / mesh_light_factor(normal);
 }
 
 float mesh_light_factor(vec3 normal)
