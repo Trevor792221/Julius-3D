@@ -38,6 +38,10 @@ int model_has_picture_colors(building_type type)
         case BUILDING_SHIPYARD:
         case BUILDING_DOCK:
         case BUILDING_WHARF:
+        case BUILDING_TRIUMPHAL_ARCH:
+        case BUILDING_SMALL_STATUE:
+        case BUILDING_MEDIUM_STATUE:
+        case BUILDING_LARGE_STATUE:
         case BUILDING_WAREHOUSE:
         case BUILDING_WAREHOUSE_SPACE:
         case BUILDING_MARKET:
@@ -90,7 +94,7 @@ float model_building_height(const building *b)
         case BUILDING_COLOSSEUM: return 2.3f;
         case BUILDING_TOWER: case BUILDING_GATEHOUSE: return 1.75f;
         case BUILDING_ORACLE: return 1.2f;
-        case BUILDING_TRIUMPHAL_ARCH: return 1.8f;
+        case BUILDING_TRIUMPHAL_ARCH: return 2.15f;
         case BUILDING_LARGE_TEMPLE_CERES: case BUILDING_LARGE_TEMPLE_NEPTUNE:
         case BUILDING_LARGE_TEMPLE_MERCURY: case BUILDING_LARGE_TEMPLE_MARS:
         case BUILDING_LARGE_TEMPLE_VENUS:
