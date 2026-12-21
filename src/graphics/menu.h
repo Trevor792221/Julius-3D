@@ -11,6 +11,7 @@ typedef struct {
     void (*left_click_handler)(int param);
     int parameter;
     int hidden;
+    const char *custom_text; // optional plain-text label used instead of the language text
 } menu_item;
 
 typedef struct {

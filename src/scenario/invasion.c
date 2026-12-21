@@ -10,6 +10,7 @@
 #include "figure/name.h"
 #include "game/difficulty.h"
 #include "game/time.h"
+#include "game/trainer.h"
 #include "map/grid.h"
 #include "map/terrain.h"
 #include "scenario/data.h"
@@ -188,10 +189,15 @@ static void determine_formations(int num_soldiers, int *num_formations, int sold
     }
 }
 
+static int force_next_invasion;
+
 static int start_invasion(int enemy_type, int amount, int invasion_point, int attack_type, int invasion_id)
 {
     if (amount <= 0) {
         return -1;
+    }
+    if (game_trainer_is_enabled(TRAINER_TOGGLE_NO_INVASIONS) && !force_next_invasion) {
+        return 0;
     }
     int formations_per_type[3];
     int soldiers_per_formation[3][4];
@@ -425,7 +431,9 @@ int scenario_invasion_start_from_caesar(int size)
 void scenario_invasion_start_from_cheat(void)
 {
     int enemy_id = scenario.enemy_id;
+    force_next_invasion = 1;
     int grid_offset = start_invasion(ENEMY_ID_TO_ENEMY_TYPE[enemy_id], 150, 8, FORMATION_ATTACK_FOOD_CHAIN, 23);
+    force_next_invasion = 0;
     if (grid_offset) {
         if (ENEMY_ID_TO_ENEMY_TYPE[enemy_id] > 4) {
             city_message_post(1, MESSAGE_ENEMY_ARMY_ATTACK, data.last_internal_invasion_id, grid_offset);

@@ -6,6 +6,7 @@
 #include "core/calc.h"
 #include "game/difficulty.h"
 #include "game/time.h"
+#include "game/trainer.h"
 
 #define MAX_HOUSE_LEVELS 20
 
@@ -88,6 +89,9 @@ void city_finance_process_sundry(int cost)
 
 void city_finance_process_construction(int cost)
 {
+    if (game_trainer_is_enabled(TRAINER_TOGGLE_FREE_CONSTRUCTION)) {
+        return;
+    }
     city_data.finance.treasury -= cost;
     city_data.finance.this_year.expenses.construction += cost;
 }

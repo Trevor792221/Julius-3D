@@ -69,11 +69,11 @@ android {
     ndkVersion "28.1.13356709"
 
     defaultConfig {
-        applicationId "com.github.bvschaik.julius"
+        applicationId "com.github.bvschaik.julius.trainer"
         minSdkVersion 21
         targetSdkVersion 36
 
-        versionName getVersion.versionName
+        versionName getVersion.versionName + "-trainer"
         versionCode getVersion.versionCode
 
         externalNativeBuild {
@@ -106,7 +106,7 @@ android {
     buildTypes {
         debug {
             ext.alwaysUpdateBuildId = false
-            applicationIdSuffix ".debug"
+            // no ".debug" suffix: the trainer build has its own application id
         }
         release {
             minifyEnabled false

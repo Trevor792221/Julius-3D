@@ -55,6 +55,8 @@ typedef enum {
     // utility windows
     WINDOW_SELECT_LIST,
     WINDOW_NUMERIC_INPUT,
+    // trainer / mod menu
+    WINDOW_TRAINER,
     // editor
     WINDOW_EDITOR_MAP,
     WINDOW_EDITOR_TOP_MENU,

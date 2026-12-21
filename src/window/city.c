@@ -14,6 +14,7 @@
 #include "game/settings.h"
 #include "game/state.h"
 #include "game/time.h"
+#include "game/trainer.h"
 #include "graphics/graphics.h"
 #include "graphics/lang_text.h"
 #include "graphics/panel.h"
@@ -31,6 +32,7 @@
 #include "widget/sidebar/military.h"
 #include "window/advisors.h"
 #include "window/file_dialog.h"
+#include "window/trainer.h"
 
 static void draw_background(void)
 {
@@ -201,6 +203,11 @@ static void set_construction_building_type(building_type type)
 
 static void handle_hotkeys(const hotkeys *h)
 {
+    if (game_trainer_consume_window_request() && !building_construction_in_progress()) {
+        exit_military_command();
+        window_trainer_show();
+        return;
+    }
     if (h->toggle_pause) {
         toggle_pause();
     }

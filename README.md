@@ -1,3 +1,61 @@
+# Julius Trainer (Caesar III mod menu)
+
+This repository is a fork of [Julius v1.8.0](https://github.com/bvschaik/julius/wiki/Julius-release),
+the open-source Caesar III engine, with a **built-in trainer / mod menu** added. It builds for
+Android (APK), Windows and Linux. Like Julius, it still needs the original Caesar III game files.
+
+## Opening the trainer
+
+- **Android / touch:** tap **Options** in the top menu bar, then **Trainer / mod menu (F11)**.
+- **Desktop:** press **F11** in the city view (press it again to close), or use the same Options menu entry.
+
+The game is paused while the trainer is open.
+
+## Features
+
+| Actions (one-shot) | Toggles (stay on until switched off) |
+| --- | --- |
+| Add 1,000 / 10,000 / 100,000 Dn to the treasury | Infinite money (treasury kept at 50,000 Dn or more) |
+| Add 5,000 Dn to your personal savings | Free construction |
+| Max all ratings (culture, prosperity, peace, favor) | Lock all ratings at 100 |
+| Please all gods | Happy citizens (sentiment 100, no crime) |
+| Fill all granaries with food (wheat, vegetables, fruit, meat) | Perfect health (no plague) |
+| Stock all warehouses (pottery, furniture, oil, wine, marble, weapons, timber, iron) | Happy gods (no wrath) |
+| Unlock all buildings | No fires or collapses |
+| Kill all enemies on the map | No invasions (scheduled, Caesar's legions, uprisings) |
+| Start an invasion | Turn all toggles ON / OFF |
+| Win the mission now | |
+
+Notes:
+- Toggles last for the current session. They are not stored in save games and reset when the game restarts.
+- Saved games stay compatible with normal Julius and Caesar III.
+- Money added by the trainer is also counted in the game's internal "cheated money" counter, as the original cheat did.
+
+## Getting the builds
+
+Every push runs the **Build Julius Trainer** workflow (GitHub → **Actions** tab). Open the latest
+successful run and download an artifact:
+
+- `julius-trainer-android`: `julius-trainer-android.apk`. Install it on your phone (allow installs from
+  unknown sources). It installs **next to** the official Julius app (app id `com.github.bvschaik.julius.trainer`,
+  shown as "Julius Trainer"). On first start, select the folder that holds your Caesar III files.
+- `julius-trainer-windows-64bit`: `julius-trainer.exe` plus the SDL DLLs. Put them in your Caesar III folder.
+- `julius-trainer-linux-x64`: `julius-trainer` binary (needs SDL2 and SDL2_mixer installed).
+
+The APK is a debug-signed build, and each CI run signs it with a different key. If Android refuses
+to install a newer APK over an older one, uninstall the old one first. Your saves stay in your
+Caesar III folder.
+
+## Code
+
+- `src/game/trainer.c`: trainer logic (actions and per-tick toggles)
+- `src/window/trainer.c`: the trainer window
+- `test/trainer/trainer_test.c`: automated checks that load real saves and verify every action/toggle (`ctest`)
+
+The original Julius README follows.
+
+---
+
 # Julius ![](res/julius_48.png)
 
 [![Github Actions](https://github.com/bvschaik/julius/workflows/Build%20Julius/badge.svg)](https://github.com/bvschaik/julius/actions)

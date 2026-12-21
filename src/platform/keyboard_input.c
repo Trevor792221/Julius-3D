@@ -1,6 +1,7 @@
 #include "keyboard_input.h"
 
 #include "game/cheats.h"
+#include "game/trainer.h"
 #include "game/system.h"
 #include "input/hotkey.h"
 #include "input/keys.h"
@@ -286,6 +287,11 @@ void platform_handle_key_down(SDL_KeyboardEvent *event)
     key_type key = get_key_from_scancode(event->keysym.scancode);
     key_modifier_type mod = get_modifier(event->keysym.mod);
     hotkey_key_pressed(key, mod, event->repeat);
+
+    // trainer / mod menu: F11 opens or closes it in the city view
+    if (!event->repeat && event->keysym.sym == SDLK_F11) {
+        game_trainer_request_window();
+    }
 
     // handle cheats: special case since they ARE layout dependent
     if (!event->repeat && is_alt_down(event)) {

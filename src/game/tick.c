@@ -34,6 +34,7 @@
 #include "game/file.h"
 #include "game/settings.h"
 #include "game/time.h"
+#include "game/trainer.h"
 #include "game/tutorial.h"
 #include "game/undo.h"
 #include "map/desirability.h"
@@ -175,6 +176,7 @@ void game_tick_run(void)
     random_generate_next();
     game_undo_reduce_time_available();
     advance_tick();
+    game_trainer_on_tick();
     figure_action_handle();
     scenario_earthquake_process();
     scenario_gladiator_revolt_process();

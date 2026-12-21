@@ -4,10 +4,30 @@
 #include "graphics/graphics.h"
 #include "graphics/lang_text.h"
 #include "graphics/panel.h"
+#include "graphics/text.h"
 
 #define TOP_MENU_BASE_X_OFFSET 10
 #define MENU_BASE_TEXT_Y_OFFSET 6
 #define MENU_ITEM_HEIGHT 20
+
+static int menu_item_width(const menu_item *item, font_t font)
+{
+    if (item->custom_text) {
+        return text_get_width((const uint8_t *) item->custom_text, font);
+    }
+    return lang_text_get_width(item->text_group, item->text_number, font);
+}
+
+static void menu_item_draw(const menu_item *item, int x, int y, font_t font, color_t color)
+{
+    if (item->custom_text) {
+        text_draw((const uint8_t *) item->custom_text, x, y, font, color);
+    } else if (color) {
+        lang_text_draw_colored(item->text_group, item->text_number, x, y, font, color);
+    } else {
+        lang_text_draw(item->text_group, item->text_number, x, y, font);
+    }
+}
 
 void menu_bar_draw(menu_bar_item *items, int num_items, int max_width)
 {
@@ -58,8 +78,7 @@ static void calculate_menu_dimensions(menu_bar_item *menu)
         if (sub->hidden) {
             continue;
         }
-        int width_pixels = lang_text_get_width(
-            sub->text_group, sub->text_number, FONT_NORMAL_BLACK);
+        int width_pixels = menu_item_width(sub, FONT_NORMAL_BLACK);
         if (width_pixels > max_width) {
             max_width = width_pixels;
         }
@@ -86,11 +105,9 @@ void menu_draw(menu_bar_item *menu, int focus_item_id)
         if (i == focus_item_id - 1) {
             graphics_fill_rect(menu->x_start, y_offset - 4,
                 BLOCK_SIZE * menu->calculated_width_blocks, 20, COLOR_BLACK);
-            lang_text_draw_colored(sub->text_group, sub->text_number,
-                menu->x_start + 8, y_offset, FONT_NORMAL_PLAIN, COLOR_FONT_ORANGE);
+            menu_item_draw(sub, menu->x_start + 8, y_offset, FONT_NORMAL_PLAIN, COLOR_FONT_ORANGE);
         } else {
-            lang_text_draw(sub->text_group, sub->text_number,
-                menu->x_start + 8, y_offset, FONT_NORMAL_BLACK);
+            menu_item_draw(sub, menu->x_start + 8, y_offset, FONT_NORMAL_BLACK, 0);
         }
         y_offset += MENU_ITEM_HEIGHT;
     }
@@ -134,8 +151,7 @@ void menu_update_text(menu_bar_item *menu, int index, int text_number)
 {
     menu->items[index].text_number = text_number;
     if (menu->calculated_width_blocks > 0) {
-        int item_width = lang_text_get_width(
-            menu->items[index].text_group, text_number, FONT_NORMAL_BLACK);
+        int item_width = menu_item_width(&menu->items[index], FONT_NORMAL_BLACK);
         int blocks = (item_width + 8) / BLOCK_SIZE + 1;
         if (blocks > menu->calculated_width_blocks) {
             menu->calculated_width_blocks = blocks;
