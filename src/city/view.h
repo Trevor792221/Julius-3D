@@ -48,6 +48,18 @@ void city_view_rotate_left(void);
 
 void city_view_rotate_right(void);
 
+/**
+ * Rotating the map starts a short animation. While it runs, the map is drawn in the new
+ * orientation but turned back by the returned angle (degrees, measured on the ground plane),
+ * which shrinks to 0 when the animation ends.
+ * @return 1 while the animation runs
+ */
+int city_view_get_rotation_animation(double *degrees);
+void city_view_stop_rotation_animation(void);
+
+/** Rotation in degrees that the animation starts with after city_view_rotate_left() */
+#define CITY_VIEW_ROTATE_LEFT_DEGREES 90.0
+
 void city_view_set_viewport(int screen_width, int screen_height);
 
 /**
@@ -62,7 +74,7 @@ void city_view_get_viewport(int *x, int *y, int *width, int *height);
 void city_view_get_drawing_viewport(int *x, int *y, int *width, int *height);
 
 #define CITY_VIEW_SCALE_MIN 50
-#define CITY_VIEW_SCALE_MAX 200
+#define CITY_VIEW_SCALE_MAX 400
 #define CITY_VIEW_SCALE_DEFAULT 100
 
 /** Zoom level in percent (100 = original size, 200 = everything twice as big) */

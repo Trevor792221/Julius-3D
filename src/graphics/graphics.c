@@ -3,6 +3,7 @@
 #include "game/system.h"
 #include "graphics/screen.h"
 
+#include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -248,6 +249,63 @@ void graphics_draw_from_buffer(int x, int y, int width, int height, const color_
     for (int dy = min_dy; dy < max_dy; dy++) {
         memcpy(graphics_get_pixel(min_x, y + dy), &buffer[dy * width],
             sizeof(color_t) * current_clip->visible_pixels_x);
+    }
+}
+
+void graphics_draw_rotated_from_buffer(const color_t *src, int src_stride, int src_x, int src_y,
+    int src_width, int src_height, int dst_x, int dst_y, int dst_width, int dst_height,
+    double angle_degrees, double y_aspect)
+{
+    if (src_width <= 0 || src_height <= 0 || dst_width <= 0 || dst_height <= 0 || y_aspect <= 0) {
+        return;
+    }
+    const clip_info *current_clip = graphics_get_clip_info(dst_x, dst_y, dst_width, dst_height);
+    if (!current_clip->is_visible) {
+        return;
+    }
+    int x_start = current_clip->clipped_pixels_left;
+    int x_end = dst_width - current_clip->clipped_pixels_right;
+    int y_start = current_clip->clipped_pixels_top;
+    int y_end = dst_height - current_clip->clipped_pixels_bottom;
+
+    // For every destination pixel d (relative to the destination centre) the source pixel is
+    //   s = S^-1 * R(-angle) * S * (d * scale), with S = diag(1, y_aspect),
+    // i.e. the inverse of turning the source by +angle on the squashed ground plane.
+    double radians = angle_degrees * 3.14159265358979323846 / 180.0;
+    double c = cos(radians);
+    double s = sin(radians);
+    double scale_x = (double) src_width / dst_width;
+    double scale_y = (double) src_height / dst_height;
+    // source = centre + [a b; e f] * d
+    double a = c * scale_x;
+    double b = s * y_aspect * scale_y;
+    double e = -s / y_aspect * scale_x;
+    double f = c * scale_y;
+    double dst_cx = dst_width / 2.0;
+    double dst_cy = dst_height / 2.0;
+    double src_cx = src_x + src_width / 2.0;
+    double src_cy = src_y + src_height / 2.0;
+
+    int64_t step_x = (int64_t) (a * 65536.0);
+    int64_t step_y = (int64_t) (e * 65536.0);
+    for (int dy = y_start; dy < y_end; dy++) {
+        double ry = dy + 0.5 - dst_cy;
+        double rx = x_start + 0.5 - dst_cx;
+        int64_t sx = (int64_t) ((src_cx + a * rx + b * ry) * 65536.0);
+        int64_t sy = (int64_t) ((src_cy + e * rx + f * ry) * 65536.0);
+        color_t *dst = graphics_get_pixel(dst_x + x_start, dst_y + dy);
+        for (int dx = x_start; dx < x_end; dx++) {
+            int px = (int) (sx >> 16);
+            int py = (int) (sy >> 16);
+            if (px >= src_x && px < src_x + src_width && py >= src_y && py < src_y + src_height) {
+                *dst = src[py * src_stride + px];
+            } else {
+                *dst = COLOR_BLACK;
+            }
+            dst++;
+            sx += step_x;
+            sy += step_y;
+        }
     }
 }
 

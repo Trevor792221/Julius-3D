@@ -114,6 +114,10 @@ add_executable(zoomtest
     ${EDITOR_FILES}
 )
 
+if (UNIX)
+    target_link_libraries(zoomtest m)
+endif()
+
 file(COPY data/c3.emp DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 file(COPY data/c32.emp DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 

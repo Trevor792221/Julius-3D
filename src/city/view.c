@@ -1,6 +1,7 @@
 #include "view.h"
 
 #include "core/direction.h"
+#include "core/time.h"
 #include "graphics/menu.h"
 #include "map/grid.h"
 #include "map/image.h"
@@ -47,6 +48,48 @@ static struct {
 } data = { .scale = CITY_VIEW_SCALE_DEFAULT };
 
 static int view_to_grid_offset_lookup[VIEW_X_MAX][VIEW_Y_MAX];
+
+#define ROTATION_ANIMATION_MILLIS 400
+
+static struct {
+    int active;
+    time_millis start_time;
+    double start_angle;
+} rotation_animation;
+
+static double current_rotation_angle(void)
+{
+    if (!rotation_animation.active) {
+        return 0;
+    }
+    time_millis elapsed = time_get_millis() - rotation_animation.start_time;
+    if (elapsed >= ROTATION_ANIMATION_MILLIS) {
+        rotation_animation.active = 0;
+        return 0;
+    }
+    // ease out: fast start, gentle stop
+    double remaining = 1.0 - (double) elapsed / ROTATION_ANIMATION_MILLIS;
+    return rotation_animation.start_angle * remaining * remaining * remaining;
+}
+
+static void start_rotation_animation(double degrees)
+{
+    // a rotation during a running animation continues from where the map currently is
+    rotation_animation.start_angle = current_rotation_angle() + degrees;
+    rotation_animation.start_time = time_get_millis();
+    rotation_animation.active = 1;
+}
+
+int city_view_get_rotation_animation(double *degrees)
+{
+    *degrees = current_rotation_angle();
+    return rotation_animation.active;
+}
+
+void city_view_stop_rotation_animation(void)
+{
+    rotation_animation.active = 0;
+}
 
 static void check_camera_boundaries(void)
 {
@@ -369,6 +412,7 @@ static int get_center_grid_offset(void)
 void city_view_rotate_left(void)
 {
     int center_grid_offset = get_center_grid_offset();
+    start_rotation_animation(CITY_VIEW_ROTATE_LEFT_DEGREES);
 
     data.orientation += 2;
     if (data.orientation > 6) {
@@ -387,6 +431,7 @@ void city_view_rotate_left(void)
 void city_view_rotate_right(void)
 {
     int center_grid_offset = get_center_grid_offset();
+    start_rotation_animation(-CITY_VIEW_ROTATE_LEFT_DEGREES);
 
     data.orientation -= 2;
     if (data.orientation < 0) {

@@ -201,6 +201,34 @@ static void tile_progress_to_pixel_offset(int direction, int progress, int *pixe
     *pixel_y = tile_progress_to_pixel_offset_y(direction, progress);
 }
 
+static struct {
+    int figure_id;
+    int drawn;
+    int x;
+    int y;
+} tracked;
+
+void city_figure_set_tracked(int figure_id)
+{
+    tracked.figure_id = figure_id;
+    tracked.drawn = 0;
+}
+
+void city_figure_reset_tracked_drawn(void)
+{
+    tracked.drawn = 0;
+}
+
+int city_figure_get_tracked_position(int *x, int *y)
+{
+    if (!tracked.figure_id || !tracked.drawn) {
+        return 0;
+    }
+    *x = tracked.x;
+    *y = tracked.y;
+    return 1;
+}
+
 static void adjust_pixel_offset(const figure *f, int *pixel_x, int *pixel_y)
 {
     // determining x/y offset on tile
@@ -229,6 +257,12 @@ static void adjust_pixel_offset(const figure *f, int *pixel_x, int *pixel_y)
 
     x_offset += 29;
     y_offset += 15;
+
+    if (tracked.figure_id && f->id == tracked.figure_id) {
+        tracked.x = *pixel_x + x_offset;
+        tracked.y = *pixel_y + y_offset;
+        tracked.drawn = 1;
+    }
 
     const image *img = f->is_enemy_image ? image_get_enemy(f->image_id) : image_get(f->image_id);
     *pixel_x += x_offset - img->sprite_offset_x;

@@ -42,6 +42,16 @@ void graphics_restore_canvas(void);
 void graphics_draw_scaled_from_buffer(const color_t *src, int src_stride, int src_x, int src_y,
     int src_width, int src_height, int dst_x, int dst_y, int dst_width, int dst_height);
 
+/**
+ * Like graphics_draw_scaled_from_buffer(), but also turns the picture by angle_degrees around
+ * the centre of the rectangles. The rotation happens on a plane that is squashed vertically by
+ * y_aspect (2 for the isometric map: the ground is drawn half as high as it is wide), so the map
+ * appears to turn on the ground. Pixels outside the source rectangle are drawn black.
+ */
+void graphics_draw_rotated_from_buffer(const color_t *src, int src_stride, int src_x, int src_y,
+    int src_width, int src_height, int dst_x, int dst_y, int dst_width, int dst_height,
+    double angle_degrees, double y_aspect);
+
 void graphics_in_dialog(void);
 void graphics_reset_dialog(void);
 

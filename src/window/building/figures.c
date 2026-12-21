@@ -1,6 +1,8 @@
 #include "figures.h"
 
 #include "building/building.h"
+#include "graphics/button.h"
+#include "core/string.h"
 #include "city/view.h"
 #include "empire/city.h"
 #include "figure/figure.h"
@@ -16,8 +18,24 @@
 #include "graphics/window.h"
 #include "scenario/property.h"
 #include "widget/city.h"
+#include "window/city.h"
 
 static void select_figure(int index, int param2);
+static void button_follow(int param1, int param2);
+
+#define FOLLOW_BUTTON_WIDTH 160
+#define FOLLOW_BUTTON_HEIGHT 24
+
+static generic_button follow_button[] = {
+    {0, 0, FOLLOW_BUTTON_WIDTH, FOLLOW_BUTTON_HEIGHT, button_follow, button_none, 0, 0}
+};
+
+static void position_follow_button(const building_info_context *c)
+{
+    // centred in the bottom row of the window, between the help and close buttons
+    follow_button[0].x = (BLOCK_SIZE * c->width_blocks - FOLLOW_BUTTON_WIDTH) / 2;
+    follow_button[0].y = BLOCK_SIZE * c->height_blocks - 38;
+}
 
 static const int FIGURE_TYPE_TO_BIG_FIGURE_IMAGE[] = {
     8, 13, 13, 9, 4, 13, 8, 16, 7, 4,
@@ -353,6 +371,13 @@ void window_building_draw_figure_list(building_info_context *c)
             graphics_draw_from_buffer(c->x_offset + 27 + 60 * i, c->y_offset + 47, 48, 48, data.figure_images[i]);
         }
         draw_figure_info(c, c->figure.figure_ids[c->figure.selected_index]);
+
+        position_follow_button(c);
+        int x = c->x_offset + follow_button[0].x;
+        int y = c->y_offset + follow_button[0].y;
+        button_border_draw(x, y, FOLLOW_BUTTON_WIDTH, FOLLOW_BUTTON_HEIGHT, 0);
+        text_draw_centered(string_from_ascii("Follow this walker"), x, y + 7, FOLLOW_BUTTON_WIDTH,
+            FONT_NORMAL_BLACK, 0);
     }
     c->figure.drawn = 1;
 }
@@ -390,8 +415,20 @@ int window_building_handle_mouse_figure_list(const mouse *m, building_info_conte
     data.context_for_callback = c;
     int handled = generic_buttons_handle_mouse(m, c->x_offset, c->y_offset,
         figure_buttons, c->figure.count, &data.focus_button_id);
+    if (!handled && c->figure.count > 0) {
+        position_follow_button(c);
+        handled = generic_buttons_handle_mouse(m, c->x_offset, c->y_offset, follow_button, 1, 0);
+    }
     data.context_for_callback = 0;
     return handled;
+}
+
+static void button_follow(int param1, int param2)
+{
+    building_info_context *c = data.context_for_callback;
+    int figure_id = c->figure.figure_ids[c->figure.selected_index];
+    window_city_show();
+    widget_city_follow_figure(figure_id);
 }
 
 static void select_figure(int index, int param2)

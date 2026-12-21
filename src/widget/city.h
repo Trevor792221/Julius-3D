@@ -26,4 +26,10 @@ void widget_city_clear_current_tile(void);
 
 int widget_city_current_grid_offset(void);
 
+/** Follow cam: keeps the camera on a walker until the player scrolls or stops it */
+void widget_city_follow_figure(int figure_id);
+void widget_city_stop_following(void);
+int widget_city_is_following(void);
+void widget_city_draw_follow_banner(void);
+
 #endif // WIDGET_CITY_H

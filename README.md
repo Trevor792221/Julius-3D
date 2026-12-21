@@ -33,12 +33,26 @@ Notes:
 
 ## Map zoom
 
-- **Touch:** pinch with two fingers on the map to zoom (50% to 200%); move both fingers together to pan.
+- **Touch:** pinch with two fingers on the map to zoom (50% to 400%); move both fingers together to pan.
   Zooming snaps to exactly 100% when you let go close to it. A two-finger tap still cancels construction.
 - **Desktop:** use the mouse wheel over the map; it zooms around the cursor.
 
 Building, clicking buildings and dragging the map all work at any zoom level. The map editor always
 stays at 100%.
+
+## Smooth rotation
+
+The rotate buttons (and their hotkeys) now turn the map in a 0.4 second animation instead of
+jumping. It still ends at one of the four original views: the game art is flat pictures drawn
+for those four angles, so the map cannot stop in between. During the turn the pictures are
+briefly stretched, which is expected.
+
+## Follow cam
+
+Click a walker (citizen, cart pusher, soldier, animal...) to open its info window, then press
+**Follow this walker**. The map zooms in to at least 200% and the camera keeps that walker in the
+middle of the screen. A banner at the bottom shows who you are following. To stop, tap or click the
+banner, drag or scroll the map yourself, or press Esc. It also stops when the walker disappears.
 
 ## Getting the builds
 
@@ -66,6 +80,10 @@ Caesar III folder.
 - `test/trainer/trainer_test.c`: automated checks that load real saves and verify every action/toggle (`ctest`)
 - Map zoom: `src/city/view.c` (zoom level and coordinate conversion), `src/widget/city.c` (zoomed drawing,
   pinch and mouse-wheel input), `src/graphics/graphics.c` (off-screen canvas and scaled copy), tested by `test/zoom/zoom_test.c`
+- Smooth rotation: `src/city/view.c` (animation), `src/graphics/graphics.c` (`graphics_draw_rotated_from_buffer`),
+  also tested by `test/zoom/zoom_test.c`
+- Follow cam: `src/widget/city.c` (camera and banner), `src/widget/city_figure.c` (where the walker was drawn),
+  `src/window/building/figures.c` (Follow button)
 
 The original Julius README follows.
 

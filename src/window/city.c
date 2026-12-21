@@ -111,6 +111,7 @@ static void draw_foreground(void)
     draw_speedrun_info();
     if (window_is(WINDOW_CITY) || window_is(WINDOW_CITY_MILITARY)) {
         draw_time_left();
+        widget_city_draw_follow_banner();
         if (mouse_get()->is_touch) {
             widget_city_draw_touch_buttons();
         } else {
@@ -133,6 +134,7 @@ static void draw_foreground_military(void)
         widget_sidebar_city_draw_foreground();
     }
     draw_time_left();
+    widget_city_draw_follow_banner();
     if (mouse_get()->is_touch) {
         widget_city_draw_touch_buttons();
     } else {

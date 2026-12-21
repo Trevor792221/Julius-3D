@@ -24,6 +24,9 @@
 #include "sound/city.h"
 #include "sound/speech.h"
 #include "sound/effect.h"
+#include "widget/city_figure.h"
+#include "graphics/lang_text.h"
+#include "figure/figure.h"
 #include "widget/city_with_overlay.h"
 #include "widget/city_without_overlay.h"
 #include "widget/minimap.h"
@@ -95,14 +98,185 @@ static color_t *get_zoom_buffer(int width, int height)
     return zoom.buffer;
 }
 
-void widget_city_draw(void)
+// FOLLOW CAM
+
+#define FOLLOW_MIN_SCALE 200
+#define FOLLOW_BANNER_WIDTH 360
+#define FOLLOW_BANNER_HEIGHT 32
+
+static struct {
+    int figure_id;
+    int created_sequence;
+} follow;
+
+static void stop_following(void)
 {
-    if (city_view_get_scale() == 100) {
-        draw_city();
+    if (follow.figure_id) {
+        follow.figure_id = 0;
+        city_figure_set_tracked(0);
+        window_invalidate();
+    }
+}
+
+void widget_city_stop_following(void)
+{
+    stop_following();
+}
+
+int widget_city_is_following(void)
+{
+    return follow.figure_id != 0;
+}
+
+static figure *get_followed_figure(void)
+{
+    if (!follow.figure_id) {
+        return 0;
+    }
+    figure *f = figure_get(follow.figure_id);
+    // the figure may have died, or a different game may have been loaded
+    if (f->state != FIGURE_STATE_ALIVE || f->created_sequence != follow.created_sequence) {
+        stop_following();
+        return 0;
+    }
+    return f;
+}
+
+void widget_city_follow_figure(int figure_id)
+{
+    if (figure_id <= 0) {
         return;
     }
-    // Zoomed: draw the map at its normal size into an off-screen buffer,
-    // then scale that to the area the map takes up on the screen.
+    figure *f = figure_get(figure_id);
+    if (f->state != FIGURE_STATE_ALIVE) {
+        return;
+    }
+    follow.figure_id = figure_id;
+    follow.created_sequence = f->created_sequence;
+    city_figure_set_tracked(figure_id);
+    scroll_stop();
+    int x, y, width, height;
+    city_view_get_viewport(&x, &y, &width, &height);
+    if (city_view_get_scale() < FOLLOW_MIN_SCALE) {
+        city_view_set_scale(FOLLOW_MIN_SCALE, x + width / 2, y + height / 2);
+    }
+    if (f->grid_offset > 0) {
+        city_view_go_to_grid_offset(f->grid_offset);
+    }
+}
+
+static void update_follow_camera(void)
+{
+    figure *f = get_followed_figure();
+    if (!f) {
+        return;
+    }
+    int figure_x, figure_y;
+    if (city_figure_get_tracked_position(&figure_x, &figure_y)) {
+        // keep the figure (a bit above its feet) in the middle of the map
+        int x, y, width, height;
+        city_view_get_drawing_viewport(&x, &y, &width, &height);
+        int dx = figure_x - (x + width / 2);
+        int dy = figure_y - 10 - (y + height / 2);
+        if (dx || dy) {
+            city_view_scroll(dx, dy);
+        }
+    } else if (f->grid_offset > 0) {
+        // not visible (e.g. inside a building or just off screen): jump to its tile
+        city_view_go_to_grid_offset(f->grid_offset);
+    }
+}
+
+static void get_follow_banner_rect(int *x, int *y, int *width, int *height)
+{
+    int view_x, view_y, view_width, view_height;
+    city_view_get_viewport(&view_x, &view_y, &view_width, &view_height);
+    *width = FOLLOW_BANNER_WIDTH;
+    *height = FOLLOW_BANNER_HEIGHT;
+    *x = view_x + (view_width - FOLLOW_BANNER_WIDTH) / 2;
+    *y = view_y + view_height - FOLLOW_BANNER_HEIGHT - 16;
+}
+
+static int is_follow_banner(int x, int y)
+{
+    if (!follow.figure_id) {
+        return 0;
+    }
+    int bx, by, bw, bh;
+    get_follow_banner_rect(&bx, &by, &bw, &bh);
+    return x >= bx && x < bx + bw && y >= by && y < by + bh;
+}
+
+void widget_city_draw_follow_banner(void)
+{
+    figure *f = get_followed_figure();
+    if (!f) {
+        return;
+    }
+    int x, y, width, height;
+    get_follow_banner_rect(&x, &y, &width, &height);
+    graphics_fill_rect(x, y, width, height, COLOR_BLACK);
+    graphics_draw_rect(x, y, width, height, COLOR_FONT_YELLOW);
+    const uint8_t *prefix = string_from_ascii("Following: ");
+    const uint8_t *suffix = string_from_ascii("  (tap here to stop)");
+    int total_width = text_get_width(prefix, FONT_NORMAL_PLAIN) +
+        lang_text_get_width(64, f->type, FONT_NORMAL_PLAIN) +
+        text_get_width(suffix, FONT_NORMAL_PLAIN);
+    int text_x = x + (width - total_width) / 2;
+    int text_y = y + 10;
+    text_x += text_draw(prefix, text_x, text_y, FONT_NORMAL_PLAIN, COLOR_WHITE);
+    text_x += lang_text_draw_colored(64, f->type, text_x, text_y, FONT_NORMAL_PLAIN, COLOR_FONT_YELLOW);
+    text_draw(suffix, text_x, text_y, FONT_NORMAL_PLAIN, COLOR_FONT_LIGHT_GRAY);
+}
+
+/**
+ * @return 1 if the input was on the follow banner and must not reach the map
+ */
+static int handle_follow_banner(const mouse *m)
+{
+    if (!follow.figure_id) {
+        return 0;
+    }
+    int x = m->x;
+    int y = m->y;
+    if (m->is_touch) {
+        const touch *t = touch_get_earliest();
+        if (!t->in_use) {
+            return 0;
+        }
+        x = t->current_point.x;
+        y = t->current_point.y;
+        if (!is_follow_banner(t->start_point.x, t->start_point.y)) {
+            return 0;
+        }
+        if (touch_was_click(t)) {
+            stop_following();
+        }
+        return 1;
+    }
+    if (!is_follow_banner(x, y)) {
+        return 0;
+    }
+    if (m->left.went_up) {
+        stop_following();
+    }
+    return 1;
+}
+
+// DRAWING
+
+void widget_city_draw(void)
+{
+    double rotation = 0;
+    int rotating = city_view_get_rotation_animation(&rotation);
+    city_figure_reset_tracked_drawn();
+    if (city_view_get_scale() == 100 && !rotating) {
+        draw_city();
+        update_follow_camera();
+        return;
+    }
+    // Zoomed or rotating: draw the map at its normal size into an off-screen buffer,
+    // then scale (and turn) that to the area the map takes up on the screen.
     int x, y, width, height;
     city_view_get_drawing_viewport(&x, &y, &width, &height);
     int buffer_width = x + width;
@@ -111,7 +285,9 @@ void widget_city_draw(void)
     if (!buffer) {
         // out of memory: fall back to unzoomed drawing
         city_view_set_scale_raw(100);
+        city_view_stop_rotation_animation();
         draw_city();
+        update_follow_camera();
         return;
     }
     graphics_set_canvas(buffer, buffer_width, buffer_height);
@@ -122,9 +298,15 @@ void widget_city_draw(void)
     int screen_x, screen_y, screen_width, screen_height;
     city_view_get_viewport(&screen_x, &screen_y, &screen_width, &screen_height);
     set_city_clip_rectangle();
-    graphics_draw_scaled_from_buffer(buffer, buffer_width, x, y, width, height,
-        screen_x, screen_y, screen_width, screen_height);
+    if (rotating) {
+        graphics_draw_rotated_from_buffer(buffer, buffer_width, x, y, width, height,
+            screen_x, screen_y, screen_width, screen_height, rotation, 2.0);
+    } else {
+        graphics_draw_scaled_from_buffer(buffer, buffer_width, x, y, width, height,
+            screen_x, screen_y, screen_width, screen_height);
+    }
     graphics_reset_clip_rectangle();
+    update_follow_camera();
 }
 
 void widget_city_draw_for_figure(int figure_id, pixel_coordinate *coord)
@@ -347,6 +529,8 @@ static void scroll_map(const mouse *m)
     static int remainder_x, remainder_y;
     pixel_offset delta;
     if (scroll_get_delta(m, &delta, SCROLL_TYPE_CITY)) {
+        // the player scrolled the map themselves: stop the follow cam
+        stop_following();
         // scrolling speed and dragging are in screen pixels: convert to map pixels
         city_view_scroll(scale_to_logical(delta.x, &remainder_x), scale_to_logical(delta.y, &remainder_y));
         sound_city_decay_views();
@@ -494,7 +678,7 @@ static int has_confirmed_construction(int ghost_offset, int tile_offset, int ran
 
 static int input_coords_in_city(int x, int y)
 {
-    if (is_pause_button(x, y) || is_cancel_construction_button(x, y)) {
+    if (is_pause_button(x, y) || is_cancel_construction_button(x, y) || is_follow_banner(x, y)) {
         return 0;
     }
     int x_offset, y_offset, width, height;
@@ -714,6 +898,9 @@ static void handle_mouse(const mouse *m)
 
 void widget_city_handle_input(const mouse *m, const hotkeys *h)
 {
+    if (handle_follow_banner(m)) {
+        return;
+    }
     scroll_map(m);
 
     if (m->is_touch) {
@@ -726,6 +913,8 @@ void widget_city_handle_input(const mouse *m, const hotkeys *h)
         if (building_construction_type()) {
             building_construction_cancel();
             window_request_refresh();
+        } else if (follow.figure_id) {
+            stop_following();
         } else {
             hotkey_handle_escape();
         }
@@ -753,6 +942,9 @@ static void military_map_click(int legion_formation_id, const map_tile *tile)
 
 void widget_city_handle_input_military(const mouse *m, const hotkeys *h, int legion_formation_id)
 {
+    if (handle_follow_banner(m)) {
+        return;
+    }
     map_tile *tile = &data.current_tile;
     update_city_view_coords(m->x, m->y, tile);
     if (!city_view_is_sidebar_collapsed() && widget_minimap_handle_mouse(m)) {

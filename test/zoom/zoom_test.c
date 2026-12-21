@@ -6,6 +6,7 @@
 #include "graphics/graphics.h"
 #include "map/grid.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -139,6 +140,128 @@ static void test_scaled_blit(void)
         graphics_canvas() == screen_pixels, "off-screen canvas redirect");
 }
 
+// Map vector between the screen centre and centre + (vx, vy), in grid tiles
+static int grid_delta(int cx, int cy, int vx, int vy, int *gx, int *gy)
+{
+    int from = grid_offset_at_screen(cx, cy);
+    int to = grid_offset_at_screen(cx + vx, cy + vy);
+    if (from < 0 || to < 0) {
+        return 0;
+    }
+    *gx = map_grid_offset_to_x(to) - map_grid_offset_to_x(from);
+    *gy = map_grid_offset_to_y(to) - map_grid_offset_to_y(from);
+    return 1;
+}
+
+// While the rotation animation runs, the map is drawn in the new orientation and turned back by the
+// animation angle. Turning it back by the start angle must show the map as it was before rotating.
+static void check_rotation(int left)
+{
+    int x, y, w, h;
+    city_view_get_viewport(&x, &y, &w, &h);
+    int cx = x + w / 2;
+    int cy = y + h / 2;
+    int vectors[][2] = { {240, 0}, {0, 120}, {-180, 60} };
+    int before[3][2];
+    int ok_before = 1;
+    for (int i = 0; i < 3; i++) {
+        ok_before &= grid_delta(cx, cy, vectors[i][0], vectors[i][1], &before[i][0], &before[i][1]);
+    }
+    if (left) {
+        city_view_rotate_left();
+    } else {
+        city_view_rotate_right();
+    }
+    double angle = 0;
+    int active = city_view_get_rotation_animation(&angle);
+    CHECK(active && fabs(fabs(angle) - 90.0) < 5.0, "rotate %s starts an animation (%.1f degrees)",
+        left ? "left" : "right", angle);
+
+    // a point displayed at d comes from s = S^-1 R(-angle) S d of the new drawing, S = diag(1, 2)
+    double r = angle * 3.14159265358979323846 / 180.0;
+    double c = cos(r);
+    double sn = sin(r);
+    int ok = ok_before;
+    for (int i = 0; i < 3; i++) {
+        double dx = vectors[i][0];
+        double dy = vectors[i][1];
+        int sx = (int) lround(c * dx + sn * 2.0 * dy);
+        int sy = (int) lround(-sn / 2.0 * dx + c * dy);
+        int gx, gy;
+        if (!grid_delta(cx, cy, sx, sy, &gx, &gy) ||
+            abs(gx - before[i][0]) > 1 || abs(gy - before[i][1]) > 1) {
+            printf("       vector (%d,%d): before (%d,%d), during animation (%d,%d)\n",
+                vectors[i][0], vectors[i][1], before[i][0], before[i][1], ok ? gx : 0, ok ? gy : 0);
+            ok = 0;
+        }
+    }
+    CHECK(ok, "rotate %s: first animation frame shows the map as it was before", left ? "left" : "right");
+    city_view_stop_rotation_animation();
+    CHECK(!city_view_get_rotation_animation(&angle), "rotation animation can be stopped");
+}
+
+static void test_rotation(void)
+{
+    city_view_set_scale_raw(100);
+    city_view_go_to_grid_offset(map_grid_offset(map_grid_width() / 2, map_grid_height() / 2));
+    for (int i = 0; i < 4; i++) {
+        check_rotation(1);
+    }
+    for (int i = 0; i < 4; i++) {
+        check_rotation(0);
+    }
+}
+
+static void test_rotated_blit(void)
+{
+    graphics_init_canvas(64, 64);
+    color_t src[16];
+    for (int i = 0; i < 16; i++) {
+        src[i] = (color_t) (i + 1);
+    }
+    graphics_clear_screen();
+    graphics_draw_rotated_from_buffer(src, 4, 0, 0, 4, 4, 10, 10, 4, 4, 0.0, 2.0);
+    int ok = 1;
+    for (int i = 0; i < 16; i++) {
+        ok &= screen_pixels[(10 + i / 4) * 64 + 10 + i % 4] == src[i];
+    }
+    CHECK(ok && screen_pixels[9 * 64 + 10] == 0, "rotated blit at 0 degrees is a plain copy");
+
+    graphics_clear_screen();
+    graphics_draw_rotated_from_buffer(src, 4, 0, 0, 4, 4, 10, 10, 4, 4, 180.0, 2.0);
+    ok = 1;
+    for (int i = 0; i < 16; i++) {
+        ok &= screen_pixels[(10 + i / 4) * 64 + 10 + i % 4] == src[15 - i];
+    }
+    CHECK(ok, "rotated blit at 180 degrees flips both ways");
+
+    graphics_clear_screen();
+    graphics_draw_rotated_from_buffer(src, 4, 0, 0, 4, 4, 0, 0, 4, 4, 90.0, 1.0);
+    CHECK(screen_pixels[0] == 13 && screen_pixels[3] == 1 && screen_pixels[3 * 64] == 16 && screen_pixels[3 * 64 + 3] == 4,
+        "rotated blit at 90 degrees turns the image");
+
+    // with y_aspect 2, a 90 degree turn maps an 8x1 horizontal line to a 2x4 vertical one
+    color_t wide[8 * 8] = {0};
+    for (int xx = 0; xx < 8; xx++) {
+        wide[4 * 8 + xx] = 7;
+    }
+    graphics_clear_screen();
+    graphics_draw_rotated_from_buffer(wide, 8, 0, 0, 8, 8, 0, 0, 8, 8, 90.0, 2.0);
+    int min_x = 8, max_x = -1, min_y = 8, max_y = -1;
+    for (int yy = 0; yy < 8; yy++) {
+        for (int xx = 0; xx < 8; xx++) {
+            if (screen_pixels[yy * 64 + xx] == 7) {
+                min_x = xx < min_x ? xx : min_x;
+                max_x = xx > max_x ? xx : max_x;
+                min_y = yy < min_y ? yy : min_y;
+                max_y = yy > max_y ? yy : max_y;
+            }
+        }
+    }
+    CHECK(max_x - min_x + 1 == 2 && max_y - min_y + 1 == 4,
+        "rotated blit turns on the squashed ground plane (%dx%d)", max_x - min_x + 1, max_y - min_y + 1);
+}
+
 int main(void)
 {
     if (!game_pre_init() || !game_init()) {
@@ -147,6 +270,8 @@ int main(void)
     }
     test_view();
     test_scaled_blit();
+    test_rotated_blit();
+    test_rotation();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
