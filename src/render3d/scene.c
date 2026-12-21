@@ -14,10 +14,12 @@
 #include "map/figure.h"
 #include "map/grid.h"
 #include "map/image.h"
+#include "map/image_context.h"
 #include "map/random.h"
 #include "map/property.h"
 #include "map/sprite.h"
 #include "map/terrain.h"
+#include "map/tiles.h"
 #include "render3d/artmap.h"
 #include "render3d/mesh.h"
 #include "render3d/models.h"
@@ -895,6 +897,16 @@ static void add_terrain_tile(chunk *c, int x, int y)
             // model: plain grass from the game's own grass pictures instead
             int grass = image_group(GROUP_TERRAIN_GRASS_1) + (map_random_get(grid_offset) & 7);
             has_art = artmap_setup(&art, grass, x, y, 1, 0);
+        } else if (!ART_ON_MODELS && map_terrain_is(grid_offset, TERRAIN_AQUEDUCT | TERRAIN_WALL)) {
+            // the same for walls and aqueducts: the road that passes under the arches, or grass
+            int ground = image_group(GROUP_TERRAIN_GRASS_1) + (map_random_get(grid_offset) & 7);
+            if (map_terrain_is(grid_offset, TERRAIN_ROAD)) {
+                int paved = map_tiles_is_paved_road(grid_offset);
+                const terrain_image *img = paved ? map_image_context_get_paved_road(grid_offset) :
+                    map_image_context_get_dirt_road(grid_offset);
+                ground = image_group(GROUP_TERRAIN_ROAD) + img->group_offset + img->item_offset + (paved ? 0 : 49);
+            }
+            has_art = artmap_setup(&art, ground, x, y, 1, 0);
         } else {
             has_art = tile_art(x, y, 0, &art);
         }
@@ -1136,10 +1148,12 @@ static void add_tile_features(chunk *c, int x, int y)
     } else if (terrain & TERRAIN_WALL) {
         model_wall(m, connections(x, y, connects_wall));
         feature_top = 0.8f;
+        fit = 0;
     } else if (terrain & TERRAIN_AQUEDUCT) {
         int has_water = map_aqueduct_at(grid_offset) > 0;
-        model_aqueduct(m, connections(x, y, connects_aqueduct), has_water, 0.7f);
-        feature_top = 0.72f;
+        model_aqueduct(m, connections(x, y, connects_aqueduct), has_water, 1.0f);
+        feature_top = 1.0f;
+        fit = 0;
     } else if (terrain & TERRAIN_TREE) {
         model_tree(m, 0.5f, 0.5f, scene.climate, seed);
         feature_top = 0.6f;

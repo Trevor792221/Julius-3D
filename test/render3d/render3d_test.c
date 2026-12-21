@@ -354,7 +354,9 @@ static void test_save(const char *file, const char *dir, int width, int height)
         scene3d_set_overlay(&TEST_OVERLAY);
         scene3d_update();
         int flat = scene3d_static_triangle_count();
-        CHECK(flat < triangles, "overlay lays the other buildings flat (%d triangles, %d without)", flat, triangles);
+        // a map without buildings has nothing to lay flat
+        CHECK(count ? flat < triangles : flat == triangles,
+            "overlay lays the other buildings flat (%d buildings, %d triangles, %d without)", count, flat, triangles);
         camera3d_init(&camera, cx, cz, 0.6f);
         camera.distance = 22;
         camera.orbit_pitch = 0.8f;
@@ -387,9 +389,9 @@ static void test_save(const char *file, const char *dir, int width, int height)
         }
     }
     if (getenv("RENDER3D_GROUND")) {
-        // one garden of each picture, a plaza and the bridges, from the side the game draws them
+        // one garden of each picture, a plaza, the bridges, a wall and an aqueduct, from the side the game draws them
         // from and from the opposite one: for looking at, no checks
-        int done[10] = { 0 };
+        int done[12] = { 0 };
         for (int y = 0; y < map_height; y++) {
             for (int x = 0; x < map_width; x++) {
                 int offset = map_grid_offset(x, y);
@@ -401,8 +403,12 @@ static void test_save(const char *file, const char *dir, int width, int height)
                     what = map_image_at(offset) - image_group(GROUP_TERRAIN_GARDEN);
                 } else if (map_terrain_is(offset, TERRAIN_ROAD) && map_property_is_plaza_or_earthquake(offset)) {
                     what = 7;
+                } else if (map_terrain_is(offset, TERRAIN_WALL)) {
+                    what = 10;
+                } else if (map_terrain_is(offset, TERRAIN_AQUEDUCT)) {
+                    what = 11;
                 }
-                if (what < 0 || what > 9 || done[what]) {
+                if (what < 0 || what > 11 || done[what]) {
                     continue;
                 }
                 done[what] = 1;

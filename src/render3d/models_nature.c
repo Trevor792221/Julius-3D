@@ -1131,10 +1131,11 @@ void model_plaza(mesh *out, int kind, unsigned int seed)
 // ---------------------------------------------------------------------------------------------
 // City walls
 
-#define WALL_COLOR 0x8e8a80
-#define WALL_DARK 0x7a756a
-#define WALL_TOP 0xaca698
-#define TOWER_COLOR 0x8a8478
+#define WALL_COLOR MASONRY(0xb4a688)
+#define WALL_DARK MASONRY(0x968a70)
+#define WALL_TOP PATTERN_COLOR(PATTERN_STONE, 0xf0e4c0) // the pale edges
+#define WALL_FLOOR PATTERN_COLOR(PATTERN_PAVING, 0xe8d4a4)
+#define TOWER_COLOR MASONRY(0xb4a688)
 
 // cross-section of a wall (half widths and heights)
 #define WALL_BASE 0.31f    // half width at the foot
@@ -1200,7 +1201,7 @@ static void wall_run(mesh *m, int axis, float u0, float u1, int cap0, int cap1, 
     }
     // walkway
     lquad(m, axis, u0, WALL_WALK, -WALL_INNER, u1, WALL_WALK, -WALL_INNER, u1, WALL_WALK, WALL_INNER,
-        u0, WALL_WALK, WALL_INNER, v3(0, 1, 0), PAVING);
+        u0, WALL_WALK, WALL_INNER, v3(0, 1, 0), WALL_FLOOR);
     for (int end = 0; end < 2; end++) {
         if (!(end ? cap1 : cap0)) {
             continue;
@@ -1269,7 +1270,7 @@ void model_wall(mesh *out, int connections)
     band4(out, h, h, 0.12f, top, 0, TOWER_COLOR);
     band4(out, h, inner, top, top, 0, WALL_TOP);
     band4(out, inner, inner, walk, top, 1, shade(TOWER_COLOR, 0.9f));
-    mesh_flat(out, 0.5f - inner, 0.5f - inner, 0.5f + inner, 0.5f + inner, walk, PAVING);
+    mesh_flat(out, 0.5f - inner, 0.5f - inner, 0.5f + inner, 0.5f + inner, walk, WALL_FLOOR);
     // merlons on the corners and in the middle of the free sides
     for (int i = 0; i < 4; i++) {
         float x0 = (i & 1) ? 0.5f + inner : 0.5f - h, z0 = (i & 2) ? 0.5f + inner : 0.5f - h;
@@ -1319,9 +1320,10 @@ void model_wall(mesh *out, int connections)
 #define AQ_HALF 0.15f      // half width
 #define AQ_CHANNEL 0.09f   // half width of the channel
 #define AQ_PIER 0.06f      // half width of a pier in a run of arches
-#define AQ_COLOR 0x968e80
-#define AQ_DARK 0x86786a
-#define AQ_TOP 0xc8bca4
+#define AQ_COLOR PATTERN_COLOR(PATTERN_STONE, 0x9c966e)
+#define AQ_DARK PATTERN_COLOR(PATTERN_STONE, 0x76704e)
+#define AQ_TOP PATTERN_COLOR(PATTERN_STONE, 0xd0c898)
+#define AQ_WATER PATTERN_COLOR(PATTERN_WATER, 0x4a68b8)
 
 /**
  * One arched bay of an arcade between the pier centres pl and pr (pier half widths wl, wr), the
@@ -1422,11 +1424,23 @@ static void aq_cornice(mesh *m, int axis, float u0, float u1, float y)
 {
     int old = mesh_set_detail(m, 1);
     for (int side = 0; side < 2; side++) {
-        float s = side ? 1.0f : -1.0f, w = s * (AQ_HALF + 0.016f);
+        float s = side ? 1.0f : -1.0f, w = s * (AQ_HALF + 0.04f);
         lquad(m, axis, u0, y, w, u1, y, w, u1, y + 0.03f, w, u0, y + 0.03f, w, v3(0, 0, s), AQ_TOP);
         lquad(m, axis, u0, y + 0.03f, w, u1, y + 0.03f, w, u1, y + 0.03f, s * AQ_HALF, u0, y + 0.03f, s * AQ_HALF,
             v3(0, 1, 0), AQ_TOP);
         lquad(m, axis, u0, y, w, u1, y, w, u1, y, s * AQ_HALF, u0, y, s * AQ_HALF, v3(0, -1, 0), AQ_DARK);
+    }
+    mesh_set_detail(m, old);
+}
+
+/** Brackets that carry the channel, along both faces of a run */
+static void aq_brackets(mesh *m, int axis, float u0, float u1, int count, float top)
+{
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < count * 2; i++) {
+        float u = u0 + (u1 - u0) * ((i >> 1) + 0.5f) / count, s = i & 1 ? 1.0f : -1.0f;
+        lbox(m, axis, u - 0.022f, u + 0.022f, top - 0.24f, top - 0.125f, s > 0 ? AQ_HALF : -AQ_HALF - 0.035f,
+            s > 0 ? AQ_HALF + 0.035f : -AQ_HALF, 1 | 2 | 4 | 8 | BF_BOTTOM, AQ_TOP, AQ_DARK);
     }
     mesh_set_detail(m, old);
 }
@@ -1444,7 +1458,7 @@ void model_aqueduct(mesh *out, int connections, int has_water, float height)
 {
     float top = height;
     float water_y = has_water ? top - 0.03f : top - 0.07f;
-    color_t water = has_water ? WATER : 0x8a7a62;
+    color_t water = has_water ? AQ_WATER : AQ_DARK;
     float crown = top - 0.16f;
     if (crown < 0.12f) {
         crown = 0.12f;
@@ -1475,6 +1489,7 @@ void model_aqueduct(mesh *out, int connections, int has_water, float height)
         }
         aq_channel(out, axis, 0, 1, top, water_y, water);
         aq_cornice(out, axis, 0, 1, top - 0.125f);
+        aq_brackets(out, axis, 0, 1, 7, top);
         if (cap0) {
             aq_cap(out, axis, 0, -1, top, water_y);
         }
@@ -1513,6 +1528,7 @@ void model_aqueduct(mesh *out, int connections, int has_water, float height)
         aq_channel(out, axis, pl, pr, top, water_y, water);
         if (arms <= 2) {
             aq_cornice(out, axis, pl, pr, top - 0.125f);
+            aq_brackets(out, axis, pl, pr, 3, top);
         }
     }
     // the central pier and the channels meeting on it
