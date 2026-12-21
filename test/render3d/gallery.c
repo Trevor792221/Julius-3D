@@ -445,6 +445,76 @@ static int single_figure(const char *dir, int index)
     return 1;
 }
 
+/**
+ * Houses as they stand in a city block: four of one size in a square, turned the way the city
+ * turns them, next to the house they merge into
+ */
+static int sheet_blocks(const char *dir, int cw, int ch)
+{
+    static const int LEVELS[] = { 0, 2, 4, 6, 7, 8, 9, 10, 12, 14 };
+    const int count = (int) (sizeof(LEVELS) / sizeof(LEVELS[0]));
+    sheet s;
+    int w, h;
+    grid_layout(count * 4, 4, cw, ch, &w, &h);
+    if (!sheet_open(&s, dir, "blocks", w, h)) {
+        return 0;
+    }
+    static mesh parts[4];
+    int cell = 0;
+    for (int i = 0; i < count; i++) {
+        int level = LEVELS[i];
+        int small = level < 10 ? 1 : (level < 14 ? 2 : 3);
+        for (int merged = 0; merged < 2; merged++) {
+            int n = merged ? 1 : 4;
+            int size = merged ? small * 2 : small;
+            float top = 0.2f;
+            int turns[4];
+            for (int k = 0; k < n; k++) {
+                building b;
+                make_building(&b, BUILDING_HOUSE_SMALL_TENT + level, size, level);
+                b.id = 100 + level * 7 + k * 31;
+                mesh_init(&parts[k]);
+                mesh_clear(&parts[k]);
+                int result = model_building(&parts[k], &b);
+                turns[k] = result == MODEL_ROTATABLE ? (int) ((unsigned int) b.id * 2654435761u >> 28) & 3 :
+                    (result >= MODEL_FIXED_TURNS ? result - MODEL_FIXED_TURNS : 0);
+                top = fmaxf(top, mesh_top(&parts[k]));
+            }
+            float footprint = (float) small * 2;
+            for (int view = 0; view < 2; view++) {
+                int x = (cell % 4) * cw, y = (cell / 4) * ch;
+                fill_sky(&s, x, y, cw, ch);
+                r3d_begin(s.pixels, s.width, x, y, cw, ch);
+                float yaw = (float) (-M_PI * 3 / 4 + (view ? 4 : 0) * M_PI / 4);
+                float pitch = view ? 0.35f : 0.6f;
+                float distance = footprint * 1.9f + 0.6f;
+                vec3 target = v3(footprint / 2, top * 0.3f, footprint / 2);
+                vec3 eye = v3(target.x - cosf(yaw) * cosf(pitch) * distance, target.y + sinf(pitch) * distance,
+                    target.z - sinf(yaw) * cosf(pitch) * distance);
+                mat4 view_matrix = m4_look_at(eye, target, v3(0, 1, 0));
+                mat4 projection = m4_perspective(0.75f, (float) cw / ch, 0.05f, 200);
+                r3d_set_camera(&view_matrix, &projection, eye);
+                r3d_set_fog(SKY_BOTTOM, 0, 0);
+                mesh_clear(&ground);
+                mesh_flat(&ground, -1, -1, footprint + 1, footprint + 1, -0.002f, 0x739c46);
+                scene3d_draw_mesh(&ground, 0, 0, 0, 0, 0, 0);
+                for (int k = 0; k < n; k++) {
+                    float dx = (float) ((k & 1) * size), dz = (float) ((k >> 1) * size);
+                    scene3d_draw_mesh(&parts[k], dx, 0, dz, turns[k], size / 2.0f, size / 2.0f);
+                }
+                fprintf(s.labels, "%d %d %d %d %s %s\n", x, y, cw, ch, HOUSE_NAMES[level],
+                    merged ? "merged" : "four");
+                cell++;
+            }
+            for (int k = 0; k < n; k++) {
+                mesh_free(&parts[k]);
+            }
+        }
+    }
+    sheet_close(&s, dir, "blocks");
+    return 1;
+}
+
 static int single_building(const char *dir, int type, int size, int level)
 {
     if (size <= 0) {
@@ -478,7 +548,7 @@ static int single_building(const char *dir, int type, int size, int level)
 int main(int argc, char **argv)
 {
     if (argc < 2) {
-        printf("Usage: %s <output dir> [all|houses|buildings|nature|figures] [cell width] [cell height]\n"
+        printf("Usage: %s <output dir> [all|houses|blocks|buildings|nature|figures] [cell width] [cell height]\n"
             "       %s <output dir> building <type> [size] [house level]\n"
             "       %s <output dir> figure <index>\n", argv[0], argv[0], argv[0]);
         return 1;
@@ -501,6 +571,9 @@ int main(int argc, char **argv)
         int all = strcmp(what, "all") == 0;
         if (all || strcmp(what, "houses") == 0) {
             ok &= sheet_houses(dir, cw, ch);
+        }
+        if (all || strcmp(what, "blocks") == 0) {
+            ok &= sheet_blocks(dir, cw, ch);
         }
         if (all || strcmp(what, "buildings") == 0) {
             ok &= sheet_buildings(dir, cw, ch);

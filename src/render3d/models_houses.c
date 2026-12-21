@@ -1510,11 +1510,16 @@ static void insula(mesh *m, int size, int level, unsigned int seed)
 {
     insula_style st;
     insula_style_for(&st, level, seed);
-    float e = 0.06f;
+    // a lane between neighbouring blocks, so a street of insulae reads as separate houses
+    float e = size == 1 ? 0.11f : (size == 2 ? 0.13f : 0.08f);
     float x0 = INSET + e, z0 = INSET + e, x1 = size - INSET - e, z1 = size - INSET - e;
     if (size == 1 && st.floors > 2) {
         st.floors = 2;
     }
+    // neighbours differ a little in height
+    float tall = 0.92f + 0.16f * rnd(seed, 38);
+    st.g *= tall;
+    st.fh *= tall;
     float top = st.g + st.fh * (st.floors - 1);
     // which faces have the shops, the entrance and the balconies
     int shop_face = pick(seed, 30, 4);
@@ -1617,7 +1622,14 @@ static void insula(mesh *m, int size, int level, unsigned int seed)
         place_since(m, start, q, 1, cx, cz);
         return;
     }
-    shape_roof(m, x0, z0, x1, z1, top, 0.1f + 0.06f * size, SHAPE_ROOF_HIP, 0.055f, st.roof, st.wall);
+    // hipped or gabled, so the roofs of a row of houses do not run into one
+    if (rnd(seed, 39) < 0.45f) {
+        int along_x = rnd(seed, 40) < 0.5f;
+        shape_roof(m, x0, z0, x1, z1, top, 0.1f + 0.06f * size, along_x ? SHAPE_ROOF_GABLE_X : SHAPE_ROOF_GABLE_Z,
+            0.045f, st.roof, st.wall);
+    } else {
+        shape_roof(m, x0, z0, x1, z1, top, 0.1f + 0.06f * size, SHAPE_ROOF_HIP, 0.045f, st.roof, st.wall);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1920,6 +1932,7 @@ static void villa_style_for(villa_style *st, int rank, unsigned int seed)
 
 static void villa(mesh *m, int size, int level, unsigned int seed)
 {
+    const float INSET_V = 0.13f; // room around the walls, so neighbouring villas stay apart
     int rank = level - HOUSE_SMALL_VILLA;
     if (size < 2) {
         // squeezed onto one tile: a small house with an atrium roof
@@ -1929,7 +1942,7 @@ static void villa(mesh *m, int size, int level, unsigned int seed)
     }
     villa_style st;
     villa_style_for(&st, rank, seed);
-    float x0 = INSET, z0 = INSET, x1 = size - INSET, z1 = size - INSET;
+    float x0 = INSET_V, z0 = INSET_V, x1 = size - INSET_V, z1 = size - INSET_V;
     float L = x1 - x0;
     float cx = size / 2.0f;
     float h = st.h;
@@ -2150,6 +2163,7 @@ static void rotunda(mesh *m, float cx, float cz, float r, float y0, float drum_h
 
 static void palace(mesh *m, int size, int level, unsigned int seed)
 {
+    const float INSET_V = 0.13f; // room around the walls, so neighbouring palaces stay apart
     int rank = level - HOUSE_SMALL_PALACE;
     if (size < 3) {
         villa(m, size, HOUSE_GRAND_VILLA, seed);
@@ -2160,7 +2174,7 @@ static void palace(mesh *m, int size, int level, unsigned int seed)
     st.wall = color_vary(rank >= 2 ? 0xf0ebe0 : 0xeae2d0, seed, 0.02f);
     st.trim = color_vary(MARBLE, seed + 1, 0.015f);
     st.column = MARBLE;
-    float x0 = INSET, z0 = INSET, x1 = size - INSET, z1 = size - INSET;
+    float x0 = INSET_V, z0 = INSET_V, x1 = size - INSET_V, z1 = size - INSET_V;
     float L = x1 - x0;
     float cx = size / 2.0f;
     const float P = 0.08f;                     // podium

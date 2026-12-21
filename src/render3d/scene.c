@@ -954,6 +954,18 @@ static void add_buildings(void)
             fitted(&arts[0], m, (float) b->x, (float) b->y, size / 2.0f, size / 2.0f, allowed, signature,
                 &fit_turns, &scale);
             turns = fit_turns;
+            if (scale > 1) {
+                // stretched to its picture, but never into the tiles next to it: neighbouring
+                // houses would run together
+                float reach = 0;
+                for (int k = 0; k < m->count; k++) {
+                    reach = fmaxf(reach, fmaxf(fabsf(m->v[k].x - size / 2.0f), fabsf(m->v[k].z - size / 2.0f)));
+                }
+                float limit = reach > 0 ? (size / 2.0f - 0.03f) / reach : scale;
+                if (scale > limit) {
+                    scale = limit > 1 ? limit : 1;
+                }
+            }
         }
         float top = emit_model(c, m, (float) b->x, base, (float) b->y, turns, size / 2.0f, size / 2.0f, scale,
             has_art ? arts : 0, size);
@@ -1310,6 +1322,7 @@ static unsigned int compute_chunk_hash(int cx, int cy)
                 h = hash_combine(h, (unsigned int) building_id);
                 if (b->x == x && b->y == y) {
                     h = hash_combine(h, (unsigned int) b->type);
+                    h = hash_combine(h, (unsigned int) b->size);
                     h = hash_combine(h, (unsigned int) b->state);
                     h = hash_combine(h, (unsigned int) b->subtype.house_level);
                     h = hash_combine(h, (unsigned int) (b->house_population > 0));
