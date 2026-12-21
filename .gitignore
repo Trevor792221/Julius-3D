@@ -37,3 +37,21 @@ local.properties
 /android/julius.keystore
 /android/play-publisher.json
 /android/julius/src/main/play
+
+# Never commit Caesar III game data (it is copyrighted; players use their own copy)
+*.sg2
+*.SG2
+*.555
+*.smk
+*.SMK
+*.emp
+!test/data/*.emp
+*.eng
+*.ENG
+/C3/
+/c3/
+
+# Signing keys
+*.keystore
+*.jks
+*.p12

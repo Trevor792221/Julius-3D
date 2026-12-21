@@ -58,6 +58,14 @@ task getVersion {
         }
     }
 
+    // Automatic builds pass an increasing build number: version 1.8.0.<build>, and a version code
+    // that grows with every build so each new APK installs over the previous one
+    def buildNumber = System.getenv("BUILD_NUMBER")
+    if (buildNumber != null && buildNumber.isInteger()) {
+        versionTweak = buildNumber.toInteger()
+        versionDetail = ".$versionTweak"
+    }
+
     def versionNumber = "${versionMajor}.${versionMinor}.${versionPatch}"
 
     ext.versionCode = versionMajor * 10000000 + versionMinor * 100000 + versionPatch * 1000 + versionTweak
@@ -73,7 +81,7 @@ android {
         minSdkVersion 21
         targetSdkVersion 36
 
-        versionName getVersion.versionName + "-trainer"
+        versionName getVersion.versionName + "-" + (System.getenv("BUILD_CHANNEL") ?: "trainer")
         versionCode getVersion.versionCode
 
         externalNativeBuild {

@@ -88,13 +88,21 @@ regular trainer downloads. The APK uses the same app id as the trainer, so it in
 
 Every push runs the **Build Julius Trainer** workflow (GitHub **Actions** tab). The finished
 files are published on this repository's **Releases** page as the pre-release
-**"Julius Trainer (latest build)"** (tag `trainer-latest`). It is replaced on every push:
+**"Julius Trainer (latest build)"** (tag `trainer-latest`). It is replaced on every push.
 
-- `julius-trainer-android.apk`: install it on your phone (allow installs from unknown sources).
+Every build gets the next version number, `1.8.0.<build>`, where the build number goes up by one
+with each build. The number is in the file names, in the game's main menu (bottom left) and in the
+Android app version, so you can always tell which build you have and a newer APK installs over an
+older one. For build 42:
+
+- `julius-trainer-v1.8.0.42-android.apk`: install it on your phone (allow installs from unknown sources).
   It installs **next to** the official Julius app (app id `com.github.bvschaik.julius.trainer`,
   shown as "Julius Trainer"). On first start, select the folder that holds your Caesar III files.
-- `julius-trainer-windows-64bit.zip`: `julius-trainer.exe` plus the SDL DLLs. Extract into your Caesar III folder.
-- `julius-trainer-linux-x64`: Linux binary (needs SDL2 and SDL2_mixer installed).
+- `julius-trainer-v1.8.0.42-windows-64bit.zip`: `julius-trainer.exe` plus the SDL DLLs. Extract into your Caesar III folder.
+- `julius-trainer-v1.8.0.42-linux-x64`: Linux binary (needs SDL2 and SDL2_mixer installed).
+
+Builds of the `3d-beta` branch are named `julius-3d-beta-v1.8.0.<build>-...` instead. The release
+only keeps the newest build of each file.
 
 The same files are also uploaded as workflow artifacts when the account's artifact storage
 quota allows it.

@@ -139,6 +139,17 @@ else()
     set(VERSION_REVISION " unknown development version")
 endif()
 
+# Automatic builds pass an increasing build number (and a channel name such as "3d-beta"):
+# the version then reads 1.8.0.<build>, the same number as in the downloaded file names
+if(DEFINED ENV{BUILD_NUMBER} AND NOT "$ENV{BUILD_NUMBER}" STREQUAL "")
+    set(PROJECT_VERSION_TWEAK $ENV{BUILD_NUMBER})
+    if(DEFINED ENV{BUILD_CHANNEL} AND NOT "$ENV{BUILD_CHANNEL}" STREQUAL "")
+        set(VERSION_REVISION ".$ENV{BUILD_NUMBER} $ENV{BUILD_CHANNEL}")
+    else()
+        set(VERSION_REVISION ".$ENV{BUILD_NUMBER}")
+    endif()
+endif()
+
 if(${TARGET_PLATFORM} STREQUAL "vita")
     string(LENGTH "${PROJECT_VERSION_MAJOR}" NUM_DIGITS)
     if(NUM_DIGITS EQUAL 1)

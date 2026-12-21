@@ -28,17 +28,31 @@ env:
   RELEASE_TAG: ${{ github.ref_name == '3d-beta' && '3d-beta-latest' || 'trainer-latest' }}
   RELEASE_TITLE: ${{ github.ref_name == '3d-beta' && 'Julius 3D beta (latest build)' || 'Julius Trainer (latest build)' }}
   GH_REPO: ${{ github.repository }}
+  # Every build gets the next number (the workflow run number): version 1.8.0.<number>, shown in
+  # the game and in the downloaded file names, e.g. julius-trainer-v1.8.0.42-android.apk
+  BUILD_NUMBER: ${{ github.run_number }}
+  BUILD_CHANNEL: ${{ github.ref_name == '3d-beta' && '3d-beta' || 'trainer' }}
   GH_TOKEN: ${{ github.token }}
 
 jobs:
   prepare-release:
     name: Prepare release
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Work out the version number
+        id: version
+        run: |
+          BASE=$(for part in MAJOR MINOR PATCH; do sed -n "s/^set(PROJECT_VERSION_$part \([0-9]*\))/\1/p" CMakeLists.txt; done | paste -sd.)
+          echo "version=$BASE.$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "Version $BASE.$BUILD_NUMBER ($BUILD_CHANNEL)"
       - name: Point the latest-build pre-release at this commit
         if: github.event_name != 'pull_request'
         run: |
-          NOTES="Automatic build of ${GITHUB_SHA::7} from branch ${GITHUB_REF_NAME}. Download the APK for Android, the zip for Windows or the binary for Linux. Files are replaced as each build finishes."
+          NOTES="Version ${{ steps.version.outputs.version }}: automatic build of ${GITHUB_SHA::7} from branch ${GITHUB_REF_NAME}. Download the APK for Android, the zip for Windows or the binary for Linux. Files are replaced as each build finishes."
           # Update the existing release in place: deleting and recreating it races with
           # GitHub's tag cleanup and can leave the new release stuck as a draft.
           RELEASE_ID=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | .id" | head -n1)
@@ -62,6 +76,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       BUILD_TARGET: android
+      APK_NAME: ${{ github.ref_name == '3d-beta' && 'julius-3d-beta' || 'julius-trainer' }}-v${{ needs.prepare-release.outputs.version }}-android.apk
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -97,26 +112,26 @@ jobs:
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/julius.keystore
             echo "Signing with the repository's release key"
             (cd android && TERM=dumb ./gradlew assembleRelease)
-            cp android/julius/build/outputs/apk/release/*-release.apk deploy/julius-trainer-android.apk
+            cp android/julius/build/outputs/apk/release/*-release.apk deploy/$APK_NAME
             rm -f android/julius.keystore
           else
             echo "::warning::No ANDROID_KEYSTORE_* secrets: building a debug APK signed with a random key"
             (cd android && TERM=dumb ./gradlew assembleDebug)
-            cp android/julius/build/outputs/apk/debug/*.apk deploy/julius-trainer-android.apk
+            cp android/julius/build/outputs/apk/debug/*.apk deploy/$APK_NAME
           fi
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
           if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs deploy/julius-trainer-android.apk | grep -i "SHA-256"
+            "$APKSIGNER" verify --print-certs deploy/$APK_NAME | grep -i "SHA-256"
           fi
           ls -la deploy
       - name: Publish APK to release
         if: github.event_name != 'pull_request'
-        run: gh release upload "$RELEASE_TAG" deploy/julius-trainer-android.apk --clobber
+        run: ./.ci_scripts/publish_release_asset.sh "deploy/$APK_NAME" -android.apk
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
-          name: julius-trainer-android
+          name: ${{ env.APK_NAME }}
           path: deploy/
           retention-days: 14
 
@@ -124,6 +139,8 @@ jobs:
     name: Linux x64 (build + tests)
     needs: prepare-release
     runs-on: ubuntu-24.04
+    env:
+      LINUX_NAME: ${{ github.ref_name == '3d-beta' && 'julius-3d-beta' || 'julius-trainer' }}-v${{ needs.prepare-release.outputs.version }}-linux-x64
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -146,13 +163,13 @@ jobs:
       - name: Publish binary to release
         if: github.event_name != 'pull_request'
         run: |
-          cp deploy/julius-trainer julius-trainer-linux-x64
-          gh release upload "$RELEASE_TAG" julius-trainer-linux-x64 --clobber
+          cp deploy/julius-trainer "$LINUX_NAME"
+          ./.ci_scripts/publish_release_asset.sh "$LINUX_NAME" -linux-x64
       - name: Upload binary artifact
         uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
-          name: julius-trainer-linux-x64
+          name: ${{ env.LINUX_NAME }}
           path: deploy/
           retention-days: 14
 
@@ -162,6 +179,7 @@ jobs:
     runs-on: windows-latest
     env:
       COMPILER: mingw-64
+      WINDOWS_NAME: ${{ github.ref_name == '3d-beta' && 'julius-3d-beta' || 'julius-trainer' }}-v${{ needs.prepare-release.outputs.version }}-windows-64bit.zip
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -183,16 +201,19 @@ jobs:
           cp build/julius.exe deploy/julius-trainer.exe
           cp "ext\SDL2\SDL2-${env:SDL_VERSION}\x86_64-w64-mingw32\bin\SDL2.dll" deploy/
           cp "ext\SDL2\SDL2_mixer-${env:SDL_MIXER_VERSION}\x86_64-w64-mingw32\bin\SDL2_mixer.dll" deploy/
-      - name: Publish zip to release
+      - name: Zip the build
         if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
-          Compress-Archive -Path deploy\* -DestinationPath julius-trainer-windows-64bit.zip
-          gh release upload "$env:RELEASE_TAG" julius-trainer-windows-64bit.zip --clobber
+          Compress-Archive -Path deploy\* -DestinationPath "$env:WINDOWS_NAME"
+      - name: Publish zip to release
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: ./.ci_scripts/publish_release_asset.sh "$WINDOWS_NAME" -windows-64bit.zip
       - name: Upload files artifact
         uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
-          name: julius-trainer-windows-64bit
+          name: ${{ env.WINDOWS_NAME }}
           path: deploy/
           retention-days: 14
