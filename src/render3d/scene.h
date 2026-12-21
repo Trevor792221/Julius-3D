@@ -94,6 +94,9 @@ int scene3d_lights(scene3d_light *out, int max, int x0, int y0, int x1, int y1, 
  */
 void scene3d_set_night(int night);
 
+/** Whether lanterns on posts and braziers stand in the city (with the day and night cycle), festive: more */
+void scene3d_set_lamp_posts(int show, int festive);
+
 /** Frees all memory */
 void scene3d_free(void);
 

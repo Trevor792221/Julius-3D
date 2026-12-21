@@ -105,6 +105,16 @@ void scene3d_set_night(int night)
     night_marks = night;
 }
 
+// lanterns and braziers stand in the city while the day and night cycle is on
+static int lamp_posts;
+static int festive_lamps;
+
+void scene3d_set_lamp_posts(int show, int festive)
+{
+    lamp_posts = show;
+    festive_lamps = festive;
+}
+
 /** Whether a model colour is a window or doorway (BATCH_WINDOW), a flame (BATCH_FLAME) or neither */
 static int emissive_class(color_t material)
 {
@@ -2076,9 +2086,9 @@ static void draw_chunk_dynamic(int cx, int cy, int draw_figures, int phase, vec3
                     figure_id = f->next_figure_id_on_same_tile;
                 }
             }
-            if (night_marks && !overlay) {
+            if ((lamp_posts || night_marks) && !overlay) {
                 scene3d_light lights[4];
-                int n = tile_lights(x, y, night_marks == 2, lights, 0, 4);
+                int n = tile_lights(x, y, festive_lamps || night_marks == 2, lights, 0, 4);
                 for (int k = 0; k < n; k++) {
                     draw_light_fixture(&lights[k], tile_hash(x, y) + (unsigned int) k * 977u);
                 }
@@ -2428,8 +2438,17 @@ static void draw_light_fixture(const scene3d_light *l, unsigned int seed)
     }
     mesh_emit(&lit, &fixture, 0, 0, 0, 0, 0, 0);
     r3d_draw(lit.v, lit.count, 0, 0, 0, 0, 0);
-    // the flame: unlit, marked as giving light, moving
+    // the flame: unlit, marked as giving light, moving; by day only the lantern's glass
     mesh_clear(&fixture);
+    if (!night_marks) {
+        if (l->kind == SCENE3D_LIGHT_LAMP) {
+            mesh_box_c(&fixture, l->x, l->z, 0.04f, 0.04f, l->y - 0.045f, l->y + 0.045f, 0x9a8a62, 0x9a8a62);
+            mesh_clear(&lit);
+            mesh_emit(&lit, &fixture, 0, 0, 0, 0, 0, 0);
+            r3d_draw(lit.v, lit.count, 0, 0, 0, 0, 0);
+        }
+        return;
+    }
     if (l->kind == SCENE3D_LIGHT_LAMP) {
         mesh_box_c(&fixture, l->x, l->z, 0.04f, 0.04f, l->y - 0.045f, l->y + 0.045f, LANTERN_GLASS, LANTERN_GLASS);
     } else {

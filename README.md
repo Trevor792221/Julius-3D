@@ -132,6 +132,13 @@ screen. Press F10 again, or the **2D map** button, to go back to the normal map 
 - **Sharp/Fast** switches between full and half resolution. On slow devices it switches to Fast
   by itself.
 - **Art/Plain** switches the ground between the game's own pictures and the generated textures.
+- **Day and night**: the 3D city has its own day, following the game's clock (a day and night every
+  two months; it stands still while the game is paused). The sun goes down in gold, the lamps come
+  on at dusk, and at night the city is lit by moonlight, candle light in the windows, which
+  flickers and spills out onto the walls and streets around each window, lanterns on posts along
+  the streets and braziers at the temples and other grand buildings. When the city holds a
+  festival, its night is a festival night: darker, with more lanterns in several colours. The
+  **Day+night / Day only** button turns it off and on (remembered between games).
 
 Limits of the beta: in the Art look the original ground pictures are coarse close up in street
 view because they are small. Builds of this branch are published as the separate

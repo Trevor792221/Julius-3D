@@ -2,13 +2,16 @@
 
 #include "building/construction.h"
 #include "building/properties.h"
+#include "city/festival.h"
 #include "city/view.h"
+#include "core/config.h"
 #include "city/warning.h"
 #include "core/string.h"
 #include "core/time.h"
 #include "graphics/graphics.h"
 #include "graphics/screen.h"
 #include "graphics/text.h"
+#include "game/time.h"
 #include "graphics/window.h"
 #include "input/scroll.h"
 #include "input/touch.h"
@@ -51,6 +54,7 @@ typedef enum {
     BUTTON_MODE,
     BUTTON_QUALITY,
     BUTTON_STYLE,
+    BUTTON_DAY_NIGHT,
     BUTTON_EXIT
 } button_id;
 
@@ -265,9 +269,9 @@ static void layout_buttons(void)
         add_button(BUTTON_ZOOM_OUT, "-", 1, x + 5 * (w + BUTTON_GAP), y, w);
     }
     int right = vx + vw - 8;
-    int mode_width = 92, quality_width = 56, style_width = 48, exit_width = 56;
+    int mode_width = 92, quality_width = 56, style_width = 48, cycle_width = 80, exit_width = 56;
     int left_end = x + 6 * (w + BUTTON_GAP);
-    int rx = right - exit_width - style_width - quality_width - mode_width - 3 * BUTTON_GAP;
+    int rx = right - exit_width - cycle_width - style_width - quality_width - mode_width - 4 * BUTTON_GAP;
     int ry = y;
     if (rx < left_end) {
         // not enough room on one line: put them above
@@ -280,8 +284,11 @@ static void layout_buttons(void)
     // the game's own pictures on the models, or plain colours
     add_button(BUTTON_STYLE, scene3d_uses_art() ? "Art" : "Plain", 0,
         rx + mode_width + quality_width + 2 * BUTTON_GAP, ry, style_width);
-    add_button(BUTTON_EXIT, "2D map", 0, rx + mode_width + quality_width + style_width + 3 * BUTTON_GAP, ry,
-        exit_width);
+    // day and night, or always day
+    add_button(BUTTON_DAY_NIGHT, config_get(CONFIG_UI_3D_DAY_NIGHT) ? "Day+night" : "Day only", 0,
+        rx + mode_width + quality_width + style_width + 3 * BUTTON_GAP, ry, cycle_width);
+    add_button(BUTTON_EXIT, "2D map", 0,
+        rx + mode_width + quality_width + style_width + cycle_width + 4 * BUTTON_GAP, ry, exit_width);
 }
 
 static button *button_at(int x, int y)
@@ -364,6 +371,10 @@ static void click_button(button_id id)
             break;
         case BUTTON_STYLE:
             scene3d_set_use_art(!scene3d_uses_art());
+            break;
+        case BUTTON_DAY_NIGHT:
+            config_set(CONFIG_UI_3D_DAY_NIGHT, !config_get(CONFIG_UI_3D_DAY_NIGHT));
+            config_save();
             break;
         case BUTTON_EXIT:
             widget_city_3d_set_active(0);
@@ -1167,6 +1178,35 @@ static void follow_2d_camera_changes(void)
     }
 }
 
+/** Whether the city is celebrating: from the month a festival is held, through the night after it */
+static int festival_now(void)
+{
+    static int was_planned;
+    static int festive;
+    int planned = city_festival_is_planned();
+    int months = city_festival_months_since_last();
+    if (was_planned && !planned && months == 1) {
+        festive = 1;
+    }
+    // a day and night takes two months: the festival lasts until a night has gone by
+    if (months > 2) {
+        festive = 0;
+    }
+    was_planned = planned;
+    return festive;
+}
+
+/** The time of day follows the game's own clock: a day and night every two months, standing still when paused */
+static void update_time_of_day(void)
+{
+    if (!config_get(CONFIG_UI_3D_DAY_NIGHT)) {
+        view3d_set_cycle(-1, 0);
+        return;
+    }
+    int ticks = ((game_time_month() & 1) * 16 + game_time_day()) * 50 + game_time_tick();
+    view3d_set_cycle((ticks + 0.5f) / (2 * 16 * 50.0f), festival_now());
+}
+
 void widget_city_3d_draw(void)
 {
     if (!data.active) {
@@ -1202,6 +1242,7 @@ void widget_city_3d_draw(void)
     if (width <= 0 || height <= 0) {
         return;
     }
+    update_time_of_day();
     time_millis start = time_get_millis();
     if (data.half_resolution) {
         int lw = width / 2, lh = height / 2;

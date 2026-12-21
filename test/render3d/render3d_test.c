@@ -502,6 +502,10 @@ int main(int argc, char **argv)
     if (getenv("RENDER3D_TIME")) {
         view3d_set_time(atoi(getenv("RENDER3D_TIME"))); // a look for the time of day, for looking at
     }
+    if (getenv("RENDER3D_PHASE")) {
+        // a moment of the day and night cycle (0 dawn .. 1), a festival night if RENDER3D_FESTIVE is set
+        view3d_set_cycle((float) atof(getenv("RENDER3D_PHASE")), getenv("RENDER3D_FESTIVE") && *getenv("RENDER3D_FESTIVE"));
+    }
     if (getenv("RENDER3D_SECONDS")) {
         view3d_add_seconds((float) atof(getenv("RENDER3D_SECONDS"))); // a moment of the flickering flames
     }

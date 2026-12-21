@@ -26,7 +26,14 @@ typedef enum {
     VIEW3D_TIME_COUNT
 } view3d_time_style;
 
+/** Fixes the look to one of the styles (for tests and previews); VIEW3D_TIME_DAY for none */
 void view3d_set_time(int time);
+
+/**
+ * Day and night cycle: `phase` 0..1 is the time of the day (0 dawn, 0.52 sunset, 0.78 midnight),
+ * `festive` the night of a festival. A negative phase turns the cycle off (always day).
+ */
+void view3d_set_cycle(float phase, int festive);
 int view3d_time(void);
 
 /** Moves the clock of the flickering flames on (for tests) */
