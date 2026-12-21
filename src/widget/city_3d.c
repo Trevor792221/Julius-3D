@@ -631,6 +631,36 @@ static void construction_end(void)
     data.constructing = 0;
 }
 
+/**
+ * Drops a construction that was started but will not be finished (a second finger came down, or
+ * the touch was lost), keeping the chosen building. Left in progress, it would stop the sidebar
+ * and the top menu from taking any input.
+ */
+static void construction_abort(void)
+{
+    if (building_construction_in_progress()) {
+        building_type type = building_construction_type();
+        building_construction_cancel();
+        // setting the type again also clears "in progress", which cancelling leaves set when no
+        // building is chosen
+        building_construction_set_type(type);
+        window_request_refresh();
+    }
+    data.constructing = 0;
+}
+
+void widget_city_3d_release_stuck_input(const mouse *m)
+{
+    if (!data.active || !building_construction_in_progress()) {
+        return;
+    }
+    // a construction only stays in progress while the 3D view is building with the button or
+    // finger still down (or just lifted, to place it)
+    if (!data.constructing || (!m->left.is_down && !m->left.went_up)) {
+        construction_abort();
+    }
+}
+
 static void construction_cancel(void)
 {
     building_construction_cancel();
@@ -819,6 +849,10 @@ static void handle_touch(void)
     data.hover_valid = 0;
     int two_fingers = first->in_use && last->in_use && last != first && !first->has_ended && !last->has_ended;
     if (two_fingers) {
+        if (data.constructing) {
+            construction_abort();
+        }
+        data.dragging = 0;
         handle_gesture(first, last);
         return;
     }
@@ -832,6 +866,9 @@ static void handle_touch(void)
     if (!first->in_use) {
         data.pressed_button = BUTTON_NONE;
         data.dragging = 0;
+        if (data.constructing) {
+            construction_abort();
+        }
         return;
     }
     int x = first->current_point.x, y = first->current_point.y;

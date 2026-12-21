@@ -22,6 +22,12 @@ void widget_city_3d_draw_overlay(void);
 /** Height in pixels at the bottom of the city view taken by the 3D buttons and help line, or 0 */
 int widget_city_3d_bottom_controls_height(void);
 
+/**
+ * Ends a construction the 3D view started but can no longer finish, so the sidebar and the top
+ * menu take input again
+ */
+void widget_city_3d_release_stuck_input(const mouse *m);
+
 void widget_city_3d_handle_input(const mouse *m, const hotkeys *h);
 
 /**

@@ -797,6 +797,13 @@ static void handle_first_touch(map_tile *tile)
         if (is_3d_button(first->current_point.x, first->current_point.y)) {
             scroll_drag_end();
             data.capture_input = 0;
+            // this touch started a construction like any other: end it, or the sidebar and
+            // the top menu would stop taking input
+            if (building_construction_in_progress()) {
+                building_type type = building_construction_type();
+                building_construction_cancel();
+                building_construction_set_type(type);
+            }
             widget_city_3d_set_active(1);
             return;
         }

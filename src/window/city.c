@@ -284,6 +284,7 @@ static void handle_hotkeys(const hotkeys *h)
 static void handle_input(const mouse *m, const hotkeys *h)
 {
     handle_hotkeys(h);
+    widget_city_3d_release_stuck_input(m);
     if (!building_construction_in_progress()) {
         if (widget_top_menu_handle_input(m, h)) {
             return;
