@@ -549,6 +549,24 @@ static void amphitheater(mesh *m, unsigned int seed)
     mesh_set_detail(m, old);
 }
 
+/** A fighter with shield and sword facing (yaw_c, yaw_s), standing at height y; one colour each part */
+static void gladiator_figure(mesh *m, float x, float y, float z, float s, color_t skin, color_t tunic, color_t helmet,
+    color_t shield, color_t blade, float yaw_s, float yaw_c)
+{
+    float r[] = { 0.03f * s, 0.028f * s, 0.035f * s, 0.032f * s };
+    float h[] = { 0.0f, 0.09f * s, 0.1f * s, 0.17f * s };
+    shape_lathe(m, x, y, z, r, h, 4, 6, skin, 0);
+    mesh_box_c(m, x, z, 0.04f * s, 0.04f * s, y + 0.07f * s, y + 0.11f * s, tunic, tunic);
+    mesh_box_c(m, x, z, 0.02f * s, 0.02f * s, y + 0.17f * s, y + 0.215f * s, helmet, helmet);
+    int old = mesh_set_detail(m, s < 2);
+    vec3 sh = v3(x + yaw_c * 0.035f * s - yaw_s * 0.03f * s, y + 0.12f * s, z + yaw_s * 0.035f * s + yaw_c * 0.03f * s);
+    mesh_blob(m, sh.x, sh.y, sh.z, 0.012f * s + fabsf(yaw_s) * 0.03f * s, 0.05f * s, 0.012f * s + fabsf(yaw_c) * 0.03f * s,
+        shield);
+    vec3 hand = v3(x + yaw_c * 0.04f * s + yaw_s * 0.04f * s, y + 0.13f * s, z + yaw_s * 0.04f * s - yaw_c * 0.04f * s);
+    beam(m, hand, v3(hand.x + yaw_c * 0.08f * s, hand.y + 0.04f * s, hand.z + yaw_s * 0.08f * s), 0.005f * s, blade);
+    mesh_set_detail(m, old);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Colosseum (5x5)
 
@@ -580,8 +598,10 @@ static void colosseum(mesh *m, unsigned int seed)
         vec3 q = oval_pt(o, a, 0.012f, 0);
         beam(m, v3(q.x, top, q.z), v3(q.x, rim - 0.03f, q.z), 0.014f, color_scale(wall, 0.95f));
         // velarium masts
-        vec3 p = oval_pt(o, a + full / segs * 0.5f, 0.016f, 0);
-        beam(m, v3(p.x, rim - 0.12f, p.z), v3(p.x, rim + 0.42f, p.z), 0.014f, 0xb83a2a);
+        for (int k = 0; k < 2; k++) {
+            vec3 p = oval_pt(o, a + full / segs * (0.25f + 0.5f * k), 0.016f, 0);
+            beam(m, v3(p.x, rim - 0.12f, p.z), v3(p.x, rim + 0.3f, p.z), 0.016f, 0xc8402c);
+        }
     }
     mesh_set_detail(m, old);
     // inner face of the attic
@@ -589,15 +609,16 @@ static void colosseum(mesh *m, unsigned int seed)
         color_scale(wall, 0.86f));
     // tiered seating: three bands separated by walkways
     const int sseg = 24;
-    oval arena = { o.cx, o.cz, 0.96f, 0.86f };
+    oval arena = { o.cx, o.cz, 1.24f, 1.24f };
+    const float sand = 0.82f; // the picture looks down on the arena over the rim: the floor lies high
     float seat_top = top - 0.06f;
-    float rx[4] = { 1.0f, 1.42f, 1.8f, o.rx - 0.06f };
-    float rz[4] = { 0.9f, 1.34f, 1.74f, o.rz - 0.06f };
-    float ys[4] = { 0.24f, 0.8f, 1.32f, seat_top };
+    float rx[4] = { 1.26f, 1.56f, 1.86f, o.rx - 0.06f };
+    float rz[4] = { 1.26f, 1.56f, 1.86f, o.rz - 0.06f };
+    float ys[4] = { sand + 0.16f, 1.16f, 1.36f, seat_top };
     for (int band = 0; band < 3; band++) {
         float w = 0.04f;
         oval_seats(m, o, rx[band] + (band ? w : 0), rz[band] + (band ? w : 0), rx[band + 1], rz[band + 1],
-            ys[band] + (band ? 0.04f : 0), ys[band + 1], band == 2 ? 3 : 4, 0, full, sseg,
+            ys[band] + (band ? 0.04f : 0), ys[band + 1], band == 2 ? 3 : 2, 0, full, sseg,
             band == 0 ? MARBLE_SHADE : SEATS, seed + (unsigned int) band * 7u);
         if (band) {
             // walkway and wall of the band
@@ -608,15 +629,15 @@ static void colosseum(mesh *m, unsigned int seed)
         }
     }
     // arena: sand, podium and the trapdoors of the hypogeum
-    oval_floor(m, arena, 0, full, sseg, 0.014f, color_vary(SAND, seed, 0.03f));
-    oval_inner_wall(m, (oval) { o.cx, o.cz, rx[0], rz[0] }, 0, full, sseg, 0.0f, ys[0], 0.03f, MARBLE);
+    oval_floor(m, arena, 0, full, sseg, sand, PATTERN_COLOR(PATTERN_SAND, color_vary(0xc8a040, seed, 0.03f)));
+    oval_inner_wall(m, (oval) { o.cx, o.cz, rx[0], rz[0] }, 0, full, sseg, sand, ys[0], 0.03f, MARBLE);
     old = mesh_set_detail(m, 1);
     for (int i = -2; i <= 2; i++) {
-        mesh_box(m, o.cx + i * 0.26f - 0.05f, 0.014f, o.cz - 0.02f, o.cx + i * 0.26f + 0.05f, 0.018f, o.cz + 0.02f,
+        mesh_box(m, o.cx + i * 0.26f - 0.05f, sand + 0.002f, o.cz - 0.02f, o.cx + i * 0.26f + 0.05f, sand + 0.006f, o.cz + 0.02f,
             WOOD_DARK, WOOD_DARK);
-        mesh_box(m, o.cx + i * 0.26f - 0.02f, 0.014f, o.cz - 0.3f, o.cx + i * 0.26f + 0.02f, 0.018f, o.cz - 0.22f,
+        mesh_box(m, o.cx + i * 0.26f - 0.02f, sand + 0.002f, o.cz - 0.3f, o.cx + i * 0.26f + 0.02f, sand + 0.006f, o.cz - 0.22f,
             WOOD_DARK, WOOD_DARK);
-        mesh_box(m, o.cx + i * 0.26f - 0.02f, 0.014f, o.cz + 0.22f, o.cx + i * 0.26f + 0.02f, 0.018f, o.cz + 0.3f,
+        mesh_box(m, o.cx + i * 0.26f - 0.02f, sand + 0.002f, o.cz + 0.22f, o.cx + i * 0.26f + 0.02f, sand + 0.006f, o.cz + 0.3f,
             WOOD_DARK, WOOD_DARK);
     }
     // aisles
@@ -634,7 +655,7 @@ static void colosseum(mesh *m, unsigned int seed)
     for (int side = 0; side < 2; side++) {
         float z = side ? o.cz + rz[0] + 0.02f : o.cz - rz[0] - 0.02f;
         float d = side ? 1 : -1;
-        mesh_box(m, o.cx - 0.2f, 0, fminf(z, z + d * 0.18f), o.cx + 0.2f, ys[0] + 0.05f, fmaxf(z, z + d * 0.18f),
+        mesh_box(m, o.cx - 0.2f, sand, fminf(z, z + d * 0.18f), o.cx + 0.2f, ys[0] + 0.05f, fmaxf(z, z + d * 0.18f),
             MARBLE, side ? RED_CLOTH : MARBLE_SHADE);
         old = mesh_set_detail(m, 1);
         for (int c = 0; c < 4; c++) {
@@ -645,6 +666,20 @@ static void colosseum(mesh *m, unsigned int seed)
         mesh_box(m, o.cx - 0.22f, ys[0] + 0.25f, fminf(z, z + d * 0.2f), o.cx + 0.22f, ys[0] + 0.28f,
             fmaxf(z, z + d * 0.2f), side ? RED_CLOTH : 0xb8862e, side ? RED_CLOTH : 0xb8862e);
     }
+    // the gallery under the rim: columns in front of a shaded wall
+    old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 40; i++) {
+        vec3 p = oval_pt((oval) { o.cx, o.cz, o.rx - 0.13f, o.rz - 0.13f }, full * i / 40, 0, 0);
+        beam(m, v3(p.x, seat_top, p.z), v3(p.x, rim - 0.06f, p.z), 0.016f, wall);
+    }
+    oval_ring_top(m, (oval) { o.cx, o.cz, o.rx - 0.16f, o.rz - 0.16f }, 0, 0.1f, 0, full, segs, rim - 0.05f, wall);
+    // gladiators and beasts in the arena
+    for (int i = 0; i < 5; i++) {
+        float a = 1.3f * i + 0.4f, d = 0.3f + 0.16f * (i % 3);
+        gladiator_figure(m, o.cx + cosf(a) * d, sand, o.cz + sinf(a) * d, 1.3f, SKIN, i & 1 ? 0xb84030 : 0xe8dcc0, GOLD, 0x8a5a30,
+            0xc8ccd0, sinf(a * 2), cosf(a * 2));
+    }
+    mesh_set_detail(m, old);
     // four main gates
     arena_gate(m, o.cx + o.rx, o.cz, FACE_EAST, 0.5f, 0.68f, 0.06f, color_scale(wall, 1.03f));
     arena_gate(m, o.cx - o.rx, o.cz, FACE_WEST, 0.5f, 0.68f, 0.06f, color_scale(wall, 1.03f));
@@ -652,7 +687,7 @@ static void colosseum(mesh *m, unsigned int seed)
     arena_gate(m, o.cx, o.cz - o.rz, FACE_NORTH, 0.5f, 0.68f, 0.06f, color_scale(wall, 1.03f));
     // statues on pedestals at the corners of the square
     for (int i = 0; i < 4; i++) {
-        float x = (i & 1) ? 4.6f : 0.4f, z = (i & 2) ? 4.6f : 0.4f;
+        float x = (i & 1) ? 4.72f : 0.28f, z = (i & 2) ? 4.72f : 0.28f;
         mesh_box_c(m, x, z, 0.14f, 0.14f, 0, 0.3f, MARBLE_SHADE, MARBLE);
         statue_figure(m, x, z, 0.3f, 1.6f, MARBLE);
     }
@@ -664,16 +699,26 @@ static void colosseum(mesh *m, unsigned int seed)
 static void theater(mesh *m, unsigned int seed)
 {
     oval o = { 1.0f, 1.34f, 0.9f, 1.2f };
-    color_t wall = color_vary(SANDSTONE, seed, 0.03f);
+    color_t wall = PATTERN_COLOR(PATTERN_STONE, color_vary(0xc4b69c, seed, 0.02f));
     color_t marble = MARBLE;
     const float a0 = (float) M_PI, a1 = (float) (2 * M_PI);
-    const int segs = 12;
+    const int segs = 10;
     mesh_flat(m, INSET, INSET, 2 - INSET, 2 - INSET, 0.004f, color_vary(PAVING, seed, 0.04f));
+    // steps of pale and dark stone round it
+    for (int k = 0; k < 4; k++) {
+        float r = 0.99f - 0.03f * k;
+        color_t c = k & 1 ? 0x9a8a6c : 0xe4d8b8;
+        for (int i = 0; i < 14; i++) {
+            float b0 = a0 + (a1 - a0) * i / 14, b1 = a0 + (a1 - a0) * (i + 1) / 14;
+            shape_sector_block(m, o.cx, 1.0f, 0.5f, r, b0, b1, 0, 0.012f + 0.01f * k, c, c);
+        }
+    }
     // the cavea is a half oval clipped to the footprint
     o.rz = 1.24f;
-    float top = oval_arcades(m, o, a0, a1, segs, 2, 0.21f, 0.02f, wall, 1);
+    float top = oval_arcades(m, o, a0, a1, segs, 1, 0.42f, 0.04f, wall, 1);
     oval_band(m, o, a0, a1, segs, 0, 0.02f, 0.01f, color_scale(wall, 0.8f));
-    oval_ring_top(m, o, -0.05f, 0.0f, a0, a1, segs, top, color_scale(wall, 1.05f));
+    oval_ring_top(m, o, -0.06f, 0.012f, a0, a1, segs, top + 0.012f, 0xf0e4c4);
+    oval_band(m, o, a0, a1, segs, top - 0.03f, 0.04f, 0.012f, 0xf0e4c4);
     // seats from the orchestra up to the rim
     float orx = 0.32f, orz = 0.36f;
     int rows = 7;
@@ -716,59 +761,79 @@ static void theater(mesh *m, unsigned int seed)
             v3(x + 0.04f, 0.07f, sz0 - 0.003f), v3(x - 0.04f, 0.07f, sz0 - 0.003f), color_scale(marble, 0.7f));
     }
     mesh_set_detail(m, old);
-    // scaenae frons: the decorated stage wall facing the audience
-    float fz = 1.54f, fh = 0.74f, bz1 = 1.9f;
-    color_t frons = color_vary(0xe2d6bc, seed, 0.02f);
-    mesh_box(m, 0.14f, 0, fz, 1.86f, fh, bz1, frons, frons);
-    // its three doors
-    door(m, 1.0f, fz, sh, 0.16f, 0.26f, FACE_NORTH, marble, 0xa82a2a);
-    door(m, 0.55f, fz, sh, 0.08f, 0.15f, FACE_NORTH, marble, WOOD_DARK);
-    door(m, 1.45f, fz, sh, 0.08f, 0.15f, FACE_NORTH, marble, WOOD_DARK);
-    // two storeys of columns on pedestals with an entablature, statues in niches between them
-    static const float CXS[6] = { 0.3f, 0.7f, 0.84f, 1.16f, 1.3f, 1.7f };
-    float cz = fz - 0.05f;
-    float lv1 = sh + 0.3f;
-    for (int i = 0; i < 6; i++) {
-        mesh_box_c(m, CXS[i], cz, 0.028f, 0.028f, sh, sh + 0.04f, marble, marble);
-        column(m, CXS[i], cz, sh + 0.04f, lv1, 0.018f, COL_CORINTHIAN, marble);
-        column(m, CXS[i], cz, lv1 + 0.025f, fh - 0.04f, 0.015f, COL_IONIC, marble);
+    // scaenae frons: the stage wall in steps, higher towards the middle, with a tower at each end
+    const float fz = 1.56f, bz1 = 1.9f, lv1 = sh + 0.4f;
+    color_t frons = PATTERN_COLOR(PATTERN_STONE, color_vary(0xc8baa0, seed, 0.02f));
+    color_t shaft = color_vary(0xb0906c, seed + 2, 0.03f), cap = color_vary(0xe8e0cc, seed + 4, 0.02f), dim = color_scale(frons, 0.8f);
+    mesh_box(m, 0.3f, 0, fz, 1.7f, 0.9f, bz1, frons, cap);
+    mesh_box(m, 0.5f, 0.9f, fz + 0.04f, 1.5f, 1.06f, bz1, frons, cap);
+    mesh_box(m, 0.28f, 0.9f, fz - 0.02f, 1.72f, 0.93f, bz1 + 0.02f, dim, cap);
+    // its doors and the red hangings between the columns of the upper floor
+    door(m, 1.0f, fz, sh, 0.16f, 0.28f, FACE_NORTH, cap, ARCH_DARK);
+    door(m, 0.6f, fz, sh, 0.1f, 0.2f, FACE_NORTH, cap, ARCH_DARK);
+    door(m, 1.4f, fz, sh, 0.1f, 0.2f, FACE_NORTH, cap, ARCH_DARK);
+    static const float HX[4] = { 0.5f, 0.84f, 1.16f, 1.5f };
+    for (int i = 0; i < 4; i++) {
+        wall_quad(m, HX[i], fz, FACE_NORTH, -0.075f, 0.075f, lv1 + 0.06f, 0.9f, 0.006f, 0x241a16);
+        wall_box(m, HX[i], fz, FACE_NORTH, -0.055f, 0.055f, lv1 + 0.12f + 0.04f * (i & 1), 0.88f, 0.01f, 0.025f, 0xb8241a, 0xb8241a);
     }
-    mesh_box(m, 0.2f, lv1, fz - 0.075f, 1.8f, lv1 + 0.025f, fz, color_scale(marble, 0.9f), marble);
-    mesh_box(m, 0.16f, fh - 0.04f, fz - 0.075f, 1.84f, fh, fz, color_scale(marble, 0.9f), marble);
+    // two floors of columns in pairs, with a ledge over each
+    static const float CXS[6] = { 0.42f, 0.7f, 0.92f, 1.08f, 1.3f, 1.58f };
+    for (int i = 0; i < 6; i++) {
+        float z = fz - 0.07f;
+        mesh_box_c(m, CXS[i], z, 0.035f, 0.035f, sh, sh + 0.05f, cap, cap);
+        column(m, CXS[i], z, sh + 0.05f, lv1, 0.024f, COL_CORINTHIAN, shaft);
+        column(m, CXS[i], z, lv1 + 0.05f, 0.92f, 0.022f, COL_CORINTHIAN, shaft);
+    }
+    mesh_box(m, 0.34f, lv1, fz - 0.12f, 1.66f, lv1 + 0.05f, fz, dim, cap);
+    mesh_box(m, 0.34f, 0.92f, fz - 0.11f, 1.66f, 0.97f, fz + 0.04f, dim, cap);
+    // the middle stands out: its own roof slab on four taller columns, a crest with statues behind it
+    mesh_box(m, 0.62f, 1.06f, fz - 0.18f, 1.38f, 1.12f, fz + 0.12f, dim, cap);
+    for (int i = 0; i < 4; i++) {
+        column(m, 0.67f + 0.22f * i, fz - 0.14f, 0.97f - 0.4f * (i == 0 || i == 3), 1.06f, 0.024f, COL_CORINTHIAN, shaft);
+    }
+    mesh_box(m, 0.7f, 1.06f, fz + 0.12f, 1.3f, 1.2f, bz1 - 0.02f, frons, cap);
+    mesh_box(m, 0.86f, 1.2f, fz + 0.15f, 1.14f, 1.27f, bz1 - 0.05f, dim, cap);
+    statue_figure(m, 1.0f, fz + 0.22f, 1.27f, 0.7f, marble);
     old = mesh_set_detail(m, 1);
-    static const float NX[5] = { 0.42f, 0.58f, 1.0f, 1.42f, 1.58f };
-    for (int i = 0; i < 5; i++) {
-        float x = NX[i];
-        mesh_quad(m, v3(x - 0.035f, lv1 + 0.05f, fz - 0.003f), v3(x + 0.035f, lv1 + 0.05f, fz - 0.003f),
-            v3(x + 0.035f, fh - 0.08f, fz - 0.003f), v3(x - 0.035f, fh - 0.08f, fz - 0.003f), color_scale(frons, 0.7f));
-        float r[] = { 0.025f, 0.022f, 0.016f, 0.02f, 0.0f };
-        float h[] = { 0, 0.03f, 0.08f, 0.1f, 0.125f };
-        shape_lathe(m, x, lv1 + 0.05f, fz - 0.03f, r, h, 5, 6, marble, 0);
-        mesh_blob(m, x, lv1 + 0.19f, fz - 0.03f, 0.014f, 0.017f, 0.014f, marble);
+    for (int i = 0; i < 2; i++) {
+        statue_figure(m, i ? 1.44f : 0.56f, fz + 0.18f, 1.06f, 0.55f, marble);
+        // volutes that lead up to the crest
+        mesh_blob(m, i ? 1.32f : 0.68f, 1.12f, fz + 0.2f, 0.06f, 0.06f, 0.05f, cap);
+    }
+    // actors in orange before the curtain
+    wall_box(m, 1.0f, fz, FACE_NORTH, -0.1f, 0.1f, sh, sh + 0.3f, 0.02f, 0.035f, 0xe87a1c, 0xe87a1c);
+    for (int i = 0; i < 3; i++) {
+        statue_figure(m, 0.75f + 0.25f * i, 1.44f, sh, 0.45f, i == 1 ? 0xf08a20 : 0xc89040);
     }
     mesh_set_detail(m, old);
-    // a cornice along the top, towers at the ends of the stage wall with statues on them
-    mesh_box(m, 0.12f, fh, fz - 0.02f, 1.88f, fh + 0.04f, bz1 + 0.02f, color_scale(frons, 0.9f), frons);
     for (int side = 0; side < 2; side++) {
-        float x0 = side ? 1.62f : 0.1f, x1 = x0 + 0.28f;
-        mesh_box(m, x0, 0, fz - 0.12f, x1, fh + 0.2f, bz1, frons, frons);
-        mesh_box(m, x0 - 0.02f, fh + 0.2f, fz - 0.14f, x1 + 0.02f, fh + 0.24f, bz1 + 0.02f, color_scale(frons, 0.9f), frons);
-        window(m, (x0 + x1) / 2, fz - 0.12f, lv1 + 0.06f, 0.07f, 0.14f, FACE_NORTH, marble);
-        statue_figure(m, (x0 + x1) / 2, (fz + bz1) / 2 - 0.06f, fh + 0.24f, 0.75f, marble);
-    }
-    for (int i = 0; i < 4; i++) {
-        float x = 0.35f + i * 0.433f;
-        if (i == 1 || i == 2) {
-            door(m, x, bz1, 0, 0.09f, 0.18f, FACE_SOUTH, marble, ARCH_DARK);
-        } else {
-            window(m, x, bz1, 0.08f, 0.06f, 0.1f, FACE_SOUTH, marble);
+        // the towers: columns at their corners, a cornice, a statue
+        float x0 = side ? 1.62f : 0.1f, x1 = x0 + 0.28f, z0 = fz - 0.1f;
+        mesh_box(m, x0 + 0.03f, 0, z0 + 0.03f, x1 - 0.03f, 1.0f, bz1, frons, frons);
+        mesh_box(m, x0, 0, z0, x1, 0.08f, bz1 + 0.02f, dim, cap);
+        mesh_box(m, x0, 0.5f, z0, x1, 0.55f, bz1 + 0.02f, dim, cap);
+        mesh_box(m, x0 - 0.01f, 0.98f, z0 - 0.01f, x1 + 0.01f, 1.04f, bz1 + 0.03f, dim, cap);
+        for (int i = 0; i < 4; i++) {
+            float x = i & 1 ? x1 - 0.03f : x0 + 0.03f, z = i & 2 ? bz1 - 0.01f : z0 + 0.03f;
+            column(m, x, z, 0.08f, 0.5f, 0.022f, COL_CORINTHIAN, shaft);
+            column(m, x, z, 0.55f, 0.98f, 0.022f, COL_CORINTHIAN, shaft);
         }
-        window(m, x, bz1, 0.32f, 0.06f, 0.1f, FACE_SOUTH, marble);
+        statue_figure(m, (x0 + x1) / 2, (z0 + bz1) / 2, 1.04f, 0.75f, marble);
     }
-    box_windows(m, 0.14f, fz, 1.86f, bz1, 0.3f, 0.05f, 0.09f, 0.3f, FACES_EAST | FACES_WEST, marble);
-    // posters and flags
-    flag_pole(m, 0.2f, bz1 + 0.02f, 0, 0.6f, RED_CLOTH);
-    flag_pole(m, 1.8f, bz1 + 0.02f, 0, 0.6f, 0x3e6fa8);
+    // the plain outer side
+    for (int i = 0; i < 4; i++) {
+        float x = 0.5f + i * 0.333f;
+        if (i == 1 || i == 2) {
+            door(m, x, bz1, 0, 0.11f, 0.24f, FACE_SOUTH, cap, ARCH_DARK);
+        } else {
+            window(m, x, bz1, 0.12f, 0.07f, 0.14f, FACE_SOUTH, cap);
+        }
+        window(m, x, bz1, 0.58f, 0.07f, 0.16f, FACE_SOUTH, cap);
+    }
+    mesh_box(m, 0.38f, 0.46f, bz1, 1.62f, 0.5f, bz1 + 0.02f, dim, cap);
+    flag_pole(m, 0.46f, bz1 + 0.03f, 0, 0.6f, RED_CLOTH);
+    flag_pole(m, 1.54f, bz1 + 0.03f, 0, 0.6f, 0x3e6fa8);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1151,97 +1216,116 @@ static void lion_house(mesh *m, unsigned int seed)
     lion(m, 2.4f, 1.35f, 0.0f, 1.25f, FACE_WEST, 0);
 }
 
-/** A fighter with shield and sword facing (yaw_c, yaw_s), standing at height y; one colour each part */
-static void gladiator_figure(mesh *m, float x, float y, float z, float s, color_t skin, color_t tunic, color_t helmet,
-    color_t shield, color_t blade, float yaw_s, float yaw_c)
+/** Stone gladiator of height h: helmet with a crest, shield on his left arm, sword raised or held low */
+static void gladiator_statue(mesh *m, float x, float z, float y, float h, color_t c, int raised, float angle)
 {
-    float r[] = { 0.03f * s, 0.028f * s, 0.035f * s, 0.032f * s };
-    float h[] = { 0.0f, 0.09f * s, 0.1f * s, 0.17f * s };
-    shape_lathe(m, x, y, z, r, h, 4, 6, skin, 0);
-    mesh_box_c(m, x, z, 0.04f * s, 0.04f * s, y + 0.07f * s, y + 0.11f * s, tunic, tunic);
-    mesh_box_c(m, x, z, 0.02f * s, 0.02f * s, y + 0.17f * s, y + 0.215f * s, helmet, helmet);
-    int old = mesh_set_detail(m, s < 2);
-    vec3 sh = v3(x + yaw_c * 0.035f * s - yaw_s * 0.03f * s, y + 0.12f * s, z + yaw_s * 0.035f * s + yaw_c * 0.03f * s);
-    mesh_blob(m, sh.x, sh.y, sh.z, 0.012f * s + fabsf(yaw_s) * 0.03f * s, 0.05f * s, 0.012f * s + fabsf(yaw_c) * 0.03f * s,
-        shield);
-    vec3 hand = v3(x + yaw_c * 0.04f * s + yaw_s * 0.04f * s, y + 0.13f * s, z + yaw_s * 0.04f * s - yaw_c * 0.04f * s);
-    beam(m, hand, v3(hand.x + yaw_c * 0.08f * s, hand.y + 0.04f * s, hand.z + yaw_s * 0.08f * s), 0.005f * s, blade);
-    mesh_set_detail(m, old);
+    int first = m->count;
+    color_t dark = color_scale(c, 0.8f);
+    // legs, one in front of the other, the kilt, the chest, arms
+    beam(m, v3(x - 0.07f * h, y, z + 0.06f * h), v3(x - 0.05f * h, y + 0.44f * h, z), 0.052f * h, c);
+    beam(m, v3(x + 0.08f * h, y, z - 0.06f * h), v3(x + 0.05f * h, y + 0.44f * h, z), 0.052f * h, c);
+    float kr[] = { 0.14f * h, 0.1f * h, 0.09f * h, 0.125f * h, 0.135f * h, 0.05f * h };
+    float kh[] = { 0, 0.1f * h, 0.14f * h, 0.26f * h, 0.34f * h, 0.42f * h };
+    shape_lathe(m, x, y + 0.36f * h, z, kr, kh, 6, 8, c, 3);
+    vec3 shoulder = v3(x + 0.13f * h, y + 0.72f * h, z);
+    vec3 elbow = raised ? v3(x + 0.24f * h, y + 0.78f * h, z + 0.02f * h) : v3(x + 0.19f * h, y + 0.56f * h, z + 0.04f * h);
+    vec3 hand = raised ? v3(x + 0.27f * h, y + 0.93f * h, z + 0.05f * h) : v3(x + 0.17f * h, y + 0.5f * h, z + 0.17f * h);
+    beam(m, shoulder, elbow, 0.036f * h, c);
+    beam(m, elbow, hand, 0.03f * h, c);
+    beam(m, hand, raised ? v3(hand.x + 0.1f * h, hand.y + 0.26f * h, hand.z) : v3(hand.x, hand.y - 0.05f * h, hand.z + 0.26f * h),
+        0.015f * h, color_scale(c, 1.08f));
+    beam(m, v3(x - 0.13f * h, y + 0.72f * h, z), v3(x - 0.18f * h, y + 0.54f * h, z + 0.08f * h), 0.036f * h, c);
+    // the helmet: a round cap with a brim, a crest from front to back
+    mesh_blob(m, x, y + 0.87f * h, z, 0.066f * h, 0.085f * h, 0.07f * h, c);
+    float br[] = { 0.1f * h, 0.07f * h };
+    float bh[] = { 0, 0.025f * h };
+    shape_lathe(m, x, y + 0.88f * h, z, br, bh, 2, 10, dark, 3);
+    mesh_box(m, x - 0.012f * h, y + 0.92f * h, z - 0.08f * h, x + 0.012f * h, y + h, z + 0.07f * h, c, c);
+    // the shield: a disc that bulges outwards
+    mesh_blob(m, x - 0.2f * h, y + 0.5f * h, z + 0.13f * h, 0.13f * h, 0.17f * h, 0.035f * h, c);
+    mesh_blob(m, x - 0.2f * h, y + 0.5f * h, z + 0.16f * h, 0.035f * h, 0.04f * h, 0.025f * h, dark);
+    mesh_rotate(m, first, angle, x, z);
 }
 
 /**
- * Gladiator school as the game draws it: a yard of red gravel inside thick low stone walls, a
- * tiled shelter along the west wall, two great gladiator statues at the south-west, a sunken round
- * training pit with a post, and stone benches hung with cloths under a wooden frame on the north.
+ * Gladiator school as the game draws it: a yard of red gravel inside thick walls of squared stone.
+ * Two great gladiators guard the opening in the south wall; a tiled shelter runs along the west
+ * wall, a training pit ringed with rough blocks lies in the middle, stone benches hung with cloths
+ * stand on the north under a wooden frame.
  */
 static void gladiator_school(mesh *m, unsigned int seed)
 {
-    color_t stone = color_vary(0xd8c89c, seed, 0.03f);
-    color_t course = color_scale(stone, 0.82f);
-    color_t roof = color_vary(TERRACOTTA, seed + 1, 0.05f);
-    color_t statue = color_vary(0xcfc4a4, seed + 2, 0.03f);
-    const float wh = 0.42f, t = 0.2f, a = 0.06f, b = 2.94f;
-    mesh_flat(m, a, a, b, b, 0.006f, color_vary(0xa87a5c, seed + 3, 0.04f));
-    // the yard walls, in courses, with a broad coping
-    mesh_box(m, a, 0, a, b, wh, a + t, stone, stone);
-    mesh_box(m, a, 0, b - t, b, wh, b, stone, stone);
-    mesh_box(m, a, 0, a + t, a + t, wh, b - t, stone, stone);
-    mesh_box(m, b - t, 0, a + t, b, wh, b - t, stone, stone);
+    color_t stone = MASONRY(color_vary(0xd0c4a0, seed, 0.02f));
+    color_t coping = PATTERN_COLOR(PATTERN_STONE, color_vary(0xf0e4bc, seed + 5, 0.02f));
+    color_t course = color_scale(stone, 0.85f);
+    color_t roof = PATTERN_COLOR(PATTERN_ROOF_TILES, color_vary(TERRACOTTA, seed + 1, 0.05f));
+    color_t statue = PATTERN_COLOR(PATTERN_STONE, color_vary(0xc4bca0, seed + 2, 0.03f));
+    const float wh = 0.42f, t = 0.2f, a = 0.05f, b = 2.95f, gap0 = 0.78f, gap1 = 1.88f;
+    mesh_flat(m, a, a, b, b, 0.006f, PATTERN_COLOR(PATTERN_SAND, color_vary(0xc89a78, seed + 3, 0.03f)));
+    // the walls with a broad coping, open between the statues
+    const float w[5][4] = { { a, a, b, a + t }, { a, a + t, a + t, b - t }, { b - t, a + t, b, b - t }, { a, b - t, gap0, b },
+        { gap1, b - t, b, b } };
+    for (int i = 0; i < 5; i++) {
+        mesh_box(m, w[i][0], 0, w[i][1], w[i][2], wh, w[i][3], stone, stone);
+        mesh_box(m, w[i][0] - 0.02f, wh, w[i][1] - 0.02f, w[i][2] + 0.02f, wh + 0.05f, w[i][3] + 0.02f, course, coping);
+    }
+    // the shelter: a tiled lean-to on posts against the west wall over a dark store
+    mesh_box(m, a + t, 0, 0.8f, 0.4f, 0.5f, 2.0f, color_scale(coping, 0.8f), course);
+    door(m, 0.4f, 1.1f, 0.0f, 0.36f, 0.38f, FACE_EAST, WOOD_DARK, ARCH_DARK);
+    door(m, 0.4f, 1.65f, 0.0f, 0.36f, 0.38f, FACE_EAST, WOOD_DARK, ARCH_DARK);
+    vec3 r0 = v3(0.03f, 0.76f, 0.7f), r1 = v3(0.03f, 0.76f, 2.1f), r2 = v3(0.6f, 0.55f, 2.1f), r3 = v3(0.6f, 0.55f, 0.7f);
+    mesh_quad_out(m, r0, r1, r2, r3, v3(0.3f, 0, 1.4f), roof);
+    mesh_quad_out(m, r0, r1, r2, r3, v3(0.3f, 2, 1.4f), WOOD_DARK);
+    beam(m, r2, r3, 0.022f, WOOD_DARK);
+    beam(m, r0, r1, 0.02f, WOOD_DARK);
+    for (int i = 0; i < 4; i++) {
+        float z = 0.76f + 0.427f * i;
+        beam(m, v3(0.57f, 0, z), v3(0.57f, 0.55f, z), 0.022f, WOOD);
+    }
+    for (int i = 0; i < 2; i++) {
+        beam(m, v3(0.06f, wh, i ? 2.06f : 0.74f), v3(0.06f, 0.75f, i ? 2.06f : 0.74f), 0.02f, WOOD);
+    }
+    // the two gladiators
+    mesh_box(m, 0.48f, 0, 2.5f, 0.94f, 0.1f, 2.95f, course, coping);
+    gladiator_statue(m, 0.7f, 2.72f, 0.1f, 1.1f, statue, 1, -PI_F / 4);
+    mesh_box(m, 1.72f, 0, 2.5f, 2.18f, 0.1f, 2.95f, course, coping);
+    gladiator_statue(m, 1.95f, 2.72f, 0.1f, 1.05f, statue, 0, PI_F / 5);
+    // the training pit: rough blocks round a floor of dark earth, a stout post with arms
+    const float px = 1.55f, pz = 1.5f, pr = 0.64f;
+    mesh_cylinder(m, px, pz, pr + 0.02f, 0.0f, 0.01f, 20, 0x5a3018, PATTERN_COLOR(PATTERN_WOOD, 0x7a4220));
+    for (int i = 0; i < 16; i++) {
+        float b0 = 2 * PI_F * i / 16, h = 0.13f + 0.13f * rnd(seed, i + 40);
+        color_t c = PATTERN_COLOR(PATTERN_ROCK, color_vary(0xc8c0a4, seed + (unsigned int) i, 0.1f));
+        shape_sector_block(m, px, pz, pr, pr + 0.13f + 0.04f * rnd(seed, i + 60), b0 + 0.02f, b0 + 2 * PI_F / 16 - 0.02f, 0, h, c,
+            color_scale(c, 1.08f));
+    }
+    beam(m, v3(px, 0, pz), v3(px, 0.85f, pz), 0.045f, color_vary(0x8a4a2a, seed + 4, 0.05f));
+    beam(m, v3(px - 0.16f, 0.42f, pz), v3(px + 0.16f, 0.42f, pz), 0.02f, WOOD_DARK);
+    beam(m, v3(px, 0.6f, pz - 0.14f), v3(px, 0.6f, pz + 0.14f), 0.02f, WOOD_DARK);
     int old = mesh_set_detail(m, 1);
-    for (int k = 1; k < 4; k++) {
-        float y = wh * k / 4;
-        mesh_box(m, a - 0.004f, y - 0.012f, b - t, b + 0.004f, y, b + 0.004f, course, course);
-        mesh_box(m, b - t, y - 0.012f, a - 0.004f, b + 0.004f, y, b + 0.004f, course, course);
-    }
+    beam(m, v3(px + 0.15f, 0.03f, pz + 0.05f), v3(px + 0.4f, 0.03f, pz - 0.1f), 0.02f, 0xe8dcc0);
     mesh_set_detail(m, old);
-    mesh_box(m, a - 0.02f, wh, b - t - 0.02f, b + 0.02f, wh + 0.04f, b + 0.02f, course, color_scale(stone, 1.08f));
-    mesh_box(m, b - t - 0.02f, wh, a - 0.02f, b + 0.02f, wh + 0.04f, b + 0.02f, course, color_scale(stone, 1.08f));
-    // the shelter on the west: a tiled lean-to on posts over a dark store
-    mesh_box(m, a + t, 0, 0.4f, 0.56f, 0.5f, 1.66f, color_scale(stone, 0.9f), stone);
-    door(m, 0.56f, 1.03f, 0.0f, 0.5f, 0.4f, FACE_EAST, WOOD_DARK, ARCH_DARK);
-    for (int i = 0; i < 3; i++) {
-        beam(m, v3(0.8f, 0, 0.36f + 0.66f * i), v3(0.8f, 0.55f, 0.36f + 0.66f * i), 0.02f, WOOD);
-    }
-    vec3 r0 = v3(0.16f, 0.82f, 0.28f), r1 = v3(0.16f, 0.82f, 1.78f), r2 = v3(0.88f, 0.55f, 1.78f), r3 = v3(0.88f, 0.55f, 0.28f);
-    mesh_quad_out(m, r0, r1, r2, r3, v3(0.5f, 0, 1.0f), roof);
-    mesh_quad_out(m, r0, r1, r2, r3, v3(0.5f, 2, 1.0f), WOOD_DARK);
-    beam(m, v3(0.88f, 0.55f, 0.28f), v3(0.88f, 0.55f, 1.78f), 0.02f, WOOD_DARK);
-    // two gladiator statues on plinths at the south-west
-    mesh_box(m, 0.3f, 0, 2.3f, 0.78f, 0.14f, 2.76f, course, stone);
-    gladiator_figure(m, 0.54f, 0.14f, 2.53f, 5.0f, statue, statue, statue, color_scale(statue, 0.9f), statue, 0, 1);
-    mesh_box(m, 1.4f, 0, 2.3f, 1.8f, 0.12f, 2.76f, course, stone);
-    gladiator_figure(m, 1.6f, 0.12f, 2.53f, 4.8f, statue, statue, statue, color_scale(statue, 0.9f), statue, -1, 0);
-    // the training pit: a stone ring round a dark sunken floor, a post in the middle
-    const float px = 1.85f, pz = 1.45f, pr = 0.62f;
-    float rr[] = { pr + 0.08f, pr + 0.08f, pr, pr };
-    float rh[] = { 0, 0.14f, 0.14f, 0.0f };
-    shape_lathe(m, px, 0.006f, pz, rr, rh, 4, 20, stone, 0);
-    float fr[] = { pr - 0.005f, pr - 0.005f };
-    float fh[] = { 0, 0.003f };
-    shape_lathe(m, px, 0.004f, pz, fr, fh, 2, 20, 0x5a3420, 2);
-    beam(m, v3(px - 0.1f, 0, pz - 0.05f), v3(px - 0.1f, 0.62f, pz - 0.05f), 0.035f, color_vary(0x8a4a2a, seed + 4, 0.05f));
-    old = mesh_set_detail(m, 1);
-    beam(m, v3(px - 0.2f, 0.4f, pz - 0.05f), v3(px + 0.02f, 0.4f, pz - 0.05f), 0.015f, WOOD_DARK);
-    mesh_set_detail(m, old);
-    // benches on the north, cloths of the fighters on them, the frame over them
-    mesh_box(m, 1.2f, 0, a + t, 2.74f, 0.2f, 0.62f, course, stone);
-    mesh_box(m, 1.2f, 0.2f, a + t, 2.74f, 0.36f, 0.42f, course, stone);
-    shape_stairs(m, 2.5f, 0.62f, 2.74f, 0.82f, 0, 0.2f, FACE_SOUTH, 3, stone);
+    // benches in two steps along the north wall, cloths on them, the frame over them
+    mesh_box(m, 0.85f, 0, a + t, 2.3f, 0.2f, 0.62f, stone, coping);
+    mesh_box(m, 0.85f, 0.2f, a + t, 2.3f, 0.38f, 0.42f, stone, coping);
+    shape_stairs(m, 2.02f, 0.62f, 2.3f, 0.86f, 0, 0.2f, FACE_SOUTH, 3, coping);
+    mesh_box(m, 2.3f, 0, a + t, 2.44f, 0.46f, 0.6f, stone, coping);
     old = mesh_set_detail(m, 1);
     static const color_t CLOTH[4] = { 0x5a6ec8, 0xc83a3a, 0xe8e4f0, 0x6a8ad8 };
     for (int i = 0; i < 6; i++) {
-        float x = 1.35f + 0.2f * i;
-        mesh_box(m, x, 0.2f, 0.44f, x + 0.16f, 0.24f, 0.6f, CLOTH[i & 3], CLOTH[(i + 1) & 3]);
-        mesh_box(m, x, 0.36f, 0.3f, x + 0.14f, 0.4f, 0.42f, CLOTH[(i + 2) & 3], CLOTH[(i + 3) & 3]);
+        float x = 0.95f + 0.18f * i;
+        mesh_box(m, x, 0.2f, 0.44f, x + 0.14f, 0.24f, 0.6f, CLOTH[i & 3], CLOTH[(i + 1) & 3]);
+        mesh_box(m, x, 0.38f, 0.3f, x + 0.13f, 0.42f, 0.43f, CLOTH[(i + 2) & 3], CLOTH[(i + 3) & 3]);
     }
     mesh_set_detail(m, old);
     for (int i = 0; i < 2; i++) {
-        float x = i ? 2.7f : 1.25f;
-        beam(m, v3(x, 0.36f, 0.24f), v3(x, 0.95f, 0.24f), 0.022f, WOOD);
-        beam(m, v3(x, 0.2f, 0.66f), v3(x, 0.78f, 0.66f), 0.02f, WOOD);
+        float x = i ? 2.2f : 0.82f;
+        beam(m, v3(x, 0.2f, 0.16f), v3(x, 1.02f, 0.16f), 0.022f, WOOD);
+        beam(m, v3(x, 0.2f, 0.5f), v3(x, 1.0f, 0.5f), 0.022f, WOOD);
+        beam(m, v3(x, 0.92f, 0.12f), v3(x, 0.92f, 0.54f), 0.016f, WOOD);
     }
-    beam(m, v3(1.2f, 0.92f, 0.24f), v3(2.76f, 0.92f, 0.24f), 0.018f, WOOD);
-    beam(m, v3(1.2f, 0.75f, 0.66f), v3(2.76f, 0.75f, 0.66f), 0.018f, WOOD);
+    beam(m, v3(0.76f, 0.95f, 0.16f), v3(2.26f, 0.95f, 0.16f), 0.018f, WOOD);
+    beam(m, v3(0.76f, 0.95f, 0.5f), v3(2.26f, 0.95f, 0.5f), 0.018f, WOOD);
 }
 
 static void mask(mesh *m, float x, float y, float z, float s, color_t c, int sad)

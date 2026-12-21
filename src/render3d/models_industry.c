@@ -1608,57 +1608,101 @@ static void pottery_workshop(mesh *m, unsigned int seed)
 // Market, granary, warehouse
 
 /**
- * Market as the game draws it: a pink paved square with a cream kerb, a stepped dais carrying a
- * small white shop with a tiled roof and an awning, potted shrubs and pots on the dais, a striped
- * stall beside it, bowls of goods and a rug spread on the paving.
+ * Market as the game draws it: a pink square with a pale kerb. The shop stands on a stone dais,
+ * turned towards the front corner: white walls, a white awning over a dark counter, a tiled roof
+ * behind a parapet. Jars lie on the dais before a trellis of vines, stairs lead down to a rug and
+ * bowls of goods, a striped awning covers a stall at the side.
  */
 static void market(mesh *m, unsigned int seed)
 {
-    color_t cream = color_vary(0xe2d6aa, seed, 0.03f);
-    color_t pink = color_vary(0xc8928a, seed + 1, 0.03f);
-    color_t roof = color_vary(0x9a5a3a, seed + 2, 0.05f);
-    // the square: kerb and pink paving
-    mesh_box(m, 0.03f, 0, 0.03f, 1.97f, 0.06f, 1.97f, color_scale(cream, 0.9f), cream);
+    color_t cream = PATTERN_COLOR(PATTERN_STONE, color_vary(0xe8dcae, seed, 0.02f));
+    color_t shade = color_scale(cream, 0.88f);
+    color_t pink = PATTERN_COLOR(PATTERN_SAND, color_vary(0xe08c88, seed + 1, 0.02f));
+    color_t roof = PATTERN_COLOR(PATTERN_ROOF_TILES, color_vary(0xa05c38, seed + 2, 0.04f));
+    color_t white = color_vary(0xf4eee0, seed + 3, 0.02f);
+    mesh_box(m, 0.03f, 0, 0.03f, 1.97f, 0.06f, 1.97f, shade, cream);
     mesh_box(m, 0.1f, 0.06f, 0.1f, 1.9f, 0.065f, 1.9f, pink, pink);
-    // the dais in two steps, stairs up its south side
-    mesh_box(m, 0.3f, 0.06f, 0.42f, 1.2f, 0.3f, 1.35f, color_scale(cream, 0.94f), cream);
-    mesh_box(m, 0.55f, 0.3f, 0.4f, 1.2f, 0.48f, 1.05f, color_scale(cream, 0.94f), cream);
-    shape_stairs(m, 0.72f, 1.35f, 1.04f, 1.62f, 0.06f, 0.3f, FACE_SOUTH, 4, cream);
-    shape_stairs(m, 0.74f, 1.05f, 1.02f, 1.28f, 0.3f, 0.48f, FACE_SOUTH, 3, cream);
-    // the shop on top: white walls, a dark doorway under a white awning, a low tiled roof
-    walls(m, 0.62f, 0.42f, 1.18f, 0.82f, 0.48f, 0.84f, color_vary(0xf0ece0, seed + 3, 0.02f));
-    wquad(m, 0.9f, 0.82f, FACE_SOUTH, -0.18f, 0.18f, 0.48f, 0.7f, 0.004f, 0x2a2018);
-    awning(m, 0.68f, 0.82f, 1.12f, 0.82f, 0.74f, 0.12f, 0.06f, FACE_SOUTH, 4, 0xf4f0e8, 0xd8d4cc);
-    shape_roof(m, 0.6f, 0.4f, 1.2f, 0.84f, 0.84f, 0.12f, SHAPE_ROOF_HIP, 0.04f, roof, roof);
-    // potted shrubs at the back of the dais, red pots in front of them
-    for (int i = 0; i < 3; i++) {
-        float x = 0.38f + 0.08f * i, z = 0.6f + 0.15f * i;
-        jar(m, x, z, 0.3f, 0.07f, 0.045f, 0x8a4a2e);
-        shape_cypress(m, x, z, 0.36f, 0.42f - 0.05f * i, 0.06f, color_vary(LEAF_DARK, seed + 4 + i, 0.08f));
+    // the dais in two steps, blocks beside the stairs down to the square
+    mesh_box(m, 0.12f, 0.06f, 0.34f, 1.18f, 0.3f, 1.16f, shade, cream);
+    mesh_box(m, 0.4f, 0.3f, 0.28f, 1.18f, 0.44f, 0.94f, shade, cream);
+    shape_stairs(m, 0.62f, 1.16f, 0.98f, 1.5f, 0.06f, 0.3f, FACE_SOUTH, 5, cream);
+    shape_stairs(m, 0.62f, 0.94f, 0.98f, 1.1f, 0.3f, 0.44f, FACE_SOUTH, 3, cream);
+    mesh_box(m, 0.44f, 0.06f, 1.16f, 0.62f, 0.26f, 1.34f, shade, cream);
+    mesh_box(m, 0.98f, 0.06f, 1.16f, 1.18f, 0.26f, 1.36f, shade, cream);
+    // the shop, built facing south with the middle of its front at (sx, sz), then turned
+    int first = m->count;
+    const float sx = 0.93f, sz = 0.8f, hw = 0.3f, d = 0.44f, y0 = 0.44f, y1 = 0.92f;
+    walls(m, sx - hw, sz - d, sx + hw, sz, y0, y1, white);
+    wquad(m, sx, sz, FACE_SOUTH, -0.22f, 0.22f, y0, y0 + 0.26f, 0.004f, 0x201812);
+    awning(m, sx - 0.25f, sz, sx + 0.25f, sz, y0 + 0.4f, 0.13f, 0.1f, FACE_SOUTH, 3, 0xfafaf6, 0xe4e4e0);
+    mesh_quad_out(m, v3(sx - hw, y1 - 0.04f, sz), v3(sx + hw, y1 - 0.04f, sz), v3(sx + hw, y1 + 0.13f, sz - d), v3(sx - hw, y1 + 0.13f, sz - d),
+        v3(sx, 0, sz - d / 2), roof);
+    for (int side = 0; side < 2; side++) {
+        // the sloping parapets at the sides
+        float x0 = side ? sx + hw - 0.045f : sx - hw - 0.015f, x1 = x0 + 0.06f;
+        vec3 in = v3((x0 + x1) / 2, y1, sz - d / 2);
+        vec3 p[4] = { v3(x0, y1 + 0.03f, sz + 0.015f), v3(x1, y1 + 0.03f, sz + 0.015f), v3(x1, y1 + 0.19f, sz - d), v3(x0, y1 + 0.19f, sz - d) };
+        mesh_quad_out(m, p[0], p[1], p[2], p[3], v3(in.x, 0, in.z), white);
+        mesh_quad_out(m, v3(x0, y1 - 0.05f, sz + 0.015f), v3(x0, y1 - 0.05f, sz - d), p[3], p[0], in, white);
+        mesh_quad_out(m, v3(x1, y1 - 0.05f, sz + 0.015f), v3(x1, y1 - 0.05f, sz - d), p[2], p[1], in, white);
     }
+    mesh_box(m, sx - hw - 0.015f, y1 - 0.05f, sz - 0.03f, sx + hw + 0.015f, y1 + 0.03f, sz + 0.02f, white, white);
+    mesh_box(m, sx - hw - 0.015f, y1 - 0.05f, sz - d - 0.02f, sx + hw + 0.015f, y1 + 0.19f, sz - d + 0.03f, white, white);
+    jar(m, sx - 0.27f, sz + 0.07f, y0, 0.15f, 0.045f, 0xc84a30);
+    jar(m, sx + 0.27f, sz + 0.07f, y0, 0.17f, 0.05f, 0xc84a30);
+    mesh_rotate(m, first, 0.57f, sx, sz);
+    // vines on a trellis along the back of the dais
     for (int i = 0; i < 4; i++) {
-        jar(m, 0.45f + 0.07f * (i & 1), 1.02f + 0.1f * (i >> 1) + 0.03f * (i & 1), 0.3f, 0.09f, 0.04f,
-            color_vary(0xb0603e, seed + 8 + i, 0.08f));
+        post(m, 0.17f, 0.4f + 0.16f * i, 0.3f, 0.76f, 0.014f, 0x5a4636);
     }
-    // the striped stall behind the dais on the right
+    post(m, 0.17f, 0.4f, 0.3f, 0.76f, 0.014f, 0x5a4636);
+    mesh_box(m, 0.155f, 0.7f, 0.39f, 0.185f, 0.725f, 0.89f, 0x5a4636, 0x6a5444);
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 12; i++) {
+        mesh_blob(m, 0.17f + 0.02f * rnd(seed, i), 0.36f + 0.3f * rnd(seed, i + 20), 0.42f + 0.44f * rnd(seed, i + 40), 0.035f, 0.06f, 0.055f,
+            color_vary(0x2c4a22, seed + (unsigned int) i, 0.15f));
+    }
+    mesh_set_detail(m, old);
+    // a heap of clay jars before it
+    for (int i = 0; i < 9; i++) {
+        float x = 0.25f + 0.1f * (i % 3) + 0.02f * rnd(seed, i + 50), z = 0.72f + 0.13f * (i / 3) + 0.03f * rnd(seed, i + 60);
+        jar(m, x, z, x > 0.4f && z < 0.94f ? 0.44f : 0.3f, 0.1f, 0.05f, color_vary(0xc07050, seed + 8 + (unsigned int) i, 0.1f));
+    }
+    // the stall at the side: a sheet striped in green and red over crates and a barrel
     for (int i = 0; i < 4; i++) {
-        post(m, 1.25f + 0.32f * (i & 1), 0.18f + 0.26f * (i >> 1), 0.065f, 0.36f, 0.012f, WOOD_DARK);
+        post(m, i & 1 ? 1.44f : 1.24f, i & 2 ? 0.68f : 0.16f, 0.065f, i & 1 ? 0.42f : 0.46f, 0.013f, WOOD_DARK);
     }
-    awning(m, 1.22f, 0.44f, 1.6f, 0.44f, 0.4f, 0.3f, 0.12f, FACE_SOUTH, 5, 0xb03a2e, 0x4f8a36);
-    mesh_box(m, 1.27f, 0.065f, 0.2f, 1.55f, 0.18f, 0.4f, WOOD, color_vary(WOOD, seed + 5, 0.08f));
-    barrel(m, 1.45f, 0.55f, 0.065f, 0.06f, 0.14f, 0x7a5634);
-    // bowls of goods on the paving in front, a rug with goods on the left
-    static const color_t BOWLS[] = { 0xe0a020, 0xb02a24, 0x3a9a3a, 0xa040a0, 0xc06030, 0xb02a24 };
+    for (int i = 0; i < 5; i++) {
+        static const color_t STRIPE[5] = { 0x4f8a36, 0x4f8a36, 0xe04428, 0x5a9a3e, 0x5a9a3e };
+        float u0 = i / 5.0f, u1 = (i + 1) / 5.0f;
+        vec3 a = v3(1.2f + 0.28f * u0, 0.47f - 0.05f * u0, 0.1f), b = v3(1.2f + 0.28f * u1, 0.47f - 0.05f * u1, 0.1f);
+        vec3 c = v3(b.x, b.y - 0.03f, 0.74f), e = v3(a.x, a.y - 0.03f, 0.74f);
+        mesh_quad_out(m, a, b, c, e, v3(1.3f, -1, 0.4f), STRIPE[i]);
+        mesh_quad_out(m, a, b, c, e, v3(1.3f, 2, 0.4f), color_scale(STRIPE[i], 0.6f));
+    }
+    mesh_box(m, 1.24f, 0.065f, 0.18f, 1.44f, 0.22f, 0.36f, WOOD, color_vary(WOOD, seed + 5, 0.08f));
+    mesh_box(m, 1.26f, 0.065f, 0.4f, 1.42f, 0.18f, 0.54f, 0x9a7446, 0xb08a58);
+    basket(m, 1.42f, 0.8f, 0.065f, 0.075f, 0.13f, 0xc8a870);
+    barrel(m, 1.6f, 0.36f, 0.065f, 0.07f, 0.17f, 0x7a5634);
+    // bowls and baskets of goods on the paving
+    static const color_t BOWLS[] = { 0xf0a020, 0xe02a20, 0x30a83a, 0xc050c8, 0xd06a34, 0x9a4a2a };
+    for (int i = 0; i < 12; i++) {
+        float x = 1.28f + 0.13f * (i % 4) + 0.03f * rnd(seed, i + 70), z = 0.95f + 0.14f * (i / 4) + 0.03f * rnd(seed, i + 80);
+        if (i % 3 == 2) {
+            jar(m, x, z, 0.065f, 0.12f, 0.05f, color_vary(0xb0603e, seed + 30 + (unsigned int) i, 0.1f));
+        } else {
+            basket(m, x, z, 0.065f, 0.058f, 0.045f, BOWLS[(i * 5 + (int) (seed & 3)) % 6]);
+        }
+    }
+    basket(m, 1.52f, 1.5f, 0.065f, 0.065f, 0.04f, 0xc050c8);
+    // the blue rug at the left with more of them, two posts for its sunshade
+    mesh_box(m, 0.26f, 0.065f, 1.38f, 0.76f, 0.072f, 1.8f, 0x2a8a9a, PATTERN_COLOR(PATTERN_CLOTH, 0x2a92a4));
     for (int i = 0; i < 6; i++) {
-        float x = 1.35f + 0.16f * (i % 3), z = 0.95f + 0.2f * (i / 3) + 0.05f * (i % 3);
-        basket(m, x, z, 0.065f, 0.06f, 0.04f, BOWLS[(i + seed) % 6]);
+        basket(m, 0.36f + 0.15f * (i % 3), 1.5f + 0.17f * (i / 3), 0.072f, 0.052f, 0.04f, BOWLS[(i * 7 + 3) % 6]);
     }
-    basket(m, 1.3f, 1.55f, 0.065f, 0.06f, 0.04f, 0xa040a0);
-    mesh_box(m, 0.3f, 0.065f, 1.42f, 0.72f, 0.072f, 1.78f, 0x2a8a9a, 0x2a8a9a);
-    basket(m, 0.45f, 1.52f, 0.072f, 0.05f, 0.035f, 0xd8c040);
-    basket(m, 0.6f, 1.65f, 0.072f, 0.05f, 0.035f, 0xa040a0);
-    post(m, 0.24f, 1.6f, 0.065f, 0.42f, 0.012f, WOOD_DARK);
-    post(m, 0.36f, 1.8f, 0.065f, 0.36f, 0.012f, WOOD_DARK);
+    post(m, 0.22f, 1.42f, 0.065f, 0.44f, 0.013f, WOOD_DARK);
+    post(m, 0.22f, 1.78f, 0.065f, 0.4f, 0.013f, WOOD_DARK);
+    mesh_box(m, 0.212f, 0.4f, 1.42f, 0.228f, 0.42f, 1.78f, WOOD_DARK, WOOD);
 }
 
 /**

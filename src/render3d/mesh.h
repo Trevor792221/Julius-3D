@@ -95,6 +95,9 @@ void mesh_emit(mesh *dst, const mesh *src, float dx, float dy, float dz, int qua
 /** Turns the triangles from first_vertex on by quarter turns round (pivot_x, pivot_z), as mesh_emit does */
 void mesh_turn(mesh *m, int first_vertex, int quarter_turns, float pivot_x, float pivot_z);
 
+/** Turns the triangles from first_vertex on by `angle` radians (+z towards +x) round (px, pz) */
+void mesh_rotate(mesh *m, int first_vertex, float angle, float px, float pz);
+
 /** Appends src to dst moved by (dx, dy, dz), without lighting (for combining model parts) */
 void mesh_append(mesh *dst, const mesh *src, float dx, float dy, float dz);
 

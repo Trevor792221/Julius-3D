@@ -514,3 +514,19 @@ void mesh_append(mesh *dst, const mesh *src, float dx, float dy, float dz)
     memcpy(&dst->vertex_normals[dst->count], src->vertex_normals, src->count * sizeof(vec3));
     dst->count += src->count;
 }
+
+void mesh_rotate(mesh *m, int first, float angle, float px, float pz)
+{
+    float ca = cosf(angle), sa = sinf(angle);
+    for (int i = first; i < m->count; i++) {
+        float x = m->v[i].x - px, z = m->v[i].z - pz;
+        m->v[i].x = x * ca + z * sa + px;
+        m->v[i].z = -x * sa + z * ca + pz;
+        vec3 n = m->vertex_normals[i];
+        m->vertex_normals[i] = v3(n.x * ca + n.z * sa, n.y, -n.x * sa + n.z * ca);
+    }
+    for (int t = first / 3; t < m->count / 3; t++) {
+        vec3 n = m->normals[t];
+        m->normals[t] = v3(n.x * ca + n.z * sa, n.y, -n.x * sa + n.z * ca);
+    }
+}
