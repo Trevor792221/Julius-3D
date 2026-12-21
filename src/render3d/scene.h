@@ -33,6 +33,9 @@ typedef struct {
 /** Sets the overlay to show, or 0 for none. Call before scene3d_update(). */
 void scene3d_set_overlay(const scene3d_overlay *overlay);
 
+/** Shows only this building and no walkers (0: everything), for comparing a model with its picture */
+void scene3d_set_solo_building(int building_id);
+
 /** Makes sure the scene matches the map (cheap when nothing changed). */
 void scene3d_update(void);
 

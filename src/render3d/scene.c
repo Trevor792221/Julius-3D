@@ -1181,6 +1181,13 @@ static void add_flat_building(chunk *c, const building *b)
     emit_model(c, m, (float) b->x, base, (float) b->y, 0, size / 2.0f, size / 2.0f, 1, 0, size, 0);
 }
 
+static int solo_building;
+
+void scene3d_set_solo_building(int building_id)
+{
+    solo_building = building_id;
+}
+
 static void add_buildings(void)
 {
     int highest = building_get_highest_id();
@@ -1190,6 +1197,9 @@ static void add_buildings(void)
             continue;
         }
         if (!inside(b->x, b->y)) {
+            continue;
+        }
+        if (solo_building && b->id != solo_building) {
             continue;
         }
         chunk *c = &scene.chunks[chunk_of(b->x, b->y)];
@@ -2247,7 +2257,7 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
         int near = order[i].distance < SHADOW_PIXEL_DISTANCE;
         int baked = !near && shadows.valid;
         chunk *full = c;
-        if (order[i].distance >= LOD_NEAR_DISTANCE) {
+        if (!solo_building && order[i].distance >= LOD_NEAR_DISTANCE) {
             chunk *lod = chunk_lod(c, order[i].distance >= LOD_FAR_DISTANCE);
             if (lod) {
                 c = lod;
@@ -2280,7 +2290,7 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
         int cx = order[i].index % scene.chunks_x;
         int cy = order[i].index / scene.chunks_x;
         // walkers far away are too small to see
-        draw_chunk_dynamic(cx, cy, draw_figures && order[i].distance < 70, phase, eye);
+        draw_chunk_dynamic(cx, cy, draw_figures && !solo_building && order[i].distance < 70, phase, eye);
     }
     for (int b = 0; b < border_chunk.batch_count; b++) {
         const batch *tb = &border_chunk.batches[b];

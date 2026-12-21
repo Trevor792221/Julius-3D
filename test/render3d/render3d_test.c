@@ -2,6 +2,7 @@
 // Loads real saved games, builds the 3D scene and renders it from several cameras.
 // Usage: render3dtest [save file] [output directory for .ppm pictures] [width] [height]
 //        render3dart <Caesar III data directory> [save file] [output directory] [width] [height]
+//        RENDER3D_COMPARE=<building type>[,...] or all: writes each building's 2D picture beside its 3D model
 // render3dart is built with the real image code and draws the 3D view with the game's own art.
 
 #include "building/building.h"
@@ -25,6 +26,7 @@
 #include "platform/file_manager.h"
 #include "scenario/property.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -549,6 +551,152 @@ static void test_save(const char *file, const char *dir, int width, int height)
 }
 
 #ifdef RENDER3D_ART
+#ifdef RENDER3D_ART
+#include "game/resource.h"
+#include "graphics/graphics.h"
+#include "graphics/image.h"
+#include "map/building.h"
+
+// RENDER3D_COMPARE=<type>[,<type>...] or "all": for each building type found in the save writes
+// compare-<type>.ppm: the game's 2D picture | the 3D model from the 2D angle | from the opposite side |
+// the first two over each other
+static void compose_2d(const building *b, color_t *pixels, int w, int h, int xd, int yd)
+{
+    int image_id = map_image_at(b->grid_offset);
+    const image *img = image_get(image_id);
+    graphics_push_canvas(pixels, w, h);
+    image_draw_isometric_footprint_from_draw_tile(image_id, xd, yd, 0);
+    image_draw_isometric_top_from_draw_tile(image_id, xd, yd, 0);
+    if (b->type == BUILDING_GRANARY) {
+        int stored = b->data.granary.resource_stored[RESOURCE_NONE];
+        int base = image_group(GROUP_BUILDING_GRANARY);
+        image_draw(base + 1, xd + img->sprite_offset_x, yd + 60 + img->sprite_offset_y - img->height);
+        if (stored < 2400) image_draw(base + 2, xd + 33, yd - 60);
+        if (stored < 1800) image_draw(base + 3, xd + 56, yd - 50);
+        if (stored < 1200) image_draw(base + 4, xd + 91, yd - 50);
+        if (stored < 600) image_draw(base + 5, xd + 117, yd - 62);
+        image_draw(image_id + 1 + 5, xd + 77, yd - 49);
+    } else if (b->type == BUILDING_WAREHOUSE) {
+        image_draw(image_group(GROUP_BUILDING_WAREHOUSE) + 17, xd - 4, yd - 42);
+    } else if (img->num_animation_sprites && b->type != BUILDING_HIPPODROME) {
+        static const int ydiff[6] = {0, 30, 45, 60, 75, 90};
+        int size = b->size > 5 ? 5 : b->size;
+        image_draw(image_id + 1, xd + img->sprite_offset_x, yd + ydiff[size] + img->sprite_offset_y - img->height);
+    }
+    graphics_pop_canvas();
+}
+
+static void compare_building(const building *b, const char *dir)
+{
+    int size = b->size;
+    int image_id = map_image_at(b->grid_offset);
+    const image *img = image_get(image_id);
+    if (!img || img->width <= 0) {
+        return;
+    }
+    // the 2D picture at its own size, the draw tile (the left corner tile) at (xd, yd)
+    const int pad = 12;
+    int w = size * 60 + 2 * pad;
+    int h = img->height + 2 * pad + 40;
+    if (h < size * 30 + 2 * pad + 80) {
+        h = size * 30 + 2 * pad + 80;
+    }
+    int xd = pad, yd = h - pad - 15 * size - 15;
+    color_t *flat = malloc((size_t) w * h * sizeof(color_t));
+    for (int i = 0; i < w * h; i++) {
+        flat[i] = 0xff000000 | 0x7f8f6f;
+    }
+    compose_2d(b, flat, w, h, xd, yd);
+    // the footprint's centre in the 2D picture
+    float cx = xd + 30.0f * size, cy = yd + 15.0f;
+
+    // everything at twice the size
+    int W = w * 2, H = h * 2;
+    int panels = 4;
+    color_t *sheet = malloc((size_t) W * panels * H * sizeof(color_t));
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            color_t c = flat[(y / 2) * w + x / 2];
+            sheet[y * W * panels + x] = c & 0xffffff;
+        }
+    }
+    // 3D: nearly orthographic, the target in the middle of a frame twice as big, then cropped
+    int RW = W * 2, RH = H * 2;
+    color_t *render3d = malloc((size_t) RW * RH * sizeof(color_t));
+    const float distance = 120.0f; // far, for a nearly flat projection (no simpler far models when solo)
+    const float pixels_per_unit = 2.0f * 30.0f * 1.41421356f; // a tile's diagonal is 60 pixels wide
+    camera3d_set_orbit_fov(2.0f * atanf(RH / (2.0f * distance * pixels_per_unit)));
+    for (int p = 1; p < 3; p++) {
+        camera3d cam;
+        camera3d_init(&cam, b->x + size / 2.0f, b->y + size / 2.0f, (float) (-3 * M_PI / 4 + (p - 1) * M_PI));
+        cam.distance = distance;
+        cam.orbit_pitch = (float) (M_PI / 6);
+        memset(render3d, 0, (size_t) RW * RH * sizeof(color_t));
+        view3d_render(render3d, RW, 0, 0, RW, RH, &cam, 0);
+        texture3d_finish_hd();
+        view3d_render(render3d, RW, 0, 0, RW, RH, &cam, 0);
+        int ox = RW / 2 - (int) (cx * 2), oy = RH / 2 - (int) (cy * 2);
+        for (int y = 0; y < H; y++) {
+            for (int x = 0; x < W; x++) {
+                sheet[y * W * panels + p * W + x] = render3d[(y + oy) * RW + x + ox] & 0xffffff;
+            }
+        }
+    }
+    camera3d_set_orbit_fov(0);
+    // the 2D picture over the 3D one, half and half, for checking the outline
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            color_t a = sheet[y * W * panels + x], c = sheet[y * W * panels + W + x];
+            sheet[y * W * panels + 3 * W + x] = ((a >> 1) & 0x7f7f7f) + ((c >> 1) & 0x7f7f7f);
+        }
+    }
+    char name[64];
+    snprintf(name, sizeof(name), "compare-%03d", b->type);
+    write_ppm(dir, name, sheet, W * panels, H);
+    free(render3d);
+    free(sheet);
+    free(flat);
+}
+
+static int compare_buildings(const char *file, const char *dir, const char *list)
+{
+    time_set_millis(0);
+    if (!game_file_load_saved_game(file)) {
+        printf("Unable to load %s\n", file);
+        return 0;
+    }
+    scene3d_invalidate();
+    scene3d_update();
+    int wanted[BUILDING_TYPE_MAX + 1] = {0};
+    int all = strcmp(list, "all") == 0;
+    if (!all) {
+        char copy[512];
+        snprintf(copy, sizeof(copy), "%s", list);
+        for (char *tok = strtok(copy, ","); tok; tok = strtok(0, ",")) {
+            int t = atoi(tok);
+            if (t > 0 && t <= BUILDING_TYPE_MAX) {
+                wanted[t] = 1;
+            }
+        }
+    }
+    int done[BUILDING_TYPE_MAX + 1] = {0};
+    for (int i = 1; i <= building_get_highest_id(); i++) {
+        building *b = building_get(i);
+        if (b->state != BUILDING_STATE_IN_USE || b->type <= 0 || b->type > BUILDING_TYPE_MAX ||
+            done[b->type] || !(all || wanted[b->type])) {
+            continue;
+        }
+        done[b->type] = 1;
+        printf("  type %d: building %d at %d,%d size %d\n", b->type, b->id, b->x, b->y, b->size);
+        scene3d_set_solo_building(getenv("RENDER3D_CROWD") ? 0 : b->id);
+        scene3d_invalidate();
+        scene3d_update();
+        compare_building(b, dir);
+    }
+    return 1;
+}
+#endif
+
 static void absolute_path(const char *file, char *out, size_t size)
 {
     if (file[0] == '/') {
@@ -605,7 +753,9 @@ int main(int argc, char **argv)
     argv += 1;
     int width = argc > 3 ? atoi(argv[3]) : 480;
     int height = argc > 4 ? atoi(argv[4]) : 320;
-    if (argc > 1) {
+    if (getenv("RENDER3D_COMPARE")) {
+        compare_buildings(saves[0], dir, getenv("RENDER3D_COMPARE"));
+    } else if (argc > 1) {
         test_save(saves[0], dir, width, height);
     } else {
         test_save(saves[0], dir, width, height);

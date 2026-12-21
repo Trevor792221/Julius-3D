@@ -65,6 +65,9 @@ void camera3d_walk(camera3d *c, float right, float forward, int (*is_walkable)(i
 /** Switches between orbit and street view, keeping the same place in the city */
 void camera3d_set_mode(camera3d *c, camera3d_mode mode);
 
+/** Vertical field of view of the orbit camera in radians (0 = the normal one), for tests */
+void camera3d_set_orbit_fov(float radians);
+
 /** Direction of a ray through a screen point (sx, sy in -1..1, y up) */
 vec3 camera3d_ray(const camera3d_frame *frame, float aspect, float sx, float sy);
 

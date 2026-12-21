@@ -1628,121 +1628,112 @@ static void market(mesh *m, unsigned int seed)
     mesh_set_detail(m, old);
 }
 
-/** Louvred vent: dark slot with slanted slats */
-static void louvre(mesh *m, float x, float z, float y, float w, float h, shape_face face)
+/** Block on a circle round (cx, cz): radius r0..r1, angles a0..a1 (radians), heights y0..y1 */
+static void sector_block(mesh *m, float cx, float cz, float r0, float r1, float a0, float a1, float y0, float y1,
+    color_t side, color_t top)
 {
-    wquad(m, x, z, face, -w / 2, w / 2, y, y + h, 0.004f, 0x2a241e);
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 2; i++) {
-        float yy = y + h * (0.3f + 0.4f * i);
-        vec3 a = wp(x, z, face, -w / 2, yy + 0.015f, 0.004f), b = wp(x, z, face, w / 2, yy + 0.015f, 0.004f);
-        vec3 c = wp(x, z, face, w / 2, yy - 0.01f, 0.025f), d = wp(x, z, face, -w / 2, yy - 0.01f, 0.025f);
-        mesh_quad_out(m, a, b, c, d, wp(x, z, face, 0, yy - 1, 0), WOOD);
+    float c0 = cosf(a0), s0 = sinf(a0), c1 = cosf(a1), s1 = sinf(a1);
+    vec3 in0 = v3(cx + r0 * c0, y0, cz + r0 * s0), in1 = v3(cx + r0 * c1, y0, cz + r0 * s1);
+    vec3 out0 = v3(cx + r1 * c0, y0, cz + r1 * s0), out1 = v3(cx + r1 * c1, y0, cz + r1 * s1);
+    vec3 up = v3(0, y1 - y0, 0);
+    float rm = (r0 + r1) / 2, am = (a0 + a1) / 2;
+    vec3 mid = v3(cx + rm * cosf(am), (y0 + y1) / 2, cz + rm * sinf(am));
+    mesh_quad_out(m, out0, out1, v3_add(out1, up), v3_add(out0, up), mid, side);
+    mesh_quad_out(m, in0, out0, v3_add(out0, up), v3_add(in0, up), mid, side);
+    mesh_quad_out(m, in1, out1, v3_add(out1, up), v3_add(in1, up), mid, side);
+    mesh_quad_out(m, v3_add(in0, up), v3_add(in1, up), v3_add(out1, up), v3_add(out0, up), mid, top);
+}
+
+/**
+ * Round wall of `bays` stone piers with recessed panels between them (the granary's drums).
+ * The first pier stands at angle `phase`.
+ */
+static void bay_drum(mesh *m, float cx, float cz, float r, float y0, float y1, int bays, float phase,
+    float pier_width, color_t pier, color_t panel)
+{
+    // the panels: a slightly smaller cylinder
+    mesh_cylinder(m, cx, cz, r - 0.03f, y0, y1, bays * 4, panel, 0);
+    float half = pier_width / (2 * r);
+    for (int i = 0; i < bays; i++) {
+        float a = phase + 2 * PI_F * i / bays;
+        sector_block(m, cx, cz, r - 0.05f, r + 0.01f, a - half, a + half, y0, y1, pier, pier);
     }
-    mesh_set_detail(m, old);
 }
 
-static void buttress(mesh *m, float x, float z, shape_face face, float y0, float y1, color_t c)
-{
-    wbox(m, x, z, face, -0.03f, 0.03f, y0, y1 - 0.1f, 0, 0.06f, c, c);
-    vec3 a = wp(x, z, face, -0.03f, y1 - 0.1f, 0.06f), b = wp(x, z, face, 0.03f, y1 - 0.1f, 0.06f);
-    vec3 cc = wp(x, z, face, 0.03f, y1, 0.0f), d = wp(x, z, face, -0.03f, y1, 0.0f);
-    vec3 in = wp(x, z, face, 0, y1 - 0.2f, -0.1f);
-    mesh_quad_out(m, a, b, cc, d, in, color_scale(c, 1.05f));
-    mesh_tri_out(m, a, d, wp(x, z, face, -0.03f, y1 - 0.1f, 0.0f), wp(x, z, face, 0.1f, y1 - 0.1f, 0), c);
-    mesh_tri_out(m, b, cc, wp(x, z, face, 0.03f, y1 - 0.1f, 0.0f), wp(x, z, face, -0.1f, y1 - 0.1f, 0), c);
-}
-
+/**
+ * Granary as the game draws it: a round two-storey store on four stone piers. The lower drum has a
+ * tiled roof all round it, the upper drum a low cone with an opening at the top; a hoist pole stands
+ * at the front corner.
+ */
 static void granary(mesh *m, unsigned int seed)
 {
-    color_t wall = color_vary(PLASTER_WARM, seed, 0.04f);
-    color_t stone = color_vary(STONE, seed + 1, 0.03f);
-    color_t roof = color_vary(TERRACOTTA, seed + 2, 0.06f);
-    const float base = 0.15f;
-    // raised podium with air vents
-    color_t paving = color_vary(PAVING, seed + 3, 0.03f);
-    mesh_box(m, 0.4f, 0, INSET, 2.6f, base, 3 - INSET, stone, paving);
-    for (int e = 0; e < 2; e++) {
-        float x0 = e ? 2.6f : INSET, x1 = e ? 3 - INSET : 0.4f;
-        mesh_box(m, x0, 0, INSET, x1, base, 1.35f, stone, paving);
-        mesh_box(m, x0, 0, 1.65f, x1, base, 3 - INSET, stone, paving);
-    }
-    int old = mesh_set_detail(m, 1);
-    shape_cornice(m, INSET, INSET, 3 - INSET, 3 - INSET, base - 0.02f, 0.02f, 0.012f, MARBLE_SHADE);
-    for (int f = 0; f < 4; f++) {
-        for (int i = 0; i < 6; i++) {
-            float t = (i + 0.5f) / 6 * (3 - 2 * INSET) + INSET;
-            float x = f == FACE_EAST ? 3 - INSET : (f == FACE_WEST ? INSET : t);
-            float z = f == FACE_SOUTH ? 3 - INSET : (f == FACE_NORTH ? INSET : t);
-            if ((f == FACE_EAST || f == FACE_WEST) && t > 1.25f && t < 1.75f) {
-                continue;
-            }
-            arch_opening(m, x, z, (shape_face) f, 0.03f, 0.07f, 0.08f, 0x1e1a16);
-        }
-    }
-    mesh_set_detail(m, old);
-    // two long wings and the tall middle hall
-    for (int w = 0; w < 2; w++) {
-        float z0 = w ? 1.78f : 0.18f, z1 = w ? 2.82f : 1.22f;
-        float x0 = 0.18f, x1 = 2.82f;
-        mesh_box(m, x0 - 0.012f, base, z0 - 0.012f, x1 + 0.012f, base + 0.05f, z1 + 0.012f, STONE_DARK, STONE);
-        walls(m, x0, z0, x1, z1, base + 0.05f, base + 0.47f, wall);
-        shape_roof(m, x0, z0, x1, z1, base + 0.47f, 0.3f, SHAPE_ROOF_GABLE_X, 0.05f, roof, wall);
-        shape_face outer = w ? FACE_SOUTH : FACE_NORTH, inner = w ? FACE_NORTH : FACE_SOUTH;
-        float zo = w ? z1 : z0, zi = w ? z0 : z1;
-        for (int i = 0; i < 7; i++) {
-            float x = x0 + 0.06f + (x1 - x0 - 0.12f) * i / 6;
-            buttress(m, x, zo, outer, base, base + 0.4f, stone);
-            if (i < 6) {
-                float xm = x + (x1 - x0 - 0.12f) / 12;
-                louvre(m, xm, zo, base + 0.27f, 0.06f, 0.1f, outer);
-                if (xm < 1.1f || xm > 1.9f) {
-                    louvre(m, xm, zi, base + 0.27f, 0.06f, 0.1f, inner);
-                }
-            }
-        }
-        // gable ends
-        for (int e = 0; e < 2; e++) {
-            float x = e ? x1 : x0;
-            shape_face face = e ? FACE_EAST : FACE_WEST;
-            buttress(m, x, z0 + 0.25f, face, base, base + 0.4f, stone);
-            buttress(m, x, z1 - 0.25f, face, base, base + 0.4f, stone);
-            louvre(m, x, (z0 + z1) / 2, base + 0.5f, 0.05f, 0.09f, face);
-        }
-        // ridge ventilators
-        old = mesh_set_detail(m, 1);
-        for (int i = 0; i < 3; i++) {
-            float x = 0.6f + 0.9f * i;
-            float zm = (z0 + z1) / 2;
-            mesh_box_c(m, x, zm, 0.06f, 0.05f, base + 0.75f, base + 0.81f, 0x3a302a, roof);
-            mesh_gable_roof(m, x - 0.075f, zm - 0.065f, x + 0.075f, zm + 0.065f, base + 0.81f, 0.04f, 0, roof, roof);
+    const float cx = 1.5f, cz = 1.5f;
+    color_t stone = color_vary(0xa6a068, seed, 0.03f);       // yellowish stone of the piers
+    color_t band = color_vary(0xc4bc7c, seed + 1, 0.03f);    // mouldings
+    color_t panel = color_vary(0xa8aeb2, seed + 2, 0.03f);   // the grey store walls
+    color_t roof = color_vary(TERRACOTTA, seed + 3, 0.05f);
+    color_t paving = color_vary(0xb8ad96, seed + 4, 0.03f);
+    // paved ground, the store's dark floor with a red kerb
+    mesh_box(m, INSET, 0, INSET, 3 - INSET, 0.03f, 3 - INSET, STONE_DARK, paving);
+    mesh_box(m, 0.42f, 0.03f, 0.42f, 2.58f, 0.06f, 2.58f, 0x7a2e20, 0x3c3026);
+    // four piers under the drum, wider at the foot
+    for (int i = 0; i < 4; i++) {
+        float px = (i & 1) ? cx + 0.87f : cx - 0.87f;
+        float pz = (i & 2) ? cz + 0.87f : cz - 0.87f;
+        mesh_box_c(m, px, pz, 0.23f, 0.23f, 0.06f, 0.3f, color_scale(stone, 0.95f), stone);
+        mesh_box_c(m, px, pz, 0.19f, 0.19f, 0.3f, 1.12f, stone, stone);
+        int old = mesh_set_detail(m, 1);
+        for (int k = 1; k < 5; k++) {
+            float y = 0.3f + 0.16f * k;
+            mesh_box_c(m, px, pz, 0.193f, 0.193f, y, y + 0.012f, color_scale(stone, 0.82f), stone);
         }
         mesh_set_detail(m, old);
     }
-    // middle hall joining the wings, a little higher
-    mesh_box(m, 1.14f, base, 1.1f, 1.86f, base + 0.05f, 1.9f, STONE_DARK, STONE);
-    walls(m, 1.15f, 1.1f, 1.85f, 1.9f, base + 0.05f, base + 0.55f, wall);
-    shape_roof(m, 1.15f, 1.1f, 1.85f, 1.9f, base + 0.55f, 0.3f, SHAPE_ROOF_GABLE_Z, 0.05f, roof, wall);
-    for (int e = 0; e < 2; e++) {
-        shape_face face = e ? FACE_EAST : FACE_WEST;
-        float x = e ? 1.85f : 1.15f;
-        shape_door(m, x, 1.5f, base, 0.16f, 0.24f, face, 1, MARBLE_SHADE, WOOD_DARK);
-        louvre(m, x, 1.5f, base + 0.36f, 0.06f, 0.1f, face);
+    // lower drum: flat underside, a moulding at the foot, piers and grey panels
+    mesh_cylinder(m, cx, cz, 1.44f, 1.08f, 1.22f, 40, band, band);
+    bay_drum(m, cx, cz, 1.38f, 1.22f, 1.86f, 10, PI_F / 4, 0.24f, stone, panel);
+    mesh_cylinder(m, cx, cz, 1.41f, 1.78f, 1.86f, 40, band, band);
+    // the tiled roof round the lower drum, sloping gently up to the upper drum
+    {
+        float pr[] = { 1.48f, 1.48f, 1.0f };
+        float ph[] = { 0, 0.04f, 0.16f };
+        shape_lathe(m, cx, 1.81f, cz, pr, ph, 3, 40, roof, 0);
+        float ur[] = { 1.0f, 1.48f };
+        float uh[] = { 0, 0 };
+        shape_lathe(m, cx, 1.81f, cz, ur, uh, 2, 40, color_scale(roof, 0.55f), 0);
     }
-    // stairs up to the podium at both ends of the court
-    shape_stairs(m, 2.6f, 1.36f, 3 - INSET, 1.64f, 0, base, FACE_EAST, 4, stone);
-    shape_stairs(m, INSET, 1.36f, 0.4f, 1.64f, 0, base, FACE_WEST, 4, stone);
-    // sacks, grain heaps and a cart in the courtyards
-    for (int c = 0; c < 2; c++) {
-        float cx = c ? 2.35f : 0.65f;
-        heap(m, cx - 0.18f, 1.5f, base, 0.13f, 0.1f, color_vary(0xd8b64a, seed + 5 + c, 0.04f));
-        for (int i = 0; i < 4; i++) {
-            float x = cx + 0.08f + 0.1f * (i & 1) + (c ? -0.1f : 0.05f), z = 1.4f + 0.11f * (i >> 1) + 0.05f * (i & 1);
-            sack(m, x, z, base, 0.1f, color_vary(0xcdb27a, seed + 10 + i + c * 4, 0.05f));
+    // upper drum
+    bay_drum(m, cx, cz, 1.0f, 1.86f, 2.42f, 8, 0, 0.2f, stone, panel);
+    mesh_cylinder(m, cx, cz, 1.03f, 2.36f, 2.42f, 32, band, band);
+    // low cone roof with an opening at the top
+    {
+        float pr[] = { 1.13f, 1.13f, 0.9f, 0.62f, 0.36f, 0.17f, 0.17f };
+        float ph[] = { 0, 0.03f, 0.14f, 0.23f, 0.29f, 0.32f, 0.3f };
+        shape_lathe(m, cx, 2.39f, cz, pr, ph, 7, 40, roof, 0);
+        mesh_cylinder(m, cx, cz, 0.165f, 2.58f, 2.69f, 12, 0x1c1814, 0x1c1814);
+        int old = mesh_set_detail(m, 1);
+        // rows of tiles running down the cone
+        for (int i = 0; i < 24; i++) {
+            float a = 2 * PI_F * (i + 0.5f) / 24;
+            float ca = cosf(a), sa = sinf(a);
+            beam(m, v3(cx + 1.12f * ca, 2.43f, cz + 1.12f * sa), v3(cx + 0.2f * ca, 2.715f, cz + 0.2f * sa),
+                0.025f, 0.012f, color_scale(roof, 0.82f));
         }
-        sack(m, cx + 0.17f + (c ? -0.1f : 0.05f), 1.48f, base + 0.07f, 0.09f, color_vary(0xc4a870, seed + 20 + c, 0.05f));
+        mesh_set_detail(m, old);
     }
-    cart(m, 2.45f, 1.5f, base, 1, 0xcdb27a, 2);
+    // hoist pole at the front corner: a box at its foot, four struts, a cross-arm at the top
+    const float hx = 2.71f, hz = 2.71f;
+    mesh_box_c(m, hx, hz, 0.14f, 0.14f, 0.03f, 0.16f, WOOD_DARK, color_scale(WOOD_DARK, 0.7f));
+    beam(m, v3(hx, 0.1f, hz), v3(hx, 2.74f, hz), 0.04f, 0.04f, WOOD);
+    for (int i = 0; i < 4; i++) {
+        float dx = (i & 1) ? 0.12f : -0.12f, dz = (i & 2) ? 0.12f : -0.12f;
+        beam(m, v3(hx + dx, 0.16f, hz + dz), v3(hx, 0.55f, hz), 0.025f, 0.025f, WOOD);
+    }
+    beam(m, v3(hx + 0.12f, 2.66f, hz - 0.12f), v3(hx - 0.12f, 2.66f, hz + 0.12f), 0.03f, 0.03f, WOOD);
+    beam(m, v3(hx, 2.72f, hz), v3(hx - 0.4f, 2.84f, hz - 0.4f), 0.03f, 0.03f, WOOD);
+    int old = mesh_set_detail(m, 1);
+    beam(m, v3(hx - 0.36f, 2.82f, hz - 0.36f), v3(hx - 0.36f, 2.3f, hz - 0.36f), 0.006f, 0.006f, 0x8a7a5a);
+    mesh_set_detail(m, old);
 }
 
 static void warehouse(mesh *m, unsigned int seed)
@@ -2143,7 +2134,7 @@ int models_industry(mesh *out, const building *b)
     unsigned int seed = (unsigned int) b->id * 747796405u;
     switch (b->type) {
         case BUILDING_MARKET: market(out, seed); return MODEL_ROTATABLE;
-        case BUILDING_GRANARY: granary(out, seed); return MODEL_ROTATABLE;
+        case BUILDING_GRANARY: granary(out, seed); return MODEL_FIXED;
         case BUILDING_WAREHOUSE: warehouse(out, seed); return MODEL_ROTATABLE;
         case BUILDING_WAREHOUSE_SPACE: warehouse_space(out, b); return MODEL_FIXED;
         case BUILDING_SHIPYARD:

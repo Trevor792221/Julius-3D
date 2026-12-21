@@ -2,6 +2,13 @@
 
 #include "render3d/scene.h"
 
+static float orbit_fov;
+
+void camera3d_set_orbit_fov(float radians)
+{
+    orbit_fov = radians;
+}
+
 static float clampf(float v, float lo, float hi)
 {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -50,7 +57,7 @@ void camera3d_compute(const camera3d *c, float aspect, camera3d_frame *frame)
         }
         z_near = clampf(c->distance * 0.03f, 0.05f, 2.0f);
         z_far = c->distance * 3.2f + 50.0f;
-        frame->fov_y = (float) (50.0 * M_PI / 180.0);
+        frame->fov_y = orbit_fov > 0 ? orbit_fov : (float) (50.0 * M_PI / 180.0);
         frame->fog_start = c->distance * 1.4f + 15.0f;
     }
     frame->eye = eye;
