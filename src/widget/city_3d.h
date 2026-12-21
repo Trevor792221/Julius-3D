@@ -3,7 +3,7 @@
 
 /**
  * @file
- * 3D view of the city (beta): replaces the isometric map in the city window while active.
+ * 3D view of the city: replaces the isometric map in the city window while active.
  * Orbit the city at any angle, or walk through it in street view.
  */
 
@@ -13,6 +13,16 @@
 int widget_city_3d_is_active(void);
 void widget_city_3d_set_active(int active);
 void widget_city_3d_toggle(void);
+
+/** Graphics settings (saved): the look of the ground, 0 = plain, 1 = HD art, 2 = art */
+int widget_city_3d_look(void);
+void widget_city_3d_set_look(int look);
+/** Graphics settings (saved): half resolution */
+int widget_city_3d_is_fast(void);
+void widget_city_3d_set_fast(int fast);
+/** Graphics settings (saved): day and night cycle */
+int widget_city_3d_day_night(void);
+void widget_city_3d_set_day_night(int on);
 
 /** Draws the 3D view in the city viewport */
 void widget_city_3d_draw(void);

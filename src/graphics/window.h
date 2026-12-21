@@ -50,6 +50,7 @@ typedef enum {
     // options dialogs
     WINDOW_DIFFICULTY_OPTIONS,
     WINDOW_DISPLAY_OPTIONS,
+    WINDOW_GRAPHICS_OPTIONS,
     WINDOW_SOUND_OPTIONS,
     WINDOW_SPEED_OPTIONS,
     // utility windows

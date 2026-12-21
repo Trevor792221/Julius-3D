@@ -21,6 +21,7 @@
 #include "window/city.h"
 #include "window/difficulty_options.h"
 #include "window/display_options.h"
+#include "window/graphics_options.h"
 #include "window/file_dialog.h"
 #include "window/main_menu.h"
 #include "window/message_dialog.h"
@@ -29,7 +30,6 @@
 #include "window/sound_options.h"
 #include "window/speed_options.h"
 #include "window/trainer.h"
-#include "widget/city_3d.h"
 
 enum {
     INFO_NONE = 0,
@@ -57,8 +57,7 @@ static void menu_options_3d(int param);
 static void menu_options_3d(int param)
 {
     clear_state();
-    window_go_back();
-    widget_city_3d_toggle();
+    window_graphics_options_show(window_city_return);
 }
 
 static void menu_help_help(int param);
@@ -84,7 +83,7 @@ static menu_item menu_options[] = {
     {2, 6, menu_options_difficulty, 0},
     {19, 51, menu_options_autosave, 0},
     {2, 1, menu_options_trainer, 0, 0, "Trainer / mod menu (F11)"},
-    {2, 1, menu_options_3d, 0, 0, "3D view on/off - beta (F10)"},
+    {2, 1, menu_options_3d, 0, 0, "Graphics settings"},
 };
 
 static menu_item menu_help[] = {

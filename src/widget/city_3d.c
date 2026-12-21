@@ -8,7 +8,10 @@
 #include "city/warning.h"
 #include "core/string.h"
 #include "core/time.h"
+#include "core/image.h"
 #include "graphics/graphics.h"
+#include "graphics/image.h"
+#include "graphics/panel.h"
 #include "graphics/screen.h"
 #include "graphics/text.h"
 #include "game/time.h"
@@ -37,7 +40,6 @@
 #include <string.h>
 
 #define CLICK_DISTANCE 6
-#define BUTTON_HEIGHT 30
 #define BUTTON_GAP 4
 #define SLOW_FRAME_MILLIS 45
 
@@ -51,11 +53,7 @@ typedef enum {
     BUTTON_ZOOM_OUT,
     BUTTON_FORWARD,
     BUTTON_BACK,
-    BUTTON_MODE,
-    BUTTON_QUALITY,
-    BUTTON_STYLE,
-    BUTTON_DAY_NIGHT,
-    BUTTON_EXIT
+    BUTTON_MODE
 } button_id;
 
 typedef struct {
@@ -65,7 +63,7 @@ typedef struct {
     int x, y, width, height;
 } button;
 
-#define MAX_BUTTONS 14
+#define MAX_BUTTONS 8
 
 static struct {
     int active;
@@ -190,6 +188,56 @@ static void sync_to_2d(void)
     }
 }
 
+// the choices from the graphics settings
+static void apply_settings(void)
+{
+    int look = config_get(CONFIG_UI_3D_LOOK);
+    scene3d_set_use_art(look != 0);
+    texture3d_set_hd_enabled(look == 1);
+    int quality = config_get(CONFIG_UI_3D_QUALITY);
+    if (quality) {
+        data.half_resolution = quality == 2;
+        data.auto_quality_done = 1;
+    }
+}
+
+int widget_city_3d_look(void)
+{
+    int look = config_get(CONFIG_UI_3D_LOOK);
+    return look >= 0 && look <= 2 ? look : 0;
+}
+
+void widget_city_3d_set_look(int look)
+{
+    config_set(CONFIG_UI_3D_LOOK, look);
+    config_save();
+    apply_settings();
+}
+
+int widget_city_3d_is_fast(void)
+{
+    int quality = config_get(CONFIG_UI_3D_QUALITY);
+    return quality ? quality == 2 : data.half_resolution;
+}
+
+void widget_city_3d_set_fast(int fast)
+{
+    config_set(CONFIG_UI_3D_QUALITY, fast ? 2 : 1);
+    config_save();
+    apply_settings();
+}
+
+int widget_city_3d_day_night(void)
+{
+    return config_get(CONFIG_UI_3D_DAY_NIGHT);
+}
+
+void widget_city_3d_set_day_night(int on)
+{
+    config_set(CONFIG_UI_3D_DAY_NIGHT, !!on);
+    config_save();
+}
+
 void widget_city_3d_set_active(int active)
 {
     if (active == data.active) {
@@ -202,7 +250,7 @@ void widget_city_3d_set_active(int active)
         data.gesture_lock = 0;
         // the game's images are loaded: the models may be painted with them
         texture3d_set_art_enabled(1);
-        texture3d_set_hd_enabled(config_get(CONFIG_UI_3D_HD_ART));
+        apply_settings();
         sync_from_2d(1);
         city_view_stop_rotation_animation();
     } else {
@@ -231,6 +279,13 @@ void widget_city_3d_rotate(int direction)
 // ---------------------------------------------------------------------------------------------
 // Buttons
 
+// the game's own stone buttons (the large labels of the main menu)
+static int button_height(void)
+{
+    const image *img = image_get(image_group(GROUP_PANEL_BUTTON));
+    return img && img->height > 0 ? img->height : 24;
+}
+
 static void add_button(button_id id, const char *label, int hold, int x, int y, int width)
 {
     if (data.num_buttons >= MAX_BUTTONS) {
@@ -243,7 +298,7 @@ static void add_button(button_id id, const char *label, int hold, int x, int y, 
     b->x = x;
     b->y = y;
     b->width = width;
-    b->height = BUTTON_HEIGHT;
+    b->height = button_height();
 }
 
 static void layout_buttons(void)
@@ -251,9 +306,9 @@ static void layout_buttons(void)
     int vx, vy, vw, vh;
     city_view_get_viewport(&vx, &vy, &vw, &vh);
     data.num_buttons = 0;
-    int y = vy + vh - BUTTON_HEIGHT - 8;
+    int y = vy + vh - button_height() - 8;
     int x = vx + 8;
-    int w = vw >= 620 ? 52 : 44;
+    int w = (vw >= 620 ? 4 : 3) * BLOCK_SIZE;
     if (data.camera.mode == CAMERA3D_STREET) {
         add_button(BUTTON_TURN_LEFT, "Left", 1, x, y, w);
         add_button(BUTTON_FORWARD, "Walk", 1, x + (w + BUTTON_GAP), y, w);
@@ -269,27 +324,17 @@ static void layout_buttons(void)
         add_button(BUTTON_ZOOM_IN, "+", 1, x + 4 * (w + BUTTON_GAP), y, w);
         add_button(BUTTON_ZOOM_OUT, "-", 1, x + 5 * (w + BUTTON_GAP), y, w);
     }
-    int right = vx + vw - 8;
-    int mode_width = 92, quality_width = 56, style_width = 60, cycle_width = 80, exit_width = 56;
+    int mode_width = 7 * BLOCK_SIZE;
     int left_end = x + 6 * (w + BUTTON_GAP);
-    int rx = right - exit_width - cycle_width - style_width - quality_width - mode_width - 4 * BUTTON_GAP;
+    int rx = vx + vw - 8 - mode_width;
     int ry = y;
     if (rx < left_end) {
-        // not enough room on one line: put them above
-        ry = y - BUTTON_HEIGHT - BUTTON_GAP;
+        // not enough room on one line: put it above
+        rx = x;
+        ry = y - button_height() - BUTTON_GAP;
     }
     add_button(BUTTON_MODE, data.camera.mode == CAMERA3D_STREET ? "Aerial view" : "Street view", 0,
         rx, ry, mode_width);
-    add_button(BUTTON_QUALITY, data.half_resolution ? "Fast" : "Sharp", 0,
-        rx + mode_width + BUTTON_GAP, ry, quality_width);
-    // the game's own pictures on the models (in HD from near), or plain colours
-    add_button(BUTTON_STYLE, !scene3d_uses_art() ? "Plain" : (config_get(CONFIG_UI_3D_HD_ART) ? "HD art" : "Art"), 0,
-        rx + mode_width + quality_width + 2 * BUTTON_GAP, ry, style_width);
-    // day and night, or always day
-    add_button(BUTTON_DAY_NIGHT, config_get(CONFIG_UI_3D_DAY_NIGHT) ? "Day+night" : "Day only", 0,
-        rx + mode_width + quality_width + style_width + 3 * BUTTON_GAP, ry, cycle_width);
-    add_button(BUTTON_EXIT, "2D map", 0,
-        rx + mode_width + quality_width + style_width + cycle_width + 4 * BUTTON_GAP, ry, exit_width);
 }
 
 static button *button_at(int x, int y)
@@ -366,30 +411,6 @@ static void click_button(button_id id)
                 place_street_camera();
             }
             break;
-        case BUTTON_QUALITY:
-            data.half_resolution = !data.half_resolution;
-            data.auto_quality_done = 1;
-            break;
-        case BUTTON_STYLE:
-            // HD art, then the original art, then plain colours
-            if (!scene3d_uses_art()) {
-                scene3d_set_use_art(1);
-                config_set(CONFIG_UI_3D_HD_ART, 1);
-            } else if (config_get(CONFIG_UI_3D_HD_ART)) {
-                config_set(CONFIG_UI_3D_HD_ART, 0);
-            } else {
-                scene3d_set_use_art(0);
-            }
-            texture3d_set_hd_enabled(config_get(CONFIG_UI_3D_HD_ART));
-            config_save();
-            break;
-        case BUTTON_DAY_NIGHT:
-            config_set(CONFIG_UI_3D_DAY_NIGHT, !config_get(CONFIG_UI_3D_DAY_NIGHT));
-            config_save();
-            break;
-        case BUTTON_EXIT:
-            widget_city_3d_set_active(0);
-            break;
         default:
             break;
     }
@@ -440,32 +461,11 @@ static void apply_held_button(button_id id, float seconds)
     }
 }
 
-static void darken_rect(int x, int y, int width, int height)
-{
-    const clip_info *clip = graphics_get_clip_info(x, y, width, height);
-    if (!clip->is_visible) {
-        return;
-    }
-    for (int yy = y + clip->clipped_pixels_top; yy < y + height - clip->clipped_pixels_bottom; yy++) {
-        color_t *p = graphics_get_pixel(x + clip->clipped_pixels_left, yy);
-        for (int xx = clip->clipped_pixels_left; xx < width - clip->clipped_pixels_right; xx++) {
-            *p = (*p >> 1) & 0x7f7f7f;
-            p++;
-        }
-    }
-}
-
 static void draw_button(const button *b, int pressed)
 {
-    darken_rect(b->x, b->y, b->width, b->height);
-    if (pressed) {
-        darken_rect(b->x, b->y, b->width, b->height);
-    }
-    graphics_draw_rect(b->x, b->y, b->width, b->height, pressed ? COLOR_FONT_YELLOW : COLOR_INSET_DARK);
+    large_label_draw(b->x, b->y, b->width / BLOCK_SIZE, pressed ? 1 : 0);
     const uint8_t *label = string_from_ascii(b->label);
-    int text_width = text_get_width(label, FONT_NORMAL_PLAIN);
-    text_draw(label, b->x + (b->width - text_width) / 2, b->y + (b->height - 12) / 2, FONT_NORMAL_PLAIN,
-        pressed ? COLOR_FONT_YELLOW : COLOR_WHITE);
+    text_draw_centered(label, b->x, b->y + (b->height - 12) / 2 + 1, b->width, FONT_NORMAL_GREEN, 0);
 }
 
 int widget_city_3d_bottom_controls_height(void)
@@ -483,8 +483,6 @@ int widget_city_3d_bottom_controls_height(void)
             top = data.buttons[i].y;
         }
     }
-    // the help line sits just above the highest button
-    top -= 21;
     int vx, vy, vw, vh;
     city_view_get_viewport(&vx, &vy, &vw, &vh);
     int bottom = vy + vh;
@@ -503,28 +501,6 @@ void widget_city_3d_draw_overlay(void)
     for (int i = 0; i < data.num_buttons; i++) {
         draw_button(&data.buttons[i], data.pressed_button == data.buttons[i].id && data.pressed_over);
     }
-    // help line above the buttons
-    const char *help;
-    if (building_construction_type()) {
-        help = building_construction_is_updatable() ? "3D beta - drag to build from tile to tile" :
-            (mouse_get()->is_touch ? "Drag the building to where it shows green, lift your finger to build" :
-                "Green: the building fits, red: something is in the way - click to build");
-    } else if (data.camera.mode == CAMERA3D_STREET) {
-        help = mouse_get()->is_touch ? "Street view - drag to look around, pinch to walk" :
-            "Street view - arrow keys or wheel: walk, drag: look";
-    } else {
-        help = mouse_get()->is_touch ? "3D beta - drag: move, pinch: zoom, twist: turn, 2 fingers up or down: tilt" :
-            "3D beta - drag: move, right-drag: turn and tilt, wheel: zoom";
-    }
-    int help_y = data.buttons[0].y - 18;
-    for (int i = 0; i < data.num_buttons; i++) {
-        if (data.buttons[i].y - 18 < help_y) {
-            help_y = data.buttons[i].y - 18;
-        }
-    }
-    const uint8_t *text = string_from_ascii(help);
-    darken_rect(vx + 8, help_y - 3, text_get_width(text, FONT_NORMAL_PLAIN) + 10, 18);
-    text_draw(text, vx + 13, help_y, FONT_NORMAL_PLAIN, COLOR_WHITE);
     graphics_reset_clip_rectangle();
 }
 

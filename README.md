@@ -82,7 +82,7 @@ cities stay smooth.
 
 **Plain and Art looks.** By default the models and the ground are painted with textures generated
 in code (plaster, bricks, roof tiles, stone, wood, grass, water and more), which look right from
-every side. The **Plain / HD art / Art** button switches the ground (grass, roads, plazas, water,
+every side. The **3D ground** setting (Plain / HD art / Art) switches the ground (grass, roads, plazas, water,
 coast) to the pictures from your own Caesar III files, the same ones the 2D map shows; the
 buildings, trees and walkers stay 3D models, because the original pictures were drawn from one
 fixed camera and smear when wrapped around a model seen from another angle.
@@ -115,8 +115,20 @@ keep the light model, so the city stays fast.
 No game files are part of this repository or its builds: the pictures are read at run time from
 the Caesar III folder you point Julius to, exactly like the 2D game does.
 
-Turn it on with **F10**, **Options > 3D view on/off - beta**, or the **3D** button on a touch
-screen. Press F10 again, or the **2D map** button, to go back to the normal map at the same place.
+Turn it on with **F10**, **Options > Graphics settings > City view**, or the **3D** button on a
+touch screen. Press F10 again, or switch City view back to 2D map, to go back to the normal map at
+the same place.
+
+**Options > Graphics settings** holds the view and the look, all remembered between games:
+
+- **City view**: 2D map or 3D city.
+- **3D picture**: Sharp (full resolution) or Fast (half resolution). Until you choose, slow devices
+  switch to Fast by themselves.
+- **3D ground**: Plain (the generated textures), HD art (the game's own pictures remastered in HD)
+  or Art (the game's own pictures as they are).
+- **3D day and night**: on or off (always day).
+
+The camera buttons at the bottom of the 3D view use the game's own stone buttons:
 
 - **Aerial view**: turn to any angle and tilt from almost flat to straight down.
   Mouse: left-drag to move, right-drag to turn and tilt, wheel to zoom. Touch: drag to move, pinch
@@ -137,17 +149,13 @@ screen. Press F10 again, or the **2D map** button, to go back to the normal map 
   work in 3D like on the 2D map: the buildings they are not about lie flat with a red risk or blue
   coverage column for their value, and the water, desirability and native overlays colour the
   ground.
-- **Sharp/Fast** switches between full and half resolution. On slow devices it switches to Fast
-  by itself.
-- **Plain / HD art / Art** switches the ground between the generated textures, the game's own
-  pictures remastered in HD, and the game's own pictures as they are.
 - **Day and night**: the 3D city has its own day, following the game's clock (a day and night every
   two months; it stands still while the game is paused). The sun goes down in gold, the lamps come
   on at dusk, and at night the city is lit by moonlight, candle light in the windows, which
   flickers and spills out onto the walls and streets around each window, lanterns on posts along
   the streets and braziers at the temples and other grand buildings. When the city holds a
   festival, its night is a festival night: darker, with more lanterns in several colours. The
-  **Day+night / Day only** button turns it off and on (remembered between games).
+  **3D day and night** setting turns it off and on.
 
 Limits of the beta: in the Art look the original ground pictures are coarse close up in street
 view because they are small. Builds of this branch are published as the separate

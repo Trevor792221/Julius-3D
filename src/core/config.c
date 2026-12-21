@@ -31,7 +31,8 @@ static const char *ini_keys[] = {
     "ui_show_speedrun_info",
     "autosave_turned_on",
     "ui_3d_day_night",
-    "ui_3d_hd_art",
+    "ui_3d_look",
+    "ui_3d_quality",
 };
 
 static const char *ini_string_keys[] = {
@@ -44,8 +45,7 @@ static char string_values[CONFIG_STRING_MAX_ENTRIES][CONFIG_STRING_VALUE_MAX];
 static int default_values[CONFIG_MAX_ENTRIES] = {
     [CONFIG_SCREEN_DISPLAY_SCALE] = 100,
     [CONFIG_SCREEN_CURSOR_SCALE] = 100,
-    [CONFIG_UI_3D_DAY_NIGHT] = 1,
-    [CONFIG_UI_3D_HD_ART] = 1
+    [CONFIG_UI_3D_DAY_NIGHT] = 1
 };
 static const char default_string_values[CONFIG_STRING_MAX_ENTRIES][CONFIG_STRING_VALUE_MAX];
 
