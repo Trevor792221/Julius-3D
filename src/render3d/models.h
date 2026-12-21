@@ -55,6 +55,12 @@ void model_plaza(mesh *out, unsigned int seed);
  */
 int model_figure(mesh *out, const figure *f, int pose);
 
+/**
+ * Whether model_figure makes the detailed models, for walkers near the camera (faces, hands,
+ * sandals, folds; several times the triangles), or the plain ones for everywhere else.
+ */
+void model_figure_set_detail(int detailed);
+
 /** A key that is equal for figures that look the same in the given pose (for caching) */
 unsigned int model_figure_key(const figure *f, int pose);
 

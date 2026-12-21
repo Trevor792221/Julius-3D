@@ -110,7 +110,8 @@ static struct {
     int count;
 } palette_cache;
 
-#define MAX_CACHED_FIGURES 512
+#define MAX_CACHED_FIGURES 1024
+#define FIGURE_DETAIL_DISTANCE 9.0f // walkers nearer than this get their detailed models
 
 static struct {
     unsigned int key[MAX_CACHED_FIGURES];
@@ -1721,9 +1722,9 @@ void scene3d_update(void)
 // ---------------------------------------------------------------------------------------------
 // Drawing
 
-static const mesh *cached_figure_model(const figure *f, int pose)
+static const mesh *cached_figure_model(const figure *f, int pose, int detailed)
 {
-    unsigned int key = model_figure_key(f, pose);
+    unsigned int key = model_figure_key(f, pose) * 2u + (detailed ? 1u : 0u);
     unsigned int slot = (key * 2654435761u) % MAX_CACHED_FIGURES;
     for (int probe = 0; probe < MAX_CACHED_FIGURES; probe++) {
         unsigned int i = (slot + probe) % MAX_CACHED_FIGURES;
@@ -1737,7 +1738,10 @@ static const mesh *cached_figure_model(const figure *f, int pose)
             mesh *m = &scene.model;
             mesh_clear(m);
             m->double_sided = 0;
-            if (!model_figure(m, f, pose)) {
+            model_figure_set_detail(detailed);
+            int made = model_figure(m, f, pose);
+            model_figure_set_detail(0);
+            if (!made) {
                 mesh_clear(&figure_cache.model[i]);
             } else {
                 mesh_clear(&figure_cache.model[i]);
@@ -1888,14 +1892,15 @@ static void draw_figure(const figure *f, vec3 eye)
     int dir = figure_direction(f);
     int moving = f->direction < 8;
     int pose = moving ? (f->image_offset / 3) & 3 : 0;
-    const mesh *model = cached_figure_model(f, pose);
+    float x, y, z;
+    figure_world_position(f, &x, &y, &z);
+    float ex = x - eye.x, ey = y - eye.y, ez = z - eye.z;
+    float distance2 = ex * ex + ey * ey + ez * ez;
+    const mesh *model = cached_figure_model(f, pose, distance2 < FIGURE_DETAIL_DISTANCE * FIGURE_DETAIL_DISTANCE);
     if (!model || !model->count) {
         return;
     }
-    float x, y, z;
-    figure_world_position(f, &x, &y, &z);
     // a walker right at a street-level eye would fill the picture with the back of a head
-    float ex = x - eye.x, ez = z - eye.z;
     if (eye.y - y < 0.6f && ex * ex + ez * ez < 0.35f * 0.35f) {
         return;
     }

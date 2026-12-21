@@ -87,6 +87,11 @@ of rounded Roman tiles, stone has bevelled blocks, and close up the ground pictu
 and crisp edges. Roads have kerb stones, houses have amphorae, plants, benches and crates along
 their walls, and palaces have painted bases, shutters and pilasters like their pictures.
 
+**Detailed walkers.** Walkers within a few tiles of the camera switch to a detailed model: a face
+with eyes, brows, nose, ears and lips, hair and helmets shaped over it, hands with thumbs, knees
+and elbows, sandals with straps, folded tunics and robes, and woolly sheep. Walkers further away
+keep the light model, so the city stays fast.
+
 No game files are part of this repository or its builds: the pictures are read at run time from
 the Caesar III folder you point Julius to, exactly like the 2D game does.
 

@@ -6,6 +6,14 @@
 
 #define PI_F 3.14159265f
 
+// 1 while the detailed models for walkers near the camera are made
+static int figure_detail;
+
+void model_figure_set_detail(int detailed)
+{
+    figure_detail = detailed;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Building blocks
 
@@ -140,7 +148,7 @@ typedef struct {
 } ering;
 
 #define MAX_RINGS 32
-#define MAX_SEGS 10
+#define MAX_SEGS 16
 
 static void elathe(mesh *m, float cx, float cz, const ering *ring, int count, int segs, int cap_bottom, int cap_top)
 {
@@ -439,7 +447,12 @@ static void arm_joints(vec3 shoulder, float side, float pitch, float bend, float
 static void head_cap(mesh *m, vec3 c, float rx, float ry, float rz, float front, float back_drop, int segs,
     color_t color, color_t lower)
 {
-    vec3 ring[MAX_SEGS], mid[MAX_SEGS], nring[MAX_SEGS], nmid[MAX_SEGS];
+    // latitudes above the rim: one for distant walkers, more near the camera so the cap stays round
+    static const float LOW[] = { 0.72f };
+    static const float HIGH[] = { 0.38f, 0.66f, 0.87f, 0.97f };
+    const float *lat = segs >= 10 ? HIGH : LOW;
+    int lats = segs >= 10 ? 4 : 1;
+    vec3 ring[5][MAX_SEGS], nring[5][MAX_SEGS];
     if (segs > MAX_SEGS) {
         segs = MAX_SEGS;
     }
@@ -456,20 +469,29 @@ static void head_cap(mesh *m, vec3 c, float rx, float ry, float rz, float front,
         if (t < -0.9f) {
             t = -0.9f;
         }
-        float k = sqrtf(1 - t * t);
-        ring[j] = v3(c.x + rx * k * ca, y0, c.z + rz * k * sa);
-        nring[j] = v3_normalize(v3(k * ca / rx, t / ry, k * sa / rz));
-        float tm = 0.72f;
-        float km = sqrtf(1 - tm * tm);
-        mid[j] = v3(c.x + rx * km * ca, c.y + ry * tm, c.z + rz * km * sa);
-        nmid[j] = v3_normalize(v3(km * ca / rx, tm / ry, km * sa / rz));
+        for (int i = 0; i <= lats; i++) {
+            // the rim, then each latitude above it (or halfway up from a rim that is higher)
+            float tm = t;
+            if (i > 0) {
+                tm = lat[i - 1] > t ? lat[i - 1] : t + (1 - t) * 0.5f * i / lats;
+            }
+            float k = sqrtf(fmaxf(0, 1 - tm * tm));
+            ring[i][j] = v3(c.x + rx * k * ca, i ? c.y + ry * tm : y0, c.z + rz * k * sa);
+            nring[i][j] = v3_normalize(v3(k * ca / rx, tm / ry, k * sa / rz));
+        }
     }
     vec3 top = v3(c.x, c.y + ry, c.z);
     for (int j = 0; j < segs; j++) {
         int k = (j + 1) % segs;
-        tri_nc(m, ring[j], ring[k], mid[k], nring[j], nring[k], nmid[k], lower, lower, color);
-        tri_nc(m, ring[j], mid[k], mid[j], nring[j], nmid[k], nmid[j], lower, color, color);
-        tri_nc(m, mid[j], mid[k], top, nmid[j], nmid[k], v3(0, 1, 0), color, color, color);
+        for (int i = 0; i < lats; i++) {
+            color_t c0 = i == 0 ? lower : color;
+            tri_nc(m, ring[i][j], ring[i][k], ring[i + 1][k], nring[i][j], nring[i][k], nring[i + 1][k], c0, c0,
+                color);
+            tri_nc(m, ring[i][j], ring[i + 1][k], ring[i + 1][j], nring[i][j], nring[i + 1][k], nring[i + 1][j], c0,
+                color, color);
+        }
+        tri_nc(m, ring[lats][j], ring[lats][k], top, nring[lats][j], nring[lats][k], v3(0, 1, 0), color, color,
+            color);
     }
 }
 
@@ -488,7 +510,11 @@ static void brim(mesh *m, vec3 c, float r0, float r1, float droop, int segs, col
 
 static void head_gear(mesh *m, const body_look *b, vec3 h, int segs)
 {
-    const float rx = 0.025f, ry = 0.029f, rz = 0.023f;
+    // near the camera the head is rounder (detailed_head): caps a little bigger, the hairline above the brows
+    int hi = segs >= 10;
+    const float grow = hi ? 1.045f : 1;
+    const float rx = 0.025f * grow, ry = 0.029f * grow, rz = 0.023f * grow;
+    const float hairline = hi ? 0.0125f : 0.006f;
     color_t hc = b->head_color ? b->head_color : b->hair;
     switch (b->head) {
         case HEAD_BALD:
@@ -497,7 +523,7 @@ static void head_gear(mesh *m, const body_look *b, vec3 h, int segs)
         case HEAD_WREATH:
         case HEAD_MASK:
         case HEAD_FEATHERS:
-            head_cap(m, vadd3(h, -0.002f, 0.002f, 0), rx * 1.1f, ry * 1.06f, rz * 1.12f, 0.006f, 0.02f, segs,
+            head_cap(m, vadd3(h, -0.002f, 0.002f, 0), rx * 1.1f, ry * 1.06f, rz * 1.12f, hairline, 0.02f, segs,
                 b->hair, color_scale(b->hair, 0.8f));
             if (b->head == HEAD_WREATH) {
                 // laurel wreath
@@ -541,7 +567,7 @@ static void head_gear(mesh *m, const body_look *b, vec3 h, int segs)
                 color_scale(hc, 0.9f));
             break;
         case HEAD_HAT: {
-            head_cap(m, vadd3(h, -0.002f, 0.002f, 0), rx * 1.1f, ry * 1.06f, rz * 1.12f, 0.006f, 0.02f, segs,
+            head_cap(m, vadd3(h, -0.002f, 0.002f, 0), rx * 1.1f, ry * 1.06f, rz * 1.12f, hairline, 0.02f, segs,
                 b->hair, color_scale(b->hair, 0.8f));
             ering crown[3] = {
                 { h.y + 0.012f, 0.026f, 0.025f, 0, hc },
@@ -616,15 +642,141 @@ static void foot(mesh *m, vec3 heel, vec3 toe, color_t color)
     mesh_tri_out(m, h1, t1, e1, c, color);
 }
 
+/** Wedge along x from the heel to the toe, `h` high at the heel and `hw` half wide */
+static void foot_shape(mesh *m, vec3 heel, vec3 toe, float hw, float h, color_t color)
+{
+    vec3 h0 = vadd3(heel, 0, 0, -hw), h1 = vadd3(heel, 0, 0, hw);
+    vec3 t0 = vadd3(h0, 0, h, 0), t1 = vadd3(h1, 0, h, 0);
+    vec3 e0 = vadd3(toe, 0, 0, -hw * 0.8f), e1 = vadd3(toe, 0, 0, hw * 0.8f);
+    vec3 f0 = vadd3(e0, 0, h * 0.35f, 0), f1 = vadd3(e1, 0, h * 0.35f, 0);
+    vec3 c = v3_scale(v3_add(heel, toe), 0.5f);
+    c.y += h * 0.3f;
+    mesh_quad_out(m, t0, t1, f1, f0, c, color_scale(color, 1.08f));
+    mesh_quad_out(m, e0, e1, f1, f0, c, color_scale(color, 0.95f));
+    mesh_quad_out(m, h0, h1, t1, t0, c, color_scale(color, 0.8f));
+    mesh_quad_out(m, h0, t0, f0, e0, c, color);
+    mesh_quad_out(m, h1, t1, f1, e1, c, color);
+}
+
+/** Sandal: leather sole, the bare foot on it and straps over it */
+static void sandal(mesh *m, vec3 heel, vec3 toe, color_t leather, color_t skin)
+{
+    const float sole = 0.004f, hw = 0.0088f, h = 0.012f;
+    foot_shape(m, vadd3(heel, -0.002f, 0, 0), vadd3(toe, 0.003f, 0, 0), hw + 0.001f, sole, color_scale(leather, 0.8f));
+    vec3 h2 = vadd3(heel, 0, sole, 0), t2 = vadd3(toe, 0, sole, 0);
+    foot_shape(m, h2, t2, hw, h, skin);
+    static const float AT[3] = { 0.12f, 0.45f, 0.78f };
+    for (int i = 0; i < 3; i++) {
+        float t = AT[i];
+        vec3 p = v3_add(h2, v3_scale(v3_sub(t2, h2), t));
+        float top = h * (1 - t) + h * 0.35f * t;
+        float w = hw * (1 - 0.2f * t) + 0.0012f;
+        mesh_box(m, p.x - 0.0022f, p.y + 0.0005f, p.z - w, p.x + 0.0022f, p.y + top + 0.0012f, p.z + w,
+            leather, color_scale(leather, 1.1f));
+    }
+}
+
+/** Tunic or robe skirt with folds: every other column of vertices out and lighter, deepest at the hem */
+static void folded_skirt(mesh *m, const ering *ring, int count, int segs, float depth)
+{
+    if (count > MAX_RINGS) {
+        count = MAX_RINGS;
+    }
+    if (segs > MAX_SEGS) {
+        segs = MAX_SEGS;
+    }
+    vec3 p[MAX_RINGS][MAX_SEGS], n[MAX_RINGS][MAX_SEGS];
+    color_t c[MAX_RINGS][MAX_SEGS];
+    for (int i = 0; i < count; i++) {
+        float f = count > 1 ? depth * (float) (count - 1 - i) / (count - 1) : 0;
+        int lo = i > 0 ? i - 1 : i, hi = i < count - 1 ? i + 1 : i;
+        float dr = (ring[hi].rx + ring[hi].rz - ring[lo].rx - ring[lo].rz) / 2, dy = ring[hi].y - ring[lo].y;
+        float len = sqrtf(dr * dr + dy * dy);
+        float nr = len > 1e-6f ? dy / len : 1, ny = len > 1e-6f ? -dr / len : 0;
+        for (int j = 0; j < segs; j++) {
+            float a = 2 * PI_F * j / segs;
+            float ca = cosf(a), sa = sinf(a);
+            float fold = (j & 1) ? 1.0f : -1.0f;
+            float k = 1 + f * fold;
+            p[i][j] = v3(ring[i].ox + ring[i].rx * k * ca, ring[i].y, ring[i].rz * k * sa);
+            n[i][j] = v3_normalize(v3(nr * ca, ny, nr * sa));
+            c[i][j] = color_scale(ring[i].color, 1 + fold * f * 2.2f);
+        }
+    }
+    for (int i = 0; i < count - 1; i++) {
+        for (int j = 0; j < segs; j++) {
+            int k = (j + 1) % segs;
+            tri_nc(m, p[i][j], p[i][k], p[i + 1][k], n[i][j], n[i][k], n[i + 1][k], c[i][j], c[i][k], c[i + 1][k]);
+            tri_nc(m, p[i][j], p[i + 1][k], p[i + 1][j], n[i][j], n[i + 1][k], n[i + 1][j], c[i][j], c[i + 1][k],
+                c[i + 1][j]);
+        }
+    }
+}
+
+/** A face and skull shaped as one surface: chin, jaw, cheeks, brow and crown; with eyes, brows, mouth, ears */
+static void detailed_head(mesh *m, vec3 h, color_t skin, color_t hair)
+{
+    color_t lo = color_scale(skin, 0.86f), mid = skin, up = color_scale(skin, 1.05f);
+    ering r[9] = {
+        { h.y - 0.030f, 0.006f, 0.008f, 0.012f, lo },
+        { h.y - 0.026f, 0.013f, 0.014f, 0.009f, lo },
+        { h.y - 0.018f, 0.020f, 0.019f, 0.004f, mid },
+        { h.y - 0.008f, 0.024f, 0.0222f, 0.002f, mid },
+        { h.y + 0.004f, 0.0255f, 0.0235f, 0.001f, mid },
+        { h.y + 0.014f, 0.025f, 0.023f, 0, up },
+        { h.y + 0.022f, 0.021f, 0.019f, -0.001f, up },
+        { h.y + 0.028f, 0.012f, 0.011f, -0.002f, up },
+        { h.y + 0.0305f, 0, 0, -0.002f, up }
+    };
+    elathe(m, h.x, h.z, r, 9, 12, 1, 0);
+    // nose
+    vec3 n0 = vadd3(h, 0.0245f, 0.005f, 0), n1 = vadd3(h, 0.0325f, -0.006f, 0);
+    vec3 n2 = vadd3(h, 0.0255f, -0.009f, 0.0052f), n3 = vadd3(h, 0.0255f, -0.009f, -0.0052f);
+    tri_n(m, n0, n1, n2, v3(0.4f, 0.2f, 1), skin);
+    tri_n(m, n0, n3, n1, v3(0.4f, 0.2f, -1), skin);
+    tri_n(m, n1, n3, n2, v3(0.3f, -1, 0), color_scale(skin, 0.75f));
+    color_t dark = color_scale(hair, 0.7f);
+    for (int s = -1; s <= 1; s += 2) {
+        // eye: white and iris, a brow over it
+        ell(m, vadd3(h, 0.0236f, 0.003f, s * 0.0085f), 0.0022f, 0.0021f, 0.0036f, 6, 3, 0xece6da, 0xd8d0c2);
+        ell(m, vadd3(h, 0.0254f, 0.003f, s * 0.0085f), 0.0012f, 0.0016f, 0.0016f, 5, 3, 0x2e2018, 0x1e140e);
+        limb_c(m, vadd3(h, 0.0258f, 0.0088f, s * 0.0035f), vadd3(h, 0.0242f, 0.0092f, s * 0.0128f), 0.0013f, 0.001f, 3,
+            dark, dark, 3);
+        // ear
+        ell(m, vadd3(h, -0.001f, 0.001f, s * 0.0232f), 0.0058f, 0.009f, 0.0026f, 6, 3, color_scale(skin, 0.98f),
+            color_scale(skin, 0.85f));
+    }
+    // mouth
+    color_t lips = color_mix(skin, 0x8a3a30, 0.45f);
+    quad_n(m, vadd3(h, 0.0249f, -0.0146f, -0.0052f), vadd3(h, 0.0249f, -0.0146f, 0.0052f),
+        vadd3(h, 0.0254f, -0.0124f, 0.0055f), vadd3(h, 0.0254f, -0.0124f, -0.0055f), v3(1, 0, 0), lips);
+}
+
+/** Hand at the end of a forearm: a rounded palm and fingers along the forearm, and a thumb */
+static void detailed_hand(mesh *m, vec3 elbow, vec3 hand, float side, color_t skin)
+{
+    vec3 dir = v3_normalize(v3_sub(hand, elbow));
+    vec3 wrist = v3_sub(hand, v3_scale(dir, 0.006f));
+    vec3 tip = v3_add(hand, v3_scale(dir, 0.011f));
+    limb_c(m, wrist, tip, 0.0068f, 0.0058f, 6, skin, color_scale(skin, 0.95f), 2);
+    // the thumb points forwards and in, towards the body's front
+    vec3 in = v3_normalize(v3_add(v3(1, 0, 0), v3(0, 0, -side * 0.6f)));
+    vec3 t0 = v3_add(wrist, v3_scale(dir, 0.003f));
+    vec3 t1 = v3_add(v3_add(t0, v3_scale(dir, 0.006f)), v3_scale(in, 0.0065f));
+    limb_c(m, t0, t1, 0.0026f, 0.0021f, 4, skin, skin, 2);
+}
+
 /**
  * A person standing at the origin, facing +x, about 0.36 high (times scale). pose 0..3 walks.
  */
 static void humanoid(mesh *m, const body_look *b, int pose, body_pose *out)
 {
     int start = m->count;
-    int segs = b->lod ? 4 : 5;      // thighs
-    int lsegs = b->lod ? 3 : 4;     // shins and arms
-    int tsegs = b->lod ? 6 : 7;     // body
+    int hi = figure_detail;         // near the camera: every detail
+    int lod = b->lod && !hi;
+    int segs = hi ? 9 : (lod ? 4 : 5);    // thighs
+    int lsegs = hi ? 7 : (lod ? 3 : 4);   // shins and arms
+    int tsegs = hi ? 14 : (lod ? 6 : 7);  // body
     float phase = pose * PI_F / 2;
     float swing = b->seated ? 0 : sinf(phase);
     color_t skirt = b->skirt ? b->skirt : b->tunic;
@@ -674,8 +826,18 @@ static void humanoid(mesh *m, const body_look *b, int pose, body_pose *out)
         }
         if (!robe && !b->no_legs) {
             color_t shin_bottom = b->dress == DRESS_TROUSERS ? color_scale(legs, 0.9f) : legs;
-            limb(m, hip, k, 0.018f, 0.0125f, segs, legs, legs);
-            limb(m, k, ankle, 0.0125f, 0.0085f, lsegs, legs, shin_bottom);
+            if (hi) {
+                // thigh, knee, a calf that swells behind the shin, a slim ankle
+                vec3 calf = v3_add(k, v3_scale(v3_sub(ankle, k), 0.36f));
+                calf.x -= 0.0025f;
+                limb(m, hip, k, 0.0185f, 0.0122f, segs, legs, legs);
+                ell(m, k, 0.0126f, 0.0126f, 0.0124f, 8, 4, legs, color_scale(legs, 0.92f));
+                limb(m, k, calf, 0.0122f, 0.0134f, lsegs, legs, legs);
+                limb(m, calf, ankle, 0.0134f, 0.0074f, lsegs, legs, shin_bottom);
+            } else {
+                limb(m, hip, k, 0.018f, 0.0125f, segs, legs, legs);
+                limb(m, k, ankle, 0.0125f, 0.0085f, lsegs, legs, shin_bottom);
+            }
         }
         // sandal or boot
         float lift = ankle.y - ANKLE_Y;
@@ -686,7 +848,11 @@ static void humanoid(mesh *m, const body_look *b, int pose, body_pose *out)
         if (!b->no_legs) {
             vec3 heel = v3(ankle.x - 0.012f, ankle.y - ANKLE_Y, ankle.z);
             vec3 toe = v3(ankle.x + 0.032f, lift > 0.01f ? ankle.y - ANKLE_Y + 0.004f : 0.0f, ankle.z);
-            foot(m, heel, toe, b->feet);
+            if (hi && b->dress != DRESS_TROUSERS) {
+                sandal(m, heel, toe, b->feet, b->skin);
+            } else {
+                foot(m, heel, toe, b->feet);
+            }
         }
     }
     // skirt of the tunic, robe or kilt
@@ -703,7 +869,11 @@ static void humanoid(mesh *m, const body_look *b, int pose, body_pose *out)
         r[n++] = (ering) { hip_y - 0.07f, 0.04f, 0.046f, 0, skirt };
         r[n++] = (ering) { hip_y, 0.031f, 0.04f, 0, skirt };
         r[n++] = (ering) { waist + 0.002f, 0.025f, 0.033f, 0, skirt };
-        elathe(m, 0, 0, r, n, tsegs, 0, 0);
+        if (hi && !b->trim) {
+            folded_skirt(m, r, n, 16, 0.05f);
+        } else {
+            elathe(m, 0, 0, r, n, tsegs, 0, 0);
+        }
     } else if (b->dress == DRESS_LOINCLOTH) {
         ering r[3] = {
             { hip_y - 0.03f, 0.03f, 0.04f, 0, skirt },
@@ -725,7 +895,19 @@ static void humanoid(mesh *m, const body_look *b, int pose, body_pose *out)
             { hip_y, 0.031f, 0.04f, 0, skirt },
             { waist + 0.002f, 0.025f, 0.033f, 0, skirt }
         };
-        elathe(m, 0, 0, r, 3, tsegs, 0, 0);
+        if (hi) {
+            folded_skirt(m, r, 3, 16, b->dress == DRESS_KILT ? 0.09f : 0.06f);
+            if (b->trim) {
+                // a coloured hem
+                ering hem[2] = {
+                    { hem_y - 0.0005f, 0.0386f + stride, 0.0476f, 0, b->trim },
+                    { hem_y + 0.006f, 0.0376f + stride * 0.9f, 0.0466f, 0, b->trim }
+                };
+                elathe(m, 0, 0, hem, 2, 16, 0, 0);
+            }
+        } else {
+            elathe(m, 0, 0, r, 3, tsegs, 0, 0);
+        }
     }
     // torso
     color_t top = b->armor ? b->armor : (b->bare_chest ? b->skin : b->tunic);
@@ -744,6 +926,23 @@ static void humanoid(mesh *m, const body_look *b, int pose, body_pose *out)
             { neck, 0.013f, 0.015f, 0, a0 }
         };
         elathe(m, 0, 0, r, 9, tsegs, 0, 0);
+    } else if (hi) {
+        // waist, belly, chest pushed forward, shoulders, the slope up to the neck; a neckline
+        int clothed = !b->armor && !b->bare_chest;
+        color_t neck_c = clothed ? b->skin : top;
+        ering r[9];
+        int n = 0;
+        r[n++] = (ering) { waist, 0.024f, 0.032f, 0, top };
+        r[n++] = (ering) { waist + 0.017f, 0.0275f, 0.038f, 0.0015f, top };
+        r[n++] = (ering) { chest, 0.0315f, 0.0445f, 0.003f, top };
+        r[n++] = (ering) { chest + 0.014f, 0.0305f, 0.047f, 0.0025f, top };
+        r[n++] = (ering) { shoulder, 0.026f, 0.0485f, 0.0005f, color_scale(top, 1.05f) };
+        r[n++] = (ering) { shoulder + 0.006f, 0.019f, 0.033f, 0, color_scale(top, 1.05f) };
+        if (clothed) {
+            r[n++] = (ering) { shoulder + 0.006f, 0.019f, 0.033f, 0, neck_c };
+        }
+        r[n++] = (ering) { neck, 0.013f, 0.015f, 0, neck_c };
+        elathe(m, 0, 0, r, n, tsegs, 0, 0);
     } else {
         ering r[4] = {
             { waist, 0.024f, 0.032f, 0, top },
@@ -759,6 +958,9 @@ static void humanoid(mesh *m, const body_look *b, int pose, body_pose *out)
             { waist + 0.006f, 0.027f, 0.035f, 0, b->belt }
         };
         elathe(m, 0, 0, r, 2, tsegs, 0, 0);
+        if (hi) {
+            knob(m, v3(0.0275f, waist, 0), 0.0042f, BRONZE);
+        }
     }
     if (b->toga) {
         // the draped end of the toga over the left shoulder and across the chest
@@ -787,10 +989,14 @@ static void humanoid(mesh *m, const body_look *b, int pose, body_pose *out)
     vec3 head = v3(0.002f, hip_y + 0.143f, 0);
     limb(m, v3(0, neck - 0.006f, 0), v3(0.002f, head.y - 0.018f, 0), 0.011f, 0.01f, lsegs, b->skin,
         b->skin);
-    int hsegs = b->lod ? 5 : 6;
-    ell(m, head, 0.025f, 0.029f, 0.023f, hsegs, b->lod ? 3 : 4, color_scale(b->skin, 1.05f),
-        color_scale(b->skin, 0.85f));
-    if (!b->lod) {
+    int hsegs = hi ? 12 : (lod ? 5 : 6);
+    if (hi) {
+        detailed_head(m, head, b->skin, b->hair);
+    } else {
+        ell(m, head, 0.025f, 0.029f, 0.023f, hsegs, lod ? 3 : 4, color_scale(b->skin, 1.05f),
+            color_scale(b->skin, 0.85f));
+    }
+    if (!lod && !hi) {
         // nose
         vec3 n0 = vadd3(head, 0.022f, 0.006f, 0), n1 = vadd3(head, 0.031f, -0.004f, 0);
         vec3 n2 = vadd3(head, 0.022f, -0.006f, 0.005f), n3 = vadd3(head, 0.022f, -0.006f, -0.005f);
@@ -799,7 +1005,8 @@ static void humanoid(mesh *m, const body_look *b, int pose, body_pose *out)
         tri_n(m, n1, n3, n2, v3(0.3f, -1, 0), color_scale(b->skin, 0.8f));
     }
     if (b->beard) {
-        ell(m, vadd3(head, 0.01f, -0.02f, 0), 0.018f, 0.016f, 0.018f, 5, 3, b->hair, color_scale(b->hair, 0.8f));
+        ell(m, vadd3(head, 0.011f, -0.02f, 0), 0.018f, 0.016f, 0.018f, hi ? 10 : 5, hi ? 5 : 3, b->hair,
+            color_scale(b->hair, 0.8f));
     }
     head_gear(m, b, head, hsegs);
     bp.head = head;
@@ -834,10 +1041,29 @@ static void humanoid(mesh *m, const body_look *b, int pose, body_pose *out)
         if (b->armor && b->bands) {
             upper = b->armor;
         }
-        limb(m, sh, elbow, b->sleeves ? 0.0135f : 0.0125f, 0.0095f, lsegs, upper, upper);
-        limb(m, elbow, hand, 0.0092f, 0.007f, lsegs, b->skin, b->skin);
-        if (!b->lod) {
-            knob(m, hand, 0.0095f, b->skin);
+        if (hi) {
+            // shoulder, a short sleeve over the upper arm, elbow, forearm and a proper hand
+            int short_sleeve = !b->sleeves && !b->armor && !b->bare_chest && b->dress != DRESS_LOINCLOTH;
+            color_t sh_c = short_sleeve ? b->tunic : upper;
+            ell(m, sh, 0.0145f, 0.0135f, 0.0135f, 8, 4, color_scale(sh_c, 1.04f), sh_c);
+            if (short_sleeve) {
+                vec3 cuff = v3_add(sh, v3_scale(v3_sub(elbow, sh), 0.45f));
+                limb_c(m, sh, cuff, 0.0148f, 0.0136f, lsegs, b->tunic, color_scale(b->tunic, 0.92f), 0);
+                limb(m, cuff, elbow, 0.011f, 0.0092f, lsegs, b->skin, b->skin);
+            } else {
+                limb(m, sh, elbow, b->sleeves ? 0.0135f : 0.0125f, 0.0095f, lsegs, upper, upper);
+            }
+            ell(m, elbow, 0.0095f, 0.0095f, 0.0095f, 6, 3, b->sleeves ? upper : b->skin,
+                b->sleeves ? upper : b->skin);
+            vec3 dir = v3_normalize(v3_sub(hand, elbow));
+            limb(m, elbow, v3_sub(hand, v3_scale(dir, 0.006f)), 0.0094f, 0.0062f, lsegs, b->skin, b->skin);
+            detailed_hand(m, elbow, hand, side, b->skin);
+        } else {
+            limb(m, sh, elbow, b->sleeves ? 0.0135f : 0.0125f, 0.0095f, lsegs, upper, upper);
+            limb(m, elbow, hand, 0.0092f, 0.007f, lsegs, b->skin, b->skin);
+            if (!lod) {
+                knob(m, hand, 0.0095f, b->skin);
+            }
         }
         if (s) {
             bp.hand_r = hand;
@@ -849,7 +1075,7 @@ static void humanoid(mesh *m, const body_look *b, int pose, body_pose *out)
             bp.shoulder_l = sh;
         }
     }
-    if (b->armor && b->bands && !b->lod) {
+    if (b->armor && b->bands && !lod) {
         // shoulder plates
         for (int s = -1; s <= 1; s += 2) {
             ell(m, v3(-0.002f, shoulder + 0.002f, s * 0.042f), 0.024f, 0.012f, 0.018f, 5, 2, b->armor,
@@ -1183,6 +1409,10 @@ static void animal(mesh *m, const animal_look *a, int pose, animal_pose *out)
     float cy = a->height - g - bob;
     int segs = a->segs ? a->segs : 6;
     int lsegs = segs <= 5 ? 3 : 4;
+    if (figure_detail) {
+        segs = segs < 11 ? 11 : segs;
+        lsegs = 6;
+    }
     // body
     // body profile: position along the body, radius and drop of the centre
     static const float PX[5] = { -0.53f, -0.36f, -0.02f, 0.3f, 0.54f };
@@ -1223,8 +1453,22 @@ static void animal(mesh *m, const animal_look *a, int pose, animal_pose *out)
             color_scale(a->body, 0.85f));
     }
     if (a->wool) {
-        ell(m, v3(-0.05f * L, cy + 0.08f * g, 0), L * 0.5f, g * 1.15f, w * 1.2f, 7, 4, color_scale(a->body, 1.06f),
-            color_scale(a->body, 0.78f));
+        ell(m, v3(-0.05f * L, cy + 0.08f * g, 0), L * 0.5f, g * 1.15f, w * 1.2f, figure_detail ? 12 : 7,
+            figure_detail ? 6 : 4, color_scale(a->body, 1.06f), color_scale(a->body, 0.78f));
+        if (figure_detail) {
+            // curly tufts over the fleece: on the back and down both flanks
+            for (int i = 0; i < 6; i++) {
+                float x = (-0.05f - 0.38f + 0.152f * i) * L;
+                float f = sqrtf(fmaxf(0.2f, 1 - powf((x / L + 0.05f) / 0.5f, 2))); // narrower towards the ends
+                for (int k = -2; k <= 2; k++) {
+                    float a0 = k * 0.58f + ((i & 1) ? 0.29f : 0);
+                    vec3 c = v3(x, cy + 0.08f * g + g * 1.02f * f * cosf(a0), w * 1.06f * f * sinf(a0));
+                    float r = g * 0.4f * (0.75f + 0.25f * f);
+                    ell(m, c, r * 1.15f, r * 0.85f, r, 6, 3, color_scale(a->body, (k + i) & 1 ? 1.04f : 0.98f),
+                        color_scale(a->body, 0.8f));
+                }
+            }
+        }
     }
     // neck and head
     vec3 neck0 = v3(0.36f * L, cy + 0.35f * g, 0);
@@ -1235,6 +1479,15 @@ static void animal(mesh *m, const animal_look *a, int pose, animal_pose *out)
     vec3 head0 = v3_sub(neck1, v3_scale(hdir, a->head_r * 0.5f));
     vec3 head1 = v3_add(head0, v3_scale(hdir, a->head_len));
     limb_c(m, head0, head1, a->head_r, a->head_r * 0.62f, segs - 1, a->head, color_scale(a->head, 0.85f), 2);
+    if (figure_detail) {
+        // eyes and nostrils
+        for (int s = -1; s <= 1; s += 2) {
+            vec3 eye = v3_add(head0, v3_add(v3_scale(hdir, a->head_len * 0.3f), v3(0, a->head_r * 0.45f, s * a->head_r * 0.78f)));
+            ell(m, eye, a->head_r * 0.22f, a->head_r * 0.2f, a->head_r * 0.16f, 6, 3, 0x1e1812, 0x2a2018);
+            vec3 nose = v3_add(head1, v3(0, 0, s * a->head_r * 0.25f));
+            knob(m, nose, a->head_r * 0.12f, color_scale(a->head, 0.45f));
+        }
+    }
     if (a->mane_type == 1) {
         // a ridge of mane along the neck
         vec3 up = v3(-dir.y, dir.x, 0);

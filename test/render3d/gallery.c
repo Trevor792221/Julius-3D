@@ -82,6 +82,8 @@ static void fill_sky(sheet *s, int x, int y, int w, int h)
  * Renders `m` (footprint size x size) into a cell, looking from `view` eighths of a turn around
  * (0 = the 2D map's view, looking towards -x -z). Returns the triangle count.
  */
+static int tight_frame; // close-ups: frame the model alone, not its tile
+
 static int render_cell(sheet *s, int x, int y, int w, int h, const mesh *m, float size, float height, int view,
     int turns, const char *label)
 {
@@ -102,13 +104,18 @@ static int render_cell(sheet *s, int x, int y, int w, int h, const mesh *m, floa
         }
     }
     float span = fmaxf(max_x - min_x, max_z - min_z);
-    if (span > size * 0.6f) {
+    if (span > size * 0.6f && !tight_frame) {
         min_x = min_z = 0;
         max_x = max_z = span = size;
     }
     float extent = fmaxf(span, height * 1.3f);
     float distance = extent * 1.55f + extent * 0.6f / fmaxf(size, 1);
     vec3 target = v3((min_x + max_x) / 2, height * 0.38f, (min_z + max_z) / 2);
+    if (tight_frame) {
+        pitch = 0.2f;
+        distance = height * 1.35f;
+        target.y = height * 0.5f;
+    }
     vec3 eye = v3(target.x - cosf(yaw) * cosf(pitch) * distance, target.y + sinf(pitch) * distance,
         target.z - sinf(yaw) * cosf(pitch) * distance);
     mat4 view_matrix = m4_look_at(eye, target, v3(0, 1, 0));
@@ -375,15 +382,17 @@ static int sheet_nature(const char *dir, int cw, int ch)
     return 1;
 }
 
-static int sheet_figures(const char *dir, int cw, int ch)
+static int sheet_figures(const char *dir, int cw, int ch, int detailed)
 {
     int count = (int) (sizeof(FIGURES) / sizeof(FIGURES[0]));
     sheet s;
     int w, h;
+    const char *name = detailed ? "figures-detailed" : "figures";
     grid_layout(count, 8, cw, ch, &w, &h);
-    if (!sheet_open(&s, dir, "figures", w, h)) {
+    if (!sheet_open(&s, dir, name, w, h)) {
         return 0;
     }
+    model_figure_set_detail(detailed);
     for (int i = 0; i < count; i++) {
         figure f;
         memset(&f, 0, sizeof(f));
@@ -402,7 +411,8 @@ static int sheet_figures(const char *dir, int cw, int ch)
             FIGURES[i].name);
         mesh_free(&moved);
     }
-    sheet_close(&s, dir, "figures");
+    model_figure_set_detail(0);
+    sheet_close(&s, dir, name);
     return 1;
 }
 
@@ -418,7 +428,9 @@ static int single_figure(const char *dir, int index)
     f.resource_id = RESOURCE_WINE;
     f.loads_sold_or_carrying = 1;
     mesh_clear(&model);
+    model_figure_set_detail(1); // a close-up: the model walkers near the camera have
     model_figure(&model, &f, 1);
+    model_figure_set_detail(0);
     mesh moved;
     mesh_init(&moved);
     mesh_append(&moved, &model, 0.5f, 0, 0.5f);
@@ -433,12 +445,14 @@ static int single_figure(const char *dir, int index)
     }
     static const int VIEWS[4] = { 1, 3, 5, 7 };
     int tris = 0;
+    tight_frame = 1;
     for (int i = 0; i < 4; i++) {
         char label[64];
         snprintf(label, sizeof(label), "%s view %d", FIGURES[index].name, VIEWS[i]);
         tris = render_cell(&s, (i % 2) * cw, (i / 2) * ch, cw, ch, &moved, 1, mesh_top(&moved) * 1.1f, VIEWS[i], 0,
             label);
     }
+    tight_frame = 0;
     sheet_close(&s, dir, name);
     printf("figure %d (%s): %d triangles\n", index, FIGURES[index].name, tris);
     mesh_free(&moved);
@@ -582,7 +596,8 @@ int main(int argc, char **argv)
             ok &= sheet_nature(dir, cw, ch);
         }
         if (all || strcmp(what, "figures") == 0) {
-            ok &= sheet_figures(dir, cw, ch);
+            ok &= sheet_figures(dir, cw, ch, 0);
+            ok &= sheet_figures(dir, cw, ch, 1);
         }
     }
     mesh_free(&model);
