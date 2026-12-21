@@ -6,4 +6,12 @@
 int city_building_ghost_mark_deleting(const map_tile *tile);
 void city_building_ghost_draw(const map_tile *tile);
 
+/**
+ * Checks where the chosen building would stand when placed at the map tile (map_x, map_y), as
+ * the 2D ghost shows it. Gives the building's corner and size, and for each of its tiles
+ * (blocked_tiles[dy * size + dx], at most 25) whether something is in the way.
+ * Returns 1 if the building can be placed there.
+ */
+int city_building_ghost_check_tiles(int map_x, int map_y, int *base_x, int *base_y, int *size, int *blocked_tiles);
+
 #endif // WIDGET_CITY_BUILDING_GHOST_H

@@ -48,6 +48,7 @@ static struct {
     const r3d_texture *texture;
     int alpha_test;
     int shadows;
+    unsigned int glass; // 1-255: flat triangles blended over what is drawn, leaving the depth alone
 } current;
 
 static struct {
@@ -256,6 +257,9 @@ static inline int clamp_color(int value)
 
 static void raster_triangle(const screen_vertex *v0, const screen_vertex *v1, const screen_vertex *v2, int flat)
 {
+    if (current.glass) {
+        flat = 1; // see-through triangles take the colour of their first corner
+    }
     // sort by y
     const screen_vertex *a = v0, *b = v1, *c = v2, *t;
     if (b->y < a->y) {
@@ -347,7 +351,19 @@ static void raster_triangle(const screen_vertex *v0, const screen_vertex *v1, co
         float *depth = &r3d.depth[(y - r3d.y) * r3d.width + (xs - r3d.x)];
         color_t *pixel = &r3d.pixels[y * r3d.stride + xs];
         int count = xe - xs;
-        if (flat) {
+        if (flat && current.glass) {
+            unsigned int w = current.glass;
+            for (int i = 0; i < count; i++) {
+                if (z > depth[i]) {
+                    color_t p = pixel[i];
+                    unsigned int rr = (((p >> 16) & 0xff) * (256 - w) + ((flat_color >> 16) & 0xff) * w) >> 8;
+                    unsigned int gg = (((p >> 8) & 0xff) * (256 - w) + ((flat_color >> 8) & 0xff) * w) >> 8;
+                    unsigned int bb = ((p & 0xff) * (256 - w) + (flat_color & 0xff) * w) >> 8;
+                    pixel[i] = ALPHA_OPAQUE | (rr << 16) | (gg << 8) | bb;
+                }
+                z += dzdx;
+            }
+        } else if (flat) {
             for (int i = 0; i < count; i++) {
                 if (z > depth[i]) {
                     depth[i] = z;
@@ -985,6 +1001,14 @@ void r3d_draw(const r3d_vertex *vertices, int vertex_count, float dx, float dy, 
     int double_sided)
 {
     r3d_draw_tinted(vertices, vertex_count, dx, dy, dz, yaw, double_sided, 0xffffff);
+}
+
+void r3d_draw_glass(const r3d_vertex *vertices, int vertex_count, float dx, float dy, float dz, int double_sided,
+    color_t tint, int opacity)
+{
+    current.glass = opacity < 1 ? 1 : (opacity > 255 ? 255 : (unsigned int) opacity);
+    r3d_draw_tinted(vertices, vertex_count, dx, dy, dz, 0, double_sided, tint);
+    current.glass = 0;
 }
 
 int r3d_project(vec3 p, float *screen_x, float *screen_y)

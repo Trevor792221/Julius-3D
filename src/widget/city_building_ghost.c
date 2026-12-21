@@ -838,3 +838,75 @@ void city_building_ghost_draw(const map_tile *tile)
             break;
     }
 }
+
+int city_building_ghost_check_tiles(int map_x, int map_y, int *base_x, int *base_y, int *size, int *blocked_tiles)
+{
+    building_type type = building_construction_type();
+    *size = 1;
+    *base_x = map_x;
+    *base_y = map_y;
+    if (type == BUILDING_NONE || building_construction_is_updatable()) {
+        blocked_tiles[0] = 0;
+        return 1;
+    }
+    const building_properties *props = building_properties_for_type(type);
+    int building_size = type == BUILDING_WAREHOUSE ? 3 : props->size;
+    if (building_size < 1) {
+        building_size = 1;
+    }
+    if (building_size > 5) {
+        building_size = 5;
+    }
+    *size = building_size;
+    get_building_base_xy(map_x, map_y, building_size, base_x, base_y);
+    int grid_offset = map_grid_offset(map_x, map_y);
+    int fully_blocked = 0;
+    switch (type) {
+        case BUILDING_SHIPYARD:
+        case BUILDING_WHARF: {
+            int dir_absolute, dir_relative;
+            fully_blocked = map_water_determine_orientation_size2(map_x, map_y, 1, &dir_absolute, &dir_relative) != 0;
+            break;
+        }
+        case BUILDING_DOCK: {
+            int dir_absolute, dir_relative;
+            fully_blocked = map_water_determine_orientation_size3(map_x, map_y, 1, &dir_absolute, &dir_relative) != 0;
+            break;
+        }
+        default:
+            fully_blocked = is_fully_blocked(map_x, map_y, type, building_size, grid_offset);
+            break;
+    }
+    if (city_finance_out_of_money()) {
+        fully_blocked = 1;
+    }
+    int blocked = fully_blocked;
+    int water_building = type == BUILDING_SHIPYARD || type == BUILDING_WHARF || type == BUILDING_DOCK;
+    for (int dy = 0; dy < building_size; dy++) {
+        for (int dx = 0; dx < building_size; dx++) {
+            int i = dy * building_size + dx;
+            int x = *base_x + dx, y = *base_y + dy;
+            if (!map_grid_is_inside(x, y, 1)) {
+                blocked_tiles[i] = blocked = 1;
+                continue;
+            }
+            int tile_offset = map_grid_offset(x, y);
+            int forbidden_terrain = map_terrain_get(tile_offset) & TERRAIN_NOT_CLEAR;
+            if (type == BUILDING_GATEHOUSE || type == BUILDING_TRIUMPHAL_ARCH || type == BUILDING_PLAZA) {
+                forbidden_terrain &= ~TERRAIN_ROAD;
+            }
+            if (type == BUILDING_TOWER) {
+                forbidden_terrain &= ~TERRAIN_WALL;
+            }
+            if (water_building) {
+                forbidden_terrain &= ~TERRAIN_WATER; // the water check above decides
+            }
+            if (forbidden_terrain || (map_has_figure_at(tile_offset) && type != BUILDING_PLAZA)) {
+                blocked_tiles[i] = blocked = 1;
+            } else {
+                blocked_tiles[i] = fully_blocked;
+            }
+        }
+    }
+    return !blocked;
+}

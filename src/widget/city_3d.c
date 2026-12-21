@@ -15,12 +15,15 @@
 #include "map/grid.h"
 #include "map/terrain.h"
 #include "render3d/camera.h"
+#include "render3d/mesh.h"
+#include "render3d/models.h"
 #include "render3d/raster.h"
 #include "render3d/scene.h"
 #include "render3d/texture.h"
 #include "render3d/view3d.h"
 #include "sound/effect.h"
 #include "widget/city.h"
+#include "widget/city_building_ghost.h"
 #include "widget/city_with_overlay.h"
 #include "widget/minimap.h"
 #include "window/building_info.h"
@@ -28,6 +31,7 @@
 
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define CLICK_DISTANCE 6
 #define BUTTON_HEIGHT 30
@@ -480,7 +484,9 @@ void widget_city_3d_draw_overlay(void)
     // help line above the buttons
     const char *help;
     if (building_construction_type()) {
-        help = "3D beta - click a tile to build here";
+        help = building_construction_is_updatable() ? "3D beta - drag to build from tile to tile" :
+            (mouse_get()->is_touch ? "Drag the building to where it shows green, lift your finger to build" :
+                "Green: the building fits, red: something is in the way - click to build");
     } else if (data.camera.mode == CAMERA3D_STREET) {
         help = mouse_get()->is_touch ? "Street view - drag to look around, pinch to walk" :
             "Street view - arrow keys or wheel: walk, drag: look";
@@ -589,6 +595,11 @@ static void construction_tile(int tx, int ty, int *x, int *y)
     if (type == BUILDING_WAREHOUSE) {
         size = 3;
     }
+    // the building is centred on the finger or the pointer, not hanging off one corner
+    tx -= (size - 1) / 2;
+    ty -= (size - 1) / 2;
+    *x = tx;
+    *y = ty;
     switch (city_view_orientation()) {
         case 2: *x = tx + size - 1; break;
         case 4: *x = tx + size - 1; *y = ty + size - 1; break;
@@ -912,10 +923,14 @@ static void handle_touch(void)
         data.drag_moved = 1;
     }
     if (building_construction_type()) {
+        // the building follows the finger, its tiles green where it fits and red where not;
+        // lifting the finger places it
+        data.hover_valid = tile_at_screen(x, y, &data.hover_x, &data.hover_y);
         construction_update(x, y);
         if (first->has_ended) {
             construction_end();
             data.dragging = 0;
+            data.hover_valid = 0;
         }
         return;
     }
@@ -1032,18 +1047,97 @@ static void draw_tile_outline(int x, int y, int size, color_t color)
     }
 }
 
+#define PLACE_OK_COLOR 0x30e040
+#define PLACE_BLOCKED_COLOR 0xf02a20
+
+/** A see-through square over a tile: on the ground, or on top of what stands in the way */
+static void draw_tile_glass(mesh *m, int x, int y, color_t color, int on_top)
+{
+    float h[4] = {
+        scene3d_ground_height((float) x + 0.01f, (float) y + 0.01f),
+        scene3d_ground_height((float) x + 0.99f, (float) y + 0.01f),
+        scene3d_ground_height((float) x + 0.99f, (float) y + 0.99f),
+        scene3d_ground_height((float) x + 0.01f, (float) y + 0.99f)
+    };
+    float top = on_top ? scene3d_tile_top(x, y) : -1e9f;
+    for (int i = 0; i < 4; i++) {
+        h[i] = fmaxf(h[i], top) + 0.035f;
+    }
+    // a little inset, so the squares of a building read as its tiles
+    const float in = 0.05f;
+    vec3 p0 = v3(x + in, h[0], y + in), p1 = v3(x + 1 - in, h[1], y + in);
+    vec3 p2 = v3(x + 1 - in, h[2], y + 1 - in), p3 = v3(x + in, h[3], y + 1 - in);
+    mesh_tri(m, p0, p3, p2, color);
+    mesh_tri(m, p0, p2, p1, color);
+}
+
+/**
+ * Where the chosen building would go: green squares on the ground where it can stand, red ones
+ * on top of whatever is in the way, and a see-through ghost of the building when it fits
+ */
+static void draw_placement(int tx, int ty)
+{
+    int x, y;
+    construction_tile(tx, ty, &x, &y);
+    int base_x, base_y, size;
+    int blocked[25];
+    int ok = city_building_ghost_check_tiles(x, y, &base_x, &base_y, &size, blocked);
+    static mesh glass;
+    static int glass_ready;
+    if (!glass_ready) {
+        mesh_init(&glass);
+        glass_ready = 1;
+    }
+    mesh_clear(&glass);
+    for (int dy = 0; dy < size; dy++) {
+        for (int dx = 0; dx < size; dx++) {
+            int b = blocked[dy * size + dx];
+            draw_tile_glass(&glass, base_x + dx, base_y + dy, b ? PLACE_BLOCKED_COLOR : PLACE_OK_COLOR, b);
+        }
+    }
+    r3d_draw_glass(glass.v, glass.count, 0, 0, 0, 1, 0xffffff, 120);
+    draw_tile_outline(base_x, base_y, size, ok ? PLACE_OK_COLOR : PLACE_BLOCKED_COLOR);
+    if (!ok) {
+        return;
+    }
+    building b;
+    memset(&b, 0, sizeof(b));
+    b.type = building_construction_type();
+    b.size = size;
+    b.x = base_x;
+    b.y = base_y;
+    b.state = BUILDING_STATE_IN_USE;
+    mesh_clear(&glass);
+    int result = model_building(&glass, &b);
+    if (result == MODEL_NONE || !glass.count) {
+        return;
+    }
+    int turns = result >= MODEL_FIXED_TURNS ? (result - MODEL_FIXED_TURNS) & 3 : 0;
+    // models are kept unlit: turn and light it like the city's buildings
+    static mesh lit;
+    static int lit_ready;
+    if (!lit_ready) {
+        mesh_init(&lit);
+        lit_ready = 1;
+    }
+    mesh_clear(&lit);
+    mesh_emit(&lit, &glass, 0, 0, 0, turns, size / 2.0f, size / 2.0f);
+    float base = -1e9f;
+    for (int dy = 0; dy < size; dy++) {
+        for (int dx = 0; dx < size; dx++) {
+            base = fmaxf(base, scene3d_ground_height(base_x + dx + 0.5f, base_y + dy + 0.5f));
+        }
+    }
+    r3d_draw_glass(lit.v, lit.count, (float) base_x, base, (float) base_y, 0, 0x9cffa0, 110);
+}
+
 static void draw_highlights(void)
 {
     building_type type = building_construction_type();
-    if (type && data.hover_valid) {
-        int size = building_properties_for_type(type)->size;
-        if (type == BUILDING_WAREHOUSE) {
-            size = 3;
-        }
-        if (size < 1 || building_construction_is_updatable()) {
-            size = 1;
-        }
-        draw_tile_outline(data.hover_x, data.hover_y, size, 0x40ff40);
+    if (type && data.hover_valid && !building_construction_is_updatable()) {
+        draw_placement(data.hover_x, data.hover_y);
+    } else if (type && data.hover_valid) {
+        draw_tile_outline(data.hover_x, data.hover_y, 1, PLACE_OK_COLOR);
     } else if (data.hover_valid && !data.dragging && data.camera.mode == CAMERA3D_ORBIT) {
         draw_tile_outline(data.hover_x, data.hover_y, 1, COLOR_FONT_YELLOW);
     }

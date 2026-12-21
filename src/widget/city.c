@@ -25,6 +25,7 @@
 #include "sound/speech.h"
 #include "sound/effect.h"
 #include "widget/city_3d.h"
+#include "widget/city_building_ghost.h"
 #include "widget/city_figure.h"
 #include "graphics/lang_text.h"
 #include "figure/figure.h"
@@ -785,6 +786,14 @@ static int handle_cancel_construction_button(const touch *t)
     return 0;
 }
 
+/** Whether the chosen building fits at the tile, as its ghost shows it (all tiles green) */
+static int can_place_at(const map_tile *tile)
+{
+    int base_x, base_y, size;
+    int blocked[25];
+    return city_building_ghost_check_tiles(tile->x, tile->y, &base_x, &base_y, &size, blocked);
+}
+
 static void handle_first_touch(map_tile *tile)
 {
     const touch *first = touch_get_earliest();
@@ -867,6 +876,14 @@ static void handle_first_touch(map_tile *tile)
         build_move(&data.selected_tile);
         build_end();
         widget_city_clear_current_tile();
+    } else if (first->has_ended && touch_not_click(first) && data.capture_input && tile->grid_offset &&
+        input_coords_in_city(first->current_point.x, first->current_point.y) && can_place_at(tile)) {
+        // dragged the building, green, to where it fits: lifting the finger places it
+        build_start(tile);
+        build_move(tile);
+        build_end();
+        widget_city_clear_current_tile();
+        data.selected_tile.grid_offset = 0;
     } else if (first->has_ended) {
         data.selected_tile = *tile;
     }

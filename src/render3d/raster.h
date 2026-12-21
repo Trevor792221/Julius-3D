@@ -92,6 +92,14 @@ void r3d_draw_textured(const r3d_tvertex *vertices, int vertex_count, const r3d_
 /** Draws a straight line in world space on top of everything already drawn (no depth test). */
 void r3d_draw_line(vec3 a, vec3 b, color_t color);
 
+/**
+ * Draws see-through triangles of one colour each (times the tint) over what is drawn
+ * (opacity 1-255), behind anything nearer, without hiding what comes later or being picked:
+ * for highlights on the ground and ghosts of buildings about to be placed
+ */
+void r3d_draw_glass(const r3d_vertex *vertices, int vertex_count, float dx, float dy, float dz, int double_sided,
+    color_t tint, int opacity);
+
 /** Projects a world point to screen. Returns 0 if it is behind the camera. */
 int r3d_project(vec3 p, float *screen_x, float *screen_y);
 
