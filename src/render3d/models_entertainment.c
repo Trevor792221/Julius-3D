@@ -701,12 +701,12 @@ static void theater(mesh *m, unsigned int seed)
 // Hippodrome (three parts of 5x5 along x; the first has the starting gates, the last the curve)
 
 /** Straight stand along x from x0 to x1: seats rising away from the track, arcaded outer wall */
-static void stand(mesh *m, float x0, float x1, int north, int bays, color_t wall, unsigned int seed)
+static void stand(mesh *m, float x0, float x1, int north, int bays, float h, color_t wall, unsigned int seed)
 {
     float zt = north ? 0.9f : 4.1f;      // edge of the track
     float zo = north ? 0.08f : 4.92f;    // outer wall
     float d = north ? -1.0f : 1.0f;      // direction away from the track
-    float h = 0.56f;
+    float k_h = h / 0.56f;               // the arcades grow with the stand
     // podium wall at the track
     float py = 0.1f;
     mesh_quad_out(m, v3(x0, 0, zt), v3(x1, 0, zt), v3(x1, py, zt), v3(x0, py, zt), v3((x0 + x1) / 2, py, zt + d),
@@ -732,92 +732,35 @@ static void stand(mesh *m, float x0, float x1, int north, int bays, color_t wall
     for (int i = 0; i < bays; i++) {
         float xa = x0 + (x1 - x0) * i / bays, xb = x0 + (x1 - x0) * (i + 1) / bays;
         vec3 p0 = v3(north ? xb : xa, 0, zo), p1 = v3(north ? xa : xb, 0, zo);
-        bay(m, p0, p1, n, 0.02f, 0.27f, 0.58f, 0.5f, wall, ARCH_DARK);
-        bay(m, p0, p1, n, 0.29f, 0.27f, 0.5f, 0.42f, wall, color_scale(ARCH_DARK, 1.4f));
-        attic_bay(m, p0, p1, n, 0.56f, 0.04f, 0, wall);
+        bay(m, p0, p1, n, 0.02f, 0.27f * k_h, 0.58f, 0.5f, wall, ARCH_DARK);
+        bay(m, p0, p1, n, 0.02f + 0.27f * k_h, 0.27f * k_h, 0.5f, 0.42f, wall, color_scale(ARCH_DARK, 1.4f));
+        attic_bay(m, p0, p1, n, h, 0.04f, 0, wall);
         int old = mesh_set_detail(m, 1);
-        beam(m, v3(xa, 0.02f, zo + d * 0.01f), v3(xa, 0.58f, zo + d * 0.01f), 0.014f, color_scale(wall, 0.95f));
+        beam(m, v3(xa, 0.02f, zo + d * 0.01f), v3(xa, h + 0.02f, zo + d * 0.01f), 0.014f, color_scale(wall, 0.95f));
         mesh_set_detail(m, old);
     }
-    mesh_box(m, x0, 0.27f, fminf(zo, zo + d * 0.018f), x1, 0.295f, fmaxf(zo, zo + d * 0.018f), wall, wall);
+    float ym = 0.02f + 0.27f * k_h;
+    mesh_box(m, x0, ym - 0.025f, fminf(zo, zo + d * 0.018f), x1, ym, fmaxf(zo, zo + d * 0.018f), wall, wall);
     mesh_box(m, x0, 0, fminf(zo, zo + d * 0.014f), x1, 0.02f, fmaxf(zo, zo + d * 0.014f), color_scale(wall, 0.8f),
         color_scale(wall, 0.8f));
-    mesh_box(m, x0, 0.57f, fminf(zo, zo + d * 0.02f), x1, 0.6f, fmaxf(zo, zo + d * 0.02f), wall, wall);
+    mesh_box(m, x0, h + 0.01f, fminf(zo, zo + d * 0.02f), x1, h + 0.04f, fmaxf(zo, zo + d * 0.02f), wall, wall);
 }
 
 /** Closing wall at the end of a straight stand */
-static void stand_end(mesh *m, float x, int north, int facing_plus_x, color_t wall)
+static void stand_end(mesh *m, float x, int north, int facing_plus_x, float h, color_t wall)
 {
     float zt = north ? 0.9f : 4.1f, zo = north ? 0.08f : 4.92f;
     vec3 out = v3(facing_plus_x ? x + 1 : x - 1, 0.2f, (zt + zo) / 2);
     float z0 = fminf(zt, zo), z1 = fmaxf(zt, zo);
-    mesh_quad_out(m, v3(x, 0, z0), v3(x, 0, z1), v3(x, 0.6f, z1), v3(x, 0.6f, z0), out, wall);
+    mesh_quad_out(m, v3(x, 0, z0), v3(x, 0, z1), v3(x, h + 0.04f, z1), v3(x, h + 0.04f, z0), out, wall);
 }
 
+/** Turning post at the end of the spina, as the game draws it: a round white drum */
 static void meta(mesh *m, float x, float z, float dir)
 {
-    // turning posts: three gilded cones on a half-round base
-    float r[] = { 0.2f, 0.2f, 0.18f };
-    float h[] = { 0, 0.12f, 0.15f };
-    shape_lathe(m, x, 0, z, r, h, 3, 10, MARBLE_SHADE, 2);
-    for (int i = -1; i <= 1; i++) {
-        float cx = x + dir * 0.06f * (1 - (float) (i * i)), cz = z + i * 0.11f;
-        mesh_cylinder(m, cx, cz, 0.035f, 0.15f, 0.45f, 6, BRONZE, 0);
-        mesh_cone(m, cx, cz, 0.045f, 0.45f, 0.62f, 6, GOLD);
-    }
-}
-
-static void obelisk(mesh *m, float x, float z, float y)
-{
-    mesh_box_c(m, x, z, 0.12f, 0.12f, y, y + 0.08f, MARBLE_SHADE, MARBLE);
-    mesh_box_c(m, x, z, 0.1f, 0.1f, y + 0.08f, y + 0.12f, BRONZE, BRONZE);
-    // tapering shaft
-    float b = 0.07f, t = 0.045f, y0 = y + 0.12f, y1 = y + 1.12f;
-    color_t c = 0xc8a878;
-    vec3 in = v3(x, (y0 + y1) / 2, z);
-    for (int k = 0; k < 4; k++) {
-        float sx0 = (k == 0 || k == 3) ? -1.0f : 1.0f, sz0 = k < 2 ? -1.0f : 1.0f;
-        float sx1 = (k == 0 || k == 1) ? 1.0f : -1.0f, sz1 = (k == 1 || k == 2) ? 1.0f : -1.0f;
-        (void) sz1;
-        int j = (k + 1) & 3;
-        float jx = (j == 0 || j == 3) ? -1.0f : 1.0f, jz = j < 2 ? -1.0f : 1.0f;
-        (void) sx1;
-        mesh_quad_out(m, v3(x + sx0 * b, y0, z + sz0 * b), v3(x + jx * b, y0, z + jz * b),
-            v3(x + jx * t, y1, z + jz * t), v3(x + sx0 * t, y1, z + sz0 * t), in, c);
-    }
-    vec3 apex = v3(x, y1 + 0.08f, z);
-    for (int k = 0; k < 4; k++) {
-        int j = (k + 1) & 3;
-        float kx = (k == 0 || k == 3) ? -1.0f : 1.0f, kz = k < 2 ? -1.0f : 1.0f;
-        float jx = (j == 0 || j == 3) ? -1.0f : 1.0f, jz = j < 2 ? -1.0f : 1.0f;
-        mesh_tri_out(m, v3(x + kx * t, y1, z + kz * t), v3(x + jx * t, y1, z + jz * t), apex, in, GOLD);
-    }
-    int old = mesh_set_detail(m, 1);
-    // hieroglyph bands
-    for (int i = 0; i < 4; i++) {
-        float yy = y0 + 0.15f + i * 0.2f;
-        float w = b - (b - t) * (yy - y0) / (y1 - y0) + 0.002f;
-        mesh_box_c(m, x, z, w, w, yy, yy + 0.012f, color_scale(c, 0.75f), c);
-    }
-    mesh_set_detail(m, old);
-}
-
-static void lap_counter(mesh *m, float x, float z, float y, int dolphins)
-{
-    int old = mesh_set_detail(m, 1);
-    beam(m, v3(x - 0.2f, y, z), v3(x - 0.2f, y + 0.3f, z), 0.014f, MARBLE);
-    beam(m, v3(x + 0.2f, y, z), v3(x + 0.2f, y + 0.3f, z), 0.014f, MARBLE);
-    beam(m, v3(x - 0.22f, y + 0.3f, z), v3(x + 0.22f, y + 0.3f, z), 0.016f, MARBLE);
-    for (int i = 0; i < 7; i++) {
-        float px = x - 0.18f + i * 0.06f;
-        if (dolphins) {
-            beam(m, v3(px - 0.012f, y + 0.36f, z), v3(px + 0.012f, y + 0.31f, z), 0.01f, BRONZE);
-            beam(m, v3(px - 0.012f, y + 0.36f, z), v3(px - 0.02f, y + 0.4f, z), 0.007f, BRONZE);
-        } else {
-            mesh_blob(m, px, y + 0.34f, z, 0.016f, 0.024f, 0.016f, GOLD);
-        }
-    }
-    mesh_set_detail(m, old);
+    float r[] = { 0.26f, 0.26f, 0.24f, 0.24f };
+    float h[] = { 0, 0.04f, 0.05f, 0.2f };
+    shape_lathe(m, x + dir * 0.05f, 0, z, r, h, 4, 12, MARBLE, 2);
 }
 
 static void hippodrome(mesh *m, const building *b, unsigned int seed)
@@ -843,11 +786,17 @@ static void hippodrome(mesh *m, const building *b, unsigned int seed)
         mesh_flat(m, INSET, 4.1f, stx0, 5 - INSET, 0.004f, color_vary(PAVING, seed, 0.04f));
     }
     int bays = (int) ((sx1 - stx0) / 0.42f + 0.5f);
-    stand(m, stx0, sx1, 1, bays, wall, seed);
-    stand(m, stx0, sx1, 0, bays, wall, seed + 1);
+    // the game draws the north stand tall and the south one low
+    const float north_h = 0.86f, south_h = 0.56f;
+    stand(m, stx0, sx1, 1, bays, north_h, wall, seed);
+    stand(m, stx0, sx1, 0, bays, south_h, wall, seed + 1);
     if (first) {
-        stand_end(m, stx0, 1, 0, wall);
-        stand_end(m, stx0, 0, 0, wall);
+        stand_end(m, stx0, 1, 0, north_h, wall);
+        stand_end(m, stx0, 0, 0, south_h, wall);
+    }
+    if (last) {
+        // the tall north stand ends against the lower curve: close its end
+        stand_end(m, sx1, 1, 1, north_h, wall);
     }
     if (last) {
         // curved end (sphendone)
@@ -880,13 +829,25 @@ static void hippodrome(mesh *m, const building *b, unsigned int seed)
                 0x6a4a2a);
         }
         // towers at the ends and the magistrate's box over the middle
+        // tall towers of rubble stone at the two corners, with two tiers of tiled roof and a pole
+        color_t rubble = color_vary(0x9a9488, seed + 5, 0.03f);
         for (int side = 0; side < 2; side++) {
-            float z0 = side ? 3.9f : 0.08f, z1 = side ? 4.92f : 1.1f;
-            mesh_box(m, INSET, 0, z0, stx0 + 0.04f, 0.66f, z1, color_scale(wall, 0.96f), wall);
-            shape_roof(m, INSET, z0, stx0 + 0.04f, z1, 0.66f, 0.1f, SHAPE_ROOF_HIP, 0.03f, TERRACOTTA, wall);
-            window(m, stx0 + 0.04f, (z0 + z1) / 2, 0.42f, 0.06f, 0.1f, FACE_EAST, wall);
-            window(m, INSET, (z0 + z1) / 2, 0.42f, 0.06f, 0.1f, FACE_WEST, wall);
-            flag_pole(m, (INSET + stx0) / 2, (z0 + z1) / 2, 0.76f, 0.3f, side ? 0x3e6fa8 : 0x3f8a3a);
+            float z0 = side ? 4.0f : 0.06f, z1 = side ? 4.94f : 1.0f;
+            float tx0 = INSET, tx1 = INSET + 0.94f, th = 1.3f;
+            mesh_box(m, tx0, 0, z0, tx1, th, z1, rubble, rubble);
+            mesh_box(m, tx0 - 0.03f, th - 0.14f, z0 - 0.03f, tx1 + 0.03f, th - 0.1f, z1 + 0.03f, wall, wall);
+            for (int k = 0; k < 2; k++) {
+                window(m, tx1, (z0 + z1) / 2 + (k ? 0.2f : -0.2f), th - 0.36f, 0.08f, 0.16f, FACE_EAST, wall);
+                window(m, (tx0 + tx1) / 2 + (k ? 0.2f : -0.2f), side ? z1 : z0, th - 0.36f, 0.08f, 0.16f,
+                    side ? FACE_SOUTH : FACE_NORTH, wall);
+            }
+            shape_roof(m, tx0 - 0.1f, z0 - 0.1f, tx1 + 0.1f, z1 + 0.1f, th, 0.16f, SHAPE_ROOF_HIP, 0.0f,
+                TERRACOTTA, wall);
+            float cxm = (tx0 + tx1) / 2, czm = (z0 + z1) / 2;
+            mesh_box(m, cxm - 0.25f, th + 0.1f, czm - 0.25f, cxm + 0.25f, th + 0.3f, czm + 0.25f, wall, wall);
+            shape_roof(m, cxm - 0.32f, czm - 0.32f, cxm + 0.32f, czm + 0.32f, th + 0.3f, 0.16f, SHAPE_ROOF_HIP, 0.0f,
+                TERRACOTTA, wall);
+            beam(m, v3(cxm, th + 0.46f, czm), v3(cxm, th + 0.95f, czm), 0.012f, 0xe8e4dc);
         }
         mesh_box(m, gx0 + 0.04f, gh, 2.2f, gx1 + 0.02f, gh + 0.2f, 2.8f, color_scale(wall, 1.03f), wall);
         shape_roof(m, gx0 + 0.04f, 2.2f, gx1 + 0.02f, 2.8f, gh + 0.2f, 0.1f, SHAPE_ROOF_GABLE_Z, 0.03f, TERRACOTTA,
@@ -901,42 +862,31 @@ static void hippodrome(mesh *m, const building *b, unsigned int seed)
     // spina with its water channel, monuments and the turning posts
     float spx0 = first ? 1.3f : 0.0f, spx1 = last ? curve - 0.2f : 5.0f;
     if (spx1 > spx0) {
-        mesh_box(m, spx0, 0, 2.36f, spx1, 0.1f, 2.64f, MARBLE_SHADE, MARBLE);
-        mesh_flat(m, spx0 + (first ? 0.05f : 0), 2.42f, spx1 - (last ? 0.05f : 0), 2.58f, 0.104f, WATER);
+        // plain white blocks, as the game draws them, with gaps between them
+        for (float x = spx0; x < spx1 - 0.1f; x += 1.25f) {
+            float xe = fminf(x + 1.1f, spx1);
+            mesh_box(m, x, 0, 2.28f, xe, 0.16f, 2.72f, MARBLE_SHADE, MARBLE);
+        }
     }
     if (first) {
         meta(m, 1.15f, 2.5f, -1);
-        lap_counter(m, 2.2f, 2.5f, 0.1f, 0);
-        // a shrine on the spina
-        if (!last) {
-            colonnade(m, 3.3f, 2.42f, 3.6f, 2.42f, 2, 0.1f, 0.34f, 0.015f, COL_TUSCAN, MARBLE);
-            colonnade(m, 3.3f, 2.58f, 3.6f, 2.58f, 2, 0.1f, 0.34f, 0.015f, COL_TUSCAN, MARBLE);
-            shape_roof(m, 3.27f, 2.39f, 3.63f, 2.61f, 0.34f, 0.08f, SHAPE_ROOF_GABLE_X, 0.02f, TERRACOTTA, MARBLE);
-        }
+        // the emperor's box near the gates, high on the north stand
+        float px = 3.3f;
+        mesh_box(m, px - 0.4f, 0.1f, 0.3f, px + 0.4f, 0.62f, 0.96f, MARBLE, MARBLE);
+        colonnade(m, px - 0.36f, 0.94f, px + 0.36f, 0.94f, 5, 0.62f, 0.92f, 0.022f, COL_TUSCAN, MARBLE);
+        shape_roof(m, px - 0.46f, 0.26f, px + 0.46f, 1.02f, 0.92f, 0.2f, SHAPE_ROOF_HIP, 0.0f, TERRACOTTA, MARBLE);
+        int old = mesh_set_detail(m, 1);
+        mesh_box(m, px - 0.34f, 0.62f, 0.88f, px + 0.34f, 0.68f, 0.96f, RED_CLOTH, RED_CLOTH);
+        mesh_set_detail(m, old);
     }
     if (last) {
         meta(m, curve - 0.05f, 2.5f, 1);
-        lap_counter(m, first ? 1.75f : 1.2f, 2.5f, 0.1f, 1);
     }
     if (!first && !last) {
-        obelisk(m, 2.5f, 2.5f, 0.1f);
-        // statues and a temple on the spina
-        for (int side = -1; side <= 1; side += 2) {
-            float x = 2.5f + side * 1.2f;
-            mesh_box_c(m, x, 2.5f, 0.05f, 0.05f, 0.1f, 0.24f, MARBLE, MARBLE);
-            int old = mesh_set_detail(m, 1);
-            mesh_blob(m, x, 0.33f, 2.5f, 0.035f, 0.09f, 0.035f, BRONZE);
-            mesh_blob(m, x, 0.44f, 2.5f, 0.022f, 0.026f, 0.022f, BRONZE);
-            mesh_set_detail(m, old);
-        }
-        // emperor's box (pulvinar) on the north stand
-        float px = 2.5f;
-        mesh_box(m, px - 0.36f, 0.1f, 0.62f, px + 0.36f, 0.36f, 0.92f, MARBLE, MARBLE);
-        colonnade(m, px - 0.32f, 0.9f, px + 0.32f, 0.9f, 4, 0.36f, 0.66f, 0.02f, COL_CORINTHIAN, MARBLE);
-        shape_temple_roof(m, px - 0.36f, 0.4f, px + 0.36f, 0.94f, 0.66f, 0.18f, 1, TERRACOTTA, MARBLE);
-        int old = mesh_set_detail(m, 1);
-        mesh_box(m, px - 0.3f, 0.36f, 0.86f, px + 0.3f, 0.42f, 0.92f, 0x6a2a8a, 0x6a2a8a);
-        mesh_set_detail(m, old);
+        // a little shrine with a tiled roof on the spina
+        colonnade(m, 3.0f, 2.34f, 3.4f, 2.34f, 2, 0.16f, 0.42f, 0.02f, COL_TUSCAN, MARBLE);
+        colonnade(m, 3.0f, 2.66f, 3.4f, 2.66f, 2, 0.16f, 0.42f, 0.02f, COL_TUSCAN, MARBLE);
+        shape_roof(m, 2.96f, 2.3f, 3.44f, 2.7f, 0.42f, 0.12f, SHAPE_ROOF_GABLE_X, 0.02f, TERRACOTTA, MARBLE);
     }
 }
 

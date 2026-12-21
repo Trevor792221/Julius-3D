@@ -561,6 +561,8 @@ static void test_save(const char *file, const char *dir, int width, int height)
 #include "graphics/image.h"
 #include "map/building.h"
 #include "building/properties.h"
+#include "city/view.h"
+#include "map/orientation.h"
 
 // a picture to show in place of the map's, for a stand-in building (see compare_buildings)
 static int stand_in_image;
@@ -568,12 +570,17 @@ static int stand_in_image;
 // RENDER3D_COMPARE=<type>[,<type>...] or "all": for each building type found in the save writes
 // compare-<type>.ppm: the game's 2D picture | the 3D model from the 2D angle | from the opposite side |
 // the first two over each other
-static void compose_2d(const building *b, color_t *pixels, int w, int h, int xd, int yd)
+/** Draws a building's picture: pass 0 its footprint, pass 1 its top and animation (as the game does) */
+static void compose_2d(const building *b, color_t *pixels, int w, int h, int xd, int yd, int pass)
 {
     int image_id = stand_in_image ? stand_in_image : map_image_at(b->grid_offset);
     const image *img = image_get(image_id);
     graphics_push_canvas(pixels, w, h);
-    image_draw_isometric_footprint_from_draw_tile(image_id, xd, yd, 0);
+    if (pass == 0) {
+        image_draw_isometric_footprint_from_draw_tile(image_id, xd, yd, 0);
+        graphics_pop_canvas();
+        return;
+    }
     image_draw_isometric_top_from_draw_tile(image_id, xd, yd, 0);
     if (b->type == BUILDING_GRANARY) {
         int stored = b->data.granary.resource_stored[RESOURCE_NONE];
@@ -596,28 +603,61 @@ static void compose_2d(const building *b, color_t *pixels, int w, int h, int xd,
 
 static void compare_building(const building *b, const char *dir)
 {
-    // the picture's own footprint (a warehouse's picture covers one of its nine tiles)
-    int size = map_property_multi_tile_size(b->grid_offset);
-    int image_id = stand_in_image ? stand_in_image : map_image_at(b->grid_offset);
-    const image *img = image_get(image_id);
-    if (!img || img->width <= 0) {
-        return;
+    // a building in several parts (the hippodrome) is shown whole: every part's picture at its place
+    const building *parts[4] = { b };
+    int count = 1;
+    while (count < 4 && parts[count - 1]->next_part_building_id > 0) {
+        parts[count] = building_get(parts[count - 1]->next_part_building_id);
+        count++;
     }
-    // the 2D picture at its own size, the draw tile (the left corner tile) at (xd, yd)
+    // each picture's own footprint (a warehouse's picture covers one of its nine tiles); its draw
+    // tile is the left corner tile (x, y + size - 1), at screen (30 * (x - y), 15 * (x + y))
+    int u_min = 1 << 20, u_max = -(1 << 20), v_min = 1 << 20, v_max = -(1 << 20), top = 0;
+    int sizes[4], us[4], vs[4];
+    float wx0 = 1e9f, wz0 = 1e9f, wx1 = -1e9f, wz1 = -1e9f;
+    for (int i = 0; i < count; i++) {
+        const building *p = parts[i];
+        sizes[i] = map_property_multi_tile_size(p->grid_offset);
+        int image_id = stand_in_image ? stand_in_image : map_image_at(p->grid_offset);
+        const image *img = image_get(image_id);
+        if (!img || img->width <= 0) {
+            return;
+        }
+        if (count > 1) {
+            printf("    part %d: building %d at %d,%d size %d picture size %d image %d (%dx%d)\n", i, p->id, p->x, p->y,
+                p->size, sizes[i], image_id, img->width, img->height);
+        }
+        us[i] = p->x - (p->y + sizes[i] - 1);
+        vs[i] = p->x + (p->y + sizes[i] - 1);
+        u_min = us[i] < u_min ? us[i] : u_min;
+        u_max = us[i] + 2 * sizes[i] > u_max ? us[i] + 2 * sizes[i] : u_max;
+        v_min = vs[i] < v_min ? vs[i] : v_min;
+        v_max = vs[i] > v_max ? vs[i] : v_max;
+        int rise = img->height - 15 * sizes[i] - 15;
+        top = rise > top ? rise : top;
+        int bs = p->size > 0 ? p->size : 1;
+        wx0 = fminf(wx0, (float) p->x);
+        wz0 = fminf(wz0, (float) p->y);
+        wx1 = fmaxf(wx1, (float) (p->x + bs));
+        wz1 = fmaxf(wz1, (float) (p->y + bs));
+    }
     const int pad = 12;
-    int w = size * 60 + 2 * pad;
-    int h = img->height + 2 * pad + 40;
-    if (h < size * 30 + 2 * pad + 80) {
-        h = size * 30 + 2 * pad + 80;
-    }
-    int xd = pad, yd = h - pad - 15 * size - 15;
+    int w = (u_max - u_min) * 30 + 2 * pad;
+    int h = (v_max - v_min) * 15 + top + 2 * pad + 60 + 15 * sizes[0];
     color_t *flat = malloc((size_t) w * h * sizeof(color_t));
     for (int i = 0; i < w * h; i++) {
         flat[i] = 0xff000000 | 0x7f8f6f;
     }
-    compose_2d(b, flat, w, h, xd, yd);
-    // the footprint's centre in the 2D picture
-    float cx = xd + 30.0f * size, cy = yd + 15.0f;
+    int x_origin = pad - u_min * 30, y_origin = pad + top + 40 - v_min * 15;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < count; i++) {
+            compose_2d(parts[i], flat, w, h, x_origin + us[i] * 30, y_origin + vs[i] * 15, pass);
+        }
+    }
+    // the middle of the whole footprint in the 2D picture (for one building of size s with its draw
+    // tile at (xd, yd) this is (xd + 30 s, yd + 15))
+    float mx = (wx0 + wx1) / 2, mz = (wz0 + wz1) / 2;
+    float cx = x_origin + 30.0f * (mx - mz) + 30.0f, cy = y_origin + 15.0f * (mx + mz);
 
     // everything at twice the size
     int W = w * 2, H = h * 2;
@@ -637,7 +677,7 @@ static void compare_building(const building *b, const char *dir)
     camera3d_set_orbit_fov(2.0f * atanf(RH / (2.0f * distance * pixels_per_unit)));
     for (int p = 1; p < 3; p++) {
         camera3d cam;
-        camera3d_init(&cam, b->x + size / 2.0f, b->y + size / 2.0f, (float) (-3 * M_PI / 4 + (p - 1) * M_PI));
+        camera3d_init(&cam, mx, mz, (float) (-3 * M_PI / 4 + (p - 1) * M_PI));
         cam.distance = distance;
         cam.orbit_pitch = (float) (M_PI / 6);
         memset(render3d, 0, (size_t) RW * RH * sizeof(color_t));
@@ -673,6 +713,12 @@ static int compare_buildings(const char *file, const char *dir, const char *list
     if (!game_file_load_saved_game(file)) {
         printf("Unable to load %s\n", file);
         return 0;
+    }
+    // the pictures as the game shows them with north up (a save can be in another view)
+    printf("  view orientation %d\n", city_view_orientation());
+    if (city_view_orientation() != 0) {
+        city_view_reset_orientation();
+        map_orientation_update_buildings();
     }
     scene3d_invalidate();
     scene3d_update();
@@ -721,7 +767,8 @@ static int compare_buildings(const char *file, const char *dir, const char *list
             continue;
         }
         done[b->type] = 1;
-        printf("  type %d: building %d at %d,%d size %d\n", b->type, b->id, b->x, b->y, b->size);
+        printf("  type %d: building %d at %d,%d size %d image %d\n", b->type, b->id, b->x, b->y, b->size,
+            map_image_at(b->grid_offset) - image_group(building_properties_for_type(b->type)->image_group));
         scene3d_set_solo_building(getenv("RENDER3D_CROWD") ? 0 : b->id);
         scene3d_invalidate();
         scene3d_update();

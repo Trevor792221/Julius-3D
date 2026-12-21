@@ -1202,7 +1202,7 @@ static void add_buildings(void)
         if (!inside(b->x, b->y)) {
             continue;
         }
-        if (solo_building && b->id != solo_building) {
+        if (solo_building && b->id != solo_building && building_main(b)->id != solo_building) {
             continue;
         }
         chunk *c = &scene.chunks[chunk_of(b->x, b->y)];
