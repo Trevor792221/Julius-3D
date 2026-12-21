@@ -158,4 +158,12 @@ void shape_statue_figure(mesh *m, float x, float z, float y, float height, color
 /** Flag on a pole: pole from y up by height, cloth towards +x */
 void shape_flag(mesh *m, float x, float z, float y, float height, color_t pole, color_t cloth);
 
+/** Block on a circle round (cx, cz): radius r0..r1, angles a0..a1 (radians), heights y0..y1 */
+void shape_sector_block(mesh *m, float cx, float cz, float r0, float r1, float a0, float a1, float y0, float y1,
+    color_t side, color_t top);
+
+/** Round wall of `bays` piers with recessed panels between them; the first pier stands at angle `phase` */
+void shape_bay_drum(mesh *m, float cx, float cz, float r, float y0, float y1, int bays, float phase,
+    float pier_width, color_t pier, color_t panel);
+
 #endif // RENDER3D_SHAPES_H

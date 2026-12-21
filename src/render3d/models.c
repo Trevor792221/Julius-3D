@@ -47,6 +47,18 @@ int model_has_picture_colors(building_type type)
         case BUILDING_HOSPITAL:
         case BUILDING_BATHHOUSE:
         case BUILDING_SCHOOL:
+        case BUILDING_ACADEMY:
+        case BUILDING_LIBRARY:
+        case BUILDING_RESERVOIR:
+        case BUILDING_FOUNTAIN:
+        case BUILDING_WELL:
+        case BUILDING_THEATER:
+        case BUILDING_GLADIATOR_SCHOOL:
+        case BUILDING_ACTOR_COLONY:
+        case BUILDING_CHARIOT_MAKER:
+        case BUILDING_AMPHITHEATER:
+        case BUILDING_LION_HOUSE:
+        case BUILDING_COLOSSEUM:
         case BUILDING_BARBER:
         case BUILDING_PREFECTURE:
         case BUILDING_ENGINEERS_POST:
@@ -62,7 +74,7 @@ float model_building_height(const building *b)
         case BUILDING_GRANARY: return 2.7f;
         case BUILDING_WAREHOUSE: return 1.36f;
         case BUILDING_SENATE: return 2.5f;
-        case BUILDING_COLOSSEUM: return 1.4f;
+        case BUILDING_COLOSSEUM: return 2.3f;
         case BUILDING_TOWER: case BUILDING_GATEHOUSE: return 1.3f;
         case BUILDING_ORACLE: return 1.2f;
         case BUILDING_TRIUMPHAL_ARCH: return 1.8f;

@@ -905,3 +905,35 @@ void shape_flag(mesh *m, float x, float z, float y, float height, color_t pole, 
     mesh_quad_out(m, a, b, e, f, front, color_scale(cloth, 0.8f));
     mesh_quad_out(m, b, c, d, e, front, color_scale(cloth, 0.8f));
 }
+
+/** Block on a circle round (cx, cz): radius r0..r1, angles a0..a1 (radians), heights y0..y1 */
+void shape_sector_block(mesh *m, float cx, float cz, float r0, float r1, float a0, float a1, float y0, float y1,
+    color_t side, color_t top)
+{
+    float c0 = cosf(a0), s0 = sinf(a0), c1 = cosf(a1), s1 = sinf(a1);
+    vec3 in0 = v3(cx + r0 * c0, y0, cz + r0 * s0), in1 = v3(cx + r0 * c1, y0, cz + r0 * s1);
+    vec3 out0 = v3(cx + r1 * c0, y0, cz + r1 * s0), out1 = v3(cx + r1 * c1, y0, cz + r1 * s1);
+    vec3 up = v3(0, y1 - y0, 0);
+    float rm = (r0 + r1) / 2, am = (a0 + a1) / 2;
+    vec3 mid = v3(cx + rm * cosf(am), (y0 + y1) / 2, cz + rm * sinf(am));
+    mesh_quad_out(m, out0, out1, v3_add(out1, up), v3_add(out0, up), mid, side);
+    mesh_quad_out(m, in0, out0, v3_add(out0, up), v3_add(in0, up), mid, side);
+    mesh_quad_out(m, in1, out1, v3_add(out1, up), v3_add(in1, up), mid, side);
+    mesh_quad_out(m, v3_add(in0, up), v3_add(in1, up), v3_add(out1, up), v3_add(out0, up), mid, top);
+}
+
+/**
+ * Round wall of `bays` stone piers with recessed panels between them (the granary's drums).
+ * The first pier stands at angle `phase`.
+ */
+void shape_bay_drum(mesh *m, float cx, float cz, float r, float y0, float y1, int bays, float phase,
+    float pier_width, color_t pier, color_t panel)
+{
+    // the panels: a slightly smaller cylinder
+    mesh_cylinder(m, cx, cz, r - 0.03f, y0, y1, bays * 4, panel, 0);
+    float half = pier_width / (2 * r);
+    for (int i = 0; i < bays; i++) {
+        float a = phase + 2 * (float) M_PI * i / bays;
+        shape_sector_block(m, cx, cz, r - 0.05f, r + 0.01f, a - half, a + half, y0, y1, pier, pier);
+    }
+}

@@ -290,7 +290,6 @@ static void person(mesh *m, float x, float z, float y, float h, color_t tunic)
 // ---------------------------------------------------------------------------------------------
 // Colours
 
-#define SHUTTER 0x5d6e3e
 #define EARTH 0xa88f66
 #define TILLED 0x977650
 #define WATER_LIGHT 0x5d98c6
@@ -300,13 +299,6 @@ static void person(mesh *m, float x, float z, float y, float h, color_t tunic)
 #define EMBER 0xd0582a
 #define LEATHER 0x8a5a32
 #define MAIZE 0x6a8a32
-#define PARCHMENT 0xe6d8a8
-
-static color_t tunic(unsigned int seed, int i)
-{
-    static const color_t T[] = { 0xd8cfb8, 0xa85a3a, 0x5a6e9a, 0x8a9a5a, 0xc8a050, 0xe8e2d4 };
-    return T[hash(seed + (unsigned int) i * 977u) % 6];
-}
 
 /** Totem pole of carved, painted blocks with thunderbird wings */
 static void totem(mesh *m, float x, float z, float height, unsigned int seed)
@@ -611,129 +603,132 @@ static void school(mesh *m, unsigned int seed)
     mesh_set_detail(m, old);
 }
 
+/**
+ * Academy as the game draws it: a raised marble court with carved friezes round its walls, a
+ * temple-fronted lecture hall with four columns and a tiled roof at the back, a gatehouse with a
+ * statue on its roof at the front corner, cypresses behind the walls.
+ */
 static void academy(mesh *m, unsigned int seed)
 {
-    color_t wall = color_vary(0xece6d8, seed, 0.03f);
-    color_t roof = color_vary(TERRACOTTA_DARK, seed + 8, 0.05f);
-    const float base = 0.04f, top = 0.62f;
-    mesh_box(m, INSET, 0, INSET, 3 - INSET, base, 3 - INSET, PLINTH, PAVING);
-    // main lecture hall with a hipped roof
-    walls(m, 0.2f, 0.14f, 2.8f, 1.06f, base, top - base, wall, PLINTH);
-    shape_roof(m, 0.2f, 0.14f, 2.8f, 1.06f, top, 0.26f, SHAPE_ROOF_HIP, 0.04f, roof, wall);
+    color_t marble = color_vary(0xe6e4dc, seed, 0.02f);
+    color_t shade = color_scale(marble, 0.84f);
+    color_t frieze = color_vary(0x9a9a94, seed + 1, 0.03f);
+    color_t roof = color_vary(0xb85a3c, seed + 2, 0.05f);
+    const float yp = 0.22f, yc = 1.42f;
+    box_faces(m, 0.04f, 0, 0.04f, 2.96f, 0.04f, 2.96f, color_scale(marble, 0.8f), color_vary(0xd8ceb4, seed + 3, 0.03f),
+        FACES_ALL | TOP_FACE);
+    // the court's walls with a frieze, the court raised behind them
+    box_faces(m, 0.14f, 0.04f, 0.14f, 2.86f, yp, 2.86f, marble, color_scale(marble, 0.96f), FACES_ALL | TOP_FACE);
+    const float yw = yp + 0.3f;
+    box_faces(m, 0.12f, 0.04f, 2.68f, 2.88f, yw, 2.88f, marble, marble, FACES_ALL | TOP_FACE);
+    box_faces(m, 2.68f, 0.04f, 0.12f, 2.88f, yw, 2.88f, marble, marble, FACES_ALL | TOP_FACE);
+    box_faces(m, 0.12f, 0.04f, 0.12f, 2.88f, yw, 0.24f, marble, marble, FACES_ALL | TOP_FACE);
+    box_faces(m, 0.115f, 0.16f, 2.675f, 2.885f, 0.36f, 2.885f, frieze, frieze, FACES_ALL);
+    box_faces(m, 2.675f, 0.16f, 0.115f, 2.885f, 0.36f, 2.885f, frieze, frieze, FACES_ALL);
+    box_faces(m, 0.1f, yw, 2.66f, 2.9f, yw + 0.03f, 2.9f, shade, marble, FACES_ALL | TOP_FACE);
+    box_faces(m, 2.66f, yw, 0.1f, 2.9f, yw + 0.03f, 2.9f, shade, marble, FACES_ALL | TOP_FACE);
+    // the lecture hall: a podium, the cella, four columns on the south front, a pedimented roof
+    const float x0 = 0.95f, x1 = 2.55f, z0 = 0.3f, z1 = 2.0f, yh = yp + 0.16f;
+    box_faces(m, x0 - 0.06f, yp, z0 - 0.06f, x1 + 0.06f, yh, z1, shade, marble, FACES_ALL | TOP_FACE);
+    shape_stairs(m, x0 + 0.2f, z1, x1 - 0.2f, z1 + 0.22f, yp, yh, FACE_SOUTH, 3, marble);
+    walls(m, x0 + 0.06f, z0, x1 - 0.06f, z1 - 0.46f, yh, yc - yh, marble, shade);
+    door(m, (x0 + x1) / 2, z1 - 0.46f, yh, 0.3f, 0.55f, FACE_SOUTH, 0, marble, OPENING);
     for (int i = 0; i < 4; i++) {
-        win(m, 0.5f + 0.667f * i, 0.14f, base + 0.2f, 0.08f, 0.2f, FACE_NORTH, 1, MARBLE, 0);
+        col(m, x0 + 0.12f + (x1 - x0 - 0.24f) * i / 3, z1 - 0.1f, yh, yc, 0.06f, marble);
+        col(m, x1 - 0.1f, z0 + 0.15f + 0.3f * i, yh, yc, 0.045f, marble);
     }
+    box_faces(m, x0 + 0.02f, yc - 0.1f, z0, x1 + 0.02f, yc - 0.06f, z1, 0xc8a040, 0xc8a040, FACES_ALL);
+    pediment_roof(m, x0, z0, x1, z1, yc, 0.09f, 0.5f, 1, roof, marble);
+    // the gatehouse at the front corner, a statue on its roof
+    walls(m, 0.18f, 1.55f, 1.25f, 2.86f, 0.04f, 0.82f, marble, shade);
+    box_faces(m, 0.175f, 0.5f, 1.545f, 1.255f, 0.68f, 2.865f, frieze, frieze, FACES_ALL);
+    door(m, 0.6f, 2.86f, 0.04f, 0.34f, 0.46f, FACE_SOUTH, 1, marble, OPENING);
+    door(m, 1.25f, 2.25f, 0.04f, 0.3f, 0.42f, FACE_EAST, 1, marble, OPENING);
+    box_faces(m, 0.15f, 0.86f, 1.52f, 1.28f, 0.94f, 2.89f, shade, marble, FACES_ALL | TOP_FACE);
+    box_faces(m, 0.6f, 0.94f, 2.06f, 0.8f, 1.04f, 2.26f, shade, marble, FACES_ALL | TOP_FACE);
+    statue_figure(m, 0.7f, 2.16f, 1.04f, 1.25f, marble);
     for (int i = 0; i < 2; i++) {
-        win(m, 0.2f, 0.4f + 0.4f * i, base + 0.2f, 0.08f, 0.2f, FACE_WEST, 1, MARBLE, 0);
-        win(m, 2.8f, 0.4f + 0.4f * i, base + 0.2f, 0.08f, 0.2f, FACE_EAST, 1, MARBLE, 0);
+        box_faces(m, 0.3f + 0.6f * i, 0.04f, 2.9f, 0.42f + 0.6f * i, 0.16f, 2.98f, 0xb08a30, 0xd8b048, FACES_ALL | TOP_FACE);
     }
-    // pedimented porch and colonnades along the front
-    mesh_box(m, 1.0f, base, 1.06f, 2.0f, base + 0.04f, 1.5f, MARBLE_SHADE, MARBLE);
+    // cypresses behind the walls on the west
     for (int i = 0; i < 4; i++) {
-        col(m, 1.1f + 0.267f * i, 1.44f, base + 0.04f, top, 0.034f, MARBLE);
+        float x = 0.32f + 0.18f * (i & 1) + 0.12f * (i >> 1), z = 0.35f + 0.33f * i;
+        shape_cypress(m, x, z, yp, 1.0f + 0.15f * (i & 1), 0.12f, color_vary(LEAF_DARK, seed + 5 + i, 0.08f));
     }
-    pediment_roof(m, 1.02f, 1.0f, 1.98f, 1.48f, top, 0.07f, 0.2f, 1, roof, MARBLE);
-    door(m, 1.5f, 1.06f, base + 0.04f, 0.14f, 0.3f, FACE_SOUTH, 1, MARBLE, BRONZE);
-    for (int side = 0; side < 2; side++) {
-        float a = side ? 2.0f : 0.2f, b = side ? 2.8f : 1.0f;
-        for (int i = 0; i < 2; i++) {
-            col(m, a + (b - a) * (i ? 0.72f : 0.28f), 1.28f, base, top - 0.12f, 0.026f, MARBLE);
-        }
-        mesh_box(m, a + 0.02f, top - 0.12f, 1.25f, b - 0.02f, top - 0.09f, 1.31f, MARBLE_SHADE, MARBLE);
-        shed_roof(m, a, 1.04f, b, 1.33f, top - 0.04f, top - 0.09f, FACE_NORTH, roof);
-        win(m, (a + b) / 2, 1.06f, base + 0.14f, 0.08f, 0.2f, FACE_SOUTH, 1, MARBLE, 0);
-    }
-    // side wings
-    for (int side = 0; side < 2; side++) {
-        float a = side ? 2.48f : 0.12f, b = side ? 2.88f : 0.52f;
-        walls(m, a, 1.44f, b, 2.7f, base, 0.32f, wall, PLINTH);
-        shape_roof(m, a, 1.44f, b, 2.7f, base + 0.32f, 0.15f, SHAPE_ROOF_GABLE_Z, 0.035f, roof, wall);
-        int inner = side ? FACE_WEST : FACE_EAST, outer = side ? FACE_EAST : FACE_WEST;
-        float xi = side ? a : b, xo = side ? b : a;
-        door(m, xi, 2.07f, base, 0.09f, 0.18f, inner, 0, MARBLE, WOOD_DARK);
-        win(m, xi, 1.7f, base + 0.12f, 0.07f, 0.12f, inner, 0, MARBLE, SHUTTER);
-        win(m, xi, 2.44f, base + 0.12f, 0.07f, 0.12f, inner, 0, MARBLE, SHUTTER);
-        win(m, xo, 2.07f, base + 0.12f, 0.07f, 0.12f, outer, 0, MARBLE, 0);
-    }
-    // front wall and a gateway
-    mesh_box(m, 0.52f, base, 2.84f, 1.32f, base + 0.14f, 2.92f, wall, MARBLE);
-    mesh_box(m, 1.68f, base, 2.84f, 2.48f, base + 0.14f, 2.92f, wall, MARBLE);
-    mesh_box_c(m, 1.32f, 2.88f, 0.05f, 0.05f, base, base + 0.34f, MARBLE_SHADE, MARBLE);
-    mesh_box_c(m, 1.68f, 2.88f, 0.05f, 0.05f, base, base + 0.34f, MARBLE_SHADE, MARBLE);
-    mesh_box(m, 1.24f, base + 0.34f, 2.82f, 1.76f, base + 0.39f, 2.94f, MARBLE_SHADE, MARBLE);
-    shape_roof(m, 1.26f, 2.83f, 1.74f, 2.93f, base + 0.39f, 0.06f, SHAPE_ROOF_GABLE_X, 0.01f, roof, MARBLE);
-    // courtyard: exedra of benches around a philosopher's statue, cypresses
-    mesh_box_c(m, 1.5f, 1.9f, 0.05f, 0.05f, base, base + 0.12f, MARBLE_SHADE, MARBLE);
-    shape_statue_figure(m, 1.5f, 1.9f, base + 0.12f, 0.2f, MARBLE);
-    for (int i = 0; i < 5; i++) {
-        float a0 = 0.25f + (PI_F - 0.5f) * i / 5, a1 = 0.25f + (PI_F - 0.5f) * (i + 1) / 5;
-        vec3 p0 = v3(1.5f + cosf(a0) * 0.48f, base + 0.03f, 1.9f + sinf(a0) * 0.48f);
-        vec3 p1 = v3(1.5f + cosf(a1) * 0.48f, base + 0.03f, 1.9f + sinf(a1) * 0.48f);
-        beam(m, p0, p1, 0.03f, MARBLE_SHADE);
-    }
-    shape_cypress(m, 0.75f, 2.6f, base, 0.42f, 0.07f, LEAF_DARK);
-    shape_cypress(m, 2.25f, 2.6f, base, 0.42f, 0.07f, LEAF_DARK);
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 3; i++) {
-        float a = 0.7f + 0.85f * i;
-        person(m, 1.5f + cosf(a) * 0.48f, 1.9f + sinf(a) * 0.48f, base + 0.04f, 0.14f, tunic(seed, i));
-    }
-    mesh_set_detail(m, old);
+    // the sunken court in front of the hall
+    box_faces(m, 1.35f, yp - 0.1f, 2.22f, 2.6f, yp + 0.005f, 2.6f, frieze, color_vary(0x4a4a46, seed + 6, 0.05f), TOP_FACE);
 }
 
+/**
+ * Library as the game draws it: a two-storey white marble house of books on a raised floor, broad
+ * stairs up to a pedimented porch, small tiled gables over the upper windows, a flat roof, a
+ * half-round colonnade on the east and scrolls laid out by the stairs.
+ */
 static void library(mesh *m, unsigned int seed)
 {
-    color_t wall = color_vary(0xece6d8, seed, 0.03f);
-    color_t roof = color_vary(TERRACOTTA, seed + 10, 0.05f);
-    const float base = 0.1f, top = 0.58f;
-    mesh_box(m, 0.1f, 0, 0.08f, 1.9f, base, 1.72f, PLINTH, MARBLE_SHADE);
-    shape_stairs(m, 0.55f, 1.72f, 1.45f, 1.94f, 0, base, FACE_SOUTH, 3, MARBLE_SHADE);
-    // cella
-    walls(m, 0.22f, 0.16f, 1.78f, 1.22f, base, top - base, wall, PLINTH);
-    for (int i = 0; i < 2; i++) {
-        win(m, 0.22f, 0.42f + 0.4f * i, base + 0.12f, 0.07f, 0.2f, FACE_WEST, 1, MARBLE, 0);
-        win(m, 1.78f, 0.42f + 0.4f * i, base + 0.12f, 0.07f, 0.2f, FACE_EAST, 1, MARBLE, 0);
-    }
-    win(m, 0.65f, 0.16f, base + 0.12f, 0.07f, 0.2f, FACE_NORTH, 1, MARBLE, 0);
-    win(m, 1.35f, 0.16f, base + 0.12f, 0.07f, 0.2f, FACE_NORTH, 1, MARBLE, 0);
-    // portico
+    color_t marble = color_vary(0xeceae2, seed, 0.02f);
+    color_t shade = color_scale(marble, 0.84f);
+    color_t roof = color_vary(0xc0603e, seed + 1, 0.05f);
+    const float yf = 0.42f, x0 = 0.22f, z0 = 0.2f, x1 = 1.48f, z1 = 1.36f;
+    paved_plot(m, 0.04f, 0.04f, 1.96f, 1.96f, seed + 2);
+    box_faces(m, 0.14f, 0.045f, 0.14f, 1.86f, yf, 1.5f, shade, marble, FACES_ALL | TOP_FACE);
+    shape_stairs(m, 0.52f, 1.5f, 1.18f, 1.92f, 0.045f, yf, FACE_SOUTH, 6, marble);
+    // two floors
+    walls(m, x0, z0, x1, z1, yf, 0.55f, marble, shade);
+    box_faces(m, x0 - 0.03f, yf + 0.55f, z0 - 0.03f, x1 + 0.03f, yf + 0.61f, z1 + 0.03f, shade, marble, FACES_ALL);
+    walls(m, x0, z0, x1, z1, yf + 0.61f, 0.5f, marble, shade);
+    box_faces(m, x0 - 0.04f, yf + 1.11f, z0 - 0.04f, x1 + 0.04f, yf + 1.19f, z1 + 0.04f, shade, marble,
+        FACES_ALL | TOP_FACE);
     for (int i = 0; i < 4; i++) {
-        col(m, 0.3f + 0.4667f * i, 1.62f, base, top, 0.034f, MARBLE);
+        float t = i / 3.0f;
+        box_faces(m, x0 - 0.02f + (x1 - x0 - 0.06f) * t, yf, z1, x0 + 0.04f + (x1 - x0 - 0.06f) * t, yf + 1.11f, z1 + 0.025f,
+            marble, marble, FACES_ALL);
+        box_faces(m, x1, yf, z0 - 0.02f + (z1 - z0 - 0.06f) * t, x1 + 0.025f, yf + 1.11f, z0 + 0.04f + (z1 - z0 - 0.06f) * t,
+            marble, marble, FACES_ALL);
     }
-    col(m, 0.3f, 1.36f, base, top, 0.034f, MARBLE);
-    col(m, 1.7f, 1.36f, base, top, 0.034f, MARBLE);
-    pediment_roof(m, 0.2f, 0.12f, 1.8f, 1.68f, top, 0.07f, 0.2f, 1, roof, MARBLE);
-    door(m, 1.0f, 1.22f, base, 0.16f, 0.28f, FACE_SOUTH, 0, MARBLE, BRONZE);
-    // scroll niches on both sides of the door
-    for (int side = 0; side < 2; side++) {
-        float cx = side ? 1.45f : 0.55f;
-        wquad(m, cx, 1.22f, FACE_SOUTH, -0.17f, 0.17f, base + 0.05f, base + 0.36f, 0.003f, 0x3a2c20);
-        int old = mesh_set_detail(m, 1);
-        for (int k = 0; k < 2; k++) {
-            float sx = cx + (k ? 0.18f : -0.18f);
-            wbox(m, sx, 1.22f, FACE_SOUTH, -0.012f, 0.012f, base + 0.04f, base + 0.38f, 0, 0.02f, MARBLE_SHADE, MARBLE);
-        }
-        for (int r = 0; r < 3; r++) {
-            float y = base + 0.05f + 0.1f * r;
-            wbox(m, cx, 1.22f, FACE_SOUTH, -0.17f, 0.17f, y, y + 0.012f, 0, 0.022f, WOOD_DARK, WOOD);
-            for (int k = 0; k < 5; k++) {
-                float sx = cx - 0.13f + 0.065f * k;
-                float sy = y + 0.015f + 0.008f * rnd(seed, side * 20 + r * 5 + k);
-                wquad(m, sx, 1.22f, FACE_SOUTH, -0.022f, 0.022f, sy, sy + 0.042f, 0.012f,
-                    k & 1 ? PARCHMENT : 0xd8c890);
-            }
-        }
-        wbox(m, cx, 1.22f, FACE_SOUTH, -0.19f, 0.19f, base + 0.36f, base + 0.39f, 0, 0.022f, MARBLE_SHADE, MARBLE);
-        mesh_set_detail(m, old);
+    // the balustrade round the roof terrace
+    box_faces(m, x0, yf + 1.19f, z1 - 0.05f, x1, yf + 1.3f, z1, marble, marble, FACES_ALL | TOP_FACE);
+    box_faces(m, x1 - 0.05f, yf + 1.19f, z0, x1, yf + 1.3f, z1, marble, marble, FACES_ALL | TOP_FACE);
+    box_faces(m, x0, yf + 1.19f, z0, x1, yf + 1.3f, z0 + 0.05f, marble, marble, FACES_ALL | TOP_FACE);
+    box_faces(m, x0, yf + 1.19f, z0, x0 + 0.05f, yf + 1.3f, z1, marble, marble, FACES_ALL | TOP_FACE);
+    // the porch and its pediment on the south
+    door(m, 0.85f, z1, yf, 0.22f, 0.4f, FACE_SOUTH, 0, marble, OPENING);
+    col(m, 0.64f, z1 + 0.12f, yf, yf + 0.5f, 0.032f, marble);
+    col(m, 1.06f, z1 + 0.12f, yf, yf + 0.5f, 0.032f, marble);
+    pediment_roof(m, 0.58f, z1 - 0.02f, 1.12f, z1 + 0.18f, yf + 0.5f, 0.05f, 0.16f, 1, roof, marble);
+    // tiled gables over the upper windows
+    for (int i = 0; i < 2; i++) {
+        float x = i ? 1.25f : 0.42f;
+        win(m, x, z1, yf + 0.72f, 0.14f, 0.24f, FACE_SOUTH, 1, marble, OPENING);
+        shape_roof(m, x - 0.13f, z1 - 0.1f, x + 0.13f, z1 + 0.07f, yf + 1.0f, 0.1f, SHAPE_ROOF_GABLE_Z, 0.02f,
+            roof, marble);
+        win(m, x, z1, yf + 0.14f, 0.13f, 0.26f, FACE_SOUTH, 0, marble, OPENING);
+        win(m, x1, 0.45f + 0.5f * i, yf + 0.72f, 0.13f, 0.24f, FACE_EAST, 1, marble, OPENING);
+        shape_roof(m, x1 - 0.1f, 0.32f + 0.5f * i, x1 + 0.07f, 0.58f + 0.5f * i, yf + 1.0f, 0.1f, SHAPE_ROOF_GABLE_X,
+            0.02f, roof, marble);
+        win(m, x1, 0.45f + 0.5f * i, yf + 0.14f, 0.13f, 0.26f, FACE_EAST, 0, marble, OPENING);
     }
-    // statues on pedestals by the stairs, benches under the portico
-    mesh_box_c(m, 0.36f, 1.83f, 0.045f, 0.045f, 0, 0.14f, MARBLE_SHADE, MARBLE);
-    mesh_box_c(m, 1.64f, 1.83f, 0.045f, 0.045f, 0, 0.14f, MARBLE_SHADE, MARBLE);
+    // the half-round colonnade on the east side
+    for (int i = 0; i < 5; i++) {
+        float a = -PI_F / 2 + PI_F * i / 4;
+        col(m, x1 + cosf(a) * 0.28f, 0.95f + sinf(a) * 0.3f, yf, yf + 0.5f, 0.025f, marble);
+    }
+    float rr[] = { 0.34f, 0.34f };
+    float rh[] = { 0, 0.06f };
+    int first = m->count;
+    shape_lathe(m, x1, yf + 0.5f, 0.95f, rr, rh, 2, 12, marble, 2);
+    for (int i = first; i < m->count; i++) {
+        if (m->v[i].x < x1) {
+            m->v[i].x = x1;
+        }
+    }
+    // scrolls on a table by the stairs, ivy on the wall
     int old = mesh_set_detail(m, 1);
-    person(m, 0.36f, 1.83f, 0.14f, 0.18f, MARBLE);
-    person(m, 1.64f, 1.83f, 0.14f, 0.18f, MARBLE);
-    mesh_box(m, 0.42f, base, 1.3f, 0.7f, base + 0.05f, 1.35f, MARBLE_SHADE, MARBLE);
-    person(m, 0.52f, 1.33f, base + 0.04f, 0.14f, tunic(seed, 3));
+    box_faces(m, 0.18f, 0.045f, 1.6f, 0.46f, 0.2f, 1.84f, color_vary(0xc8a878, seed + 3, 0.04f), 0xe8dcb8,
+        FACES_ALL | TOP_FACE);
+    hcyl(m, 0, 0.22f, 0.42f, 0.23f, 1.68f, 0.025f, 6, 0xf0e8d0, 0xd8c8a0);
+    hcyl(m, 0, 0.22f, 0.42f, 0.23f, 1.77f, 0.025f, 6, 0xf0e8d0, 0xd8c8a0);
+    wquad(m, 1.3f, z1 + 0.14f, FACE_SOUTH, -0.08f, 0.08f, 0.045f, yf + 0.6f, 0.004f, 0x3a6a2a);
     mesh_set_detail(m, old);
 }
 
@@ -1041,146 +1036,142 @@ static void native_crops(mesh *m, unsigned int seed)
 // ---------------------------------------------------------------------------------------------
 // Water supply
 
+/** Dark arched opening on a round wall at angle a: width w, from y0 to the springing y1 */
+static void drum_arch(mesh *m, float cx, float cz, float r, float a, float w, float y0, float y1, color_t c)
+{
+    float ca = cosf(a), sa = sinf(a), hw = w / 2;
+    vec3 t = v3(-sa, 0, ca);
+    vec3 o = v3(cx + ca * r, 0, cz + sa * r);
+    vec3 inside = v3(cx, (y0 + y1) / 2, cz);
+    vec3 p0 = v3(o.x - t.x * hw, y0, o.z - t.z * hw), p1 = v3(o.x + t.x * hw, y0, o.z + t.z * hw);
+    vec3 p2 = v3(p1.x, y1, p1.z), p3 = v3(p0.x, y1, p0.z);
+    mesh_quad_out(m, p0, p1, p2, p3, inside, c);
+    vec3 top = v3(o.x, y1, o.z);
+    for (int i = 0; i < 6; i++) {
+        float b0 = PI_F * i / 6, b1 = PI_F * (i + 1) / 6;
+        vec3 q0 = v3(o.x + t.x * hw * cosf(b0), y1 + hw * sinf(b0), o.z + t.z * hw * cosf(b0));
+        vec3 q1 = v3(o.x + t.x * hw * cosf(b1), y1 + hw * sinf(b1), o.z + t.z * hw * cosf(b1));
+        mesh_tri_out(m, top, q0, q1, inside, c);
+    }
+}
+
+/**
+ * Reservoir as the game draws it: a round drum of rough yellow stone on a broad foot, a ring of
+ * deep arches between buttresses below, a banded upper wall, and a parapet with dark stone knobs
+ * round the open water at the top.
+ */
 static void reservoir(mesh *m, unsigned int seed)
 {
-    color_t stone = color_vary(0x968e80, seed, 0.03f);
-    color_t recess = color_scale(stone, 0.72f);
-    color_t light = color_scale(stone, 1.12f);
-    const float a = 0.12f, b = 2.88f, top = 0.52f;
-    box_faces(m, INSET, 0, INSET, 3 - INSET, 0.06f, 3 - INSET, PLINTH, PLINTH, FACES_ALL | TOP_FACE);
-    box_faces(m, a, 0.06f, a, b, top, b, stone, stone, FACES_ALL);
-    // blind arcades: pilasters and arched recesses on every side
-    const int bays = 5;
-    float bay = (b - a) / bays;
-    for (int f = 0; f < 4; f++) {
-        vec3 n = face_n(f);
-        float fx = 1.5f + n.x * (b - 1.5f), fz = 1.5f + n.z * (b - 1.5f);
-        for (int i = 0; i < bays; i++) {
-            float s = -1.38f + bay * (i + 0.5f);
-            wquad(m, fx, fz, f, s - 0.14f, s + 0.14f, 0.08f, 0.29f, 0.002f, recess);
-            whalf_disc(m, fx, fz, f, s, 0.29f, 0.14f, 0.002f, 6, recess);
-            int old = mesh_set_detail(m, 1);
-            wbox(m, fx, fz, f, s - 0.016f, s + 0.016f, 0.41f, 0.45f, 0, 0.02f, light, light);
-            wbox(m, fx, fz, f, s - 0.16f, s + 0.16f, 0.06f, 0.09f, 0, 0.012f, light, light);
-            mesh_set_detail(m, old);
-        }
-        for (int i = 1; i < bays; i++) {
-            float s = -1.38f + bay * i;
-            wbox(m, fx, fz, f, s - 0.04f, s + 0.04f, 0.06f, 0.44f, 0, 0.025f, color_scale(stone, 0.95f), light);
-        }
+    const float cx = 1.5f, cz = 1.5f, r = 1.36f, top = 0.95f;
+    color_t stone = color_vary(0xb4aa78, seed, 0.03f);
+    color_t dark = color_scale(stone, 0.7f);
+    color_t light = color_scale(stone, 1.1f);
+    color_t arch = 0x2e2a20;
+    mesh_flat(m, 0.06f, 0.06f, 2.94f, 2.94f, 0.004f, color_vary(0x6e8a3c, seed + 1, 0.04f));
+    // the foot and the arcade with buttresses
+    mesh_cylinder(m, cx, cz, r + 0.12f, 0, 0.12f, 28, dark, light);
+    mesh_cylinder(m, cx, cz, r, 0.12f, 0.6f, 28, stone, 0);
+    const int bays = 12;
+    for (int i = 0; i < bays; i++) {
+        float a = 2 * PI_F * (i + 0.5f) / bays;
+        drum_arch(m, cx, cz, r + 0.004f, a, 0.36f, 0.12f, 0.36f, arch);
+        float b = 2 * PI_F * i / bays;
+        shape_sector_block(m, cx, cz, r - 0.02f, r + 0.16f, b - 0.06f, b + 0.06f, 0.12f, 0.52f, light, light);
+        shape_sector_block(m, cx, cz, r - 0.02f, r + 0.09f, b - 0.06f, b + 0.06f, 0.5f, 0.6f, stone, light);
     }
-    box_faces(m, a - 0.03f, 0.44f, a - 0.03f, b + 0.03f, 0.48f, b + 0.03f, light, light, FACES_ALL);
-    // parapet and the water inside
-    shape_low_wall(m, a - 0.02f, a - 0.02f, b + 0.02f, b + 0.02f, top, 0.075f, 0.12f, light);
-    mesh_flat(m, a + 0.1f, a + 0.1f, b - 0.1f, b - 0.1f, top + 0.045f, WATER);
+    // a cornice, the banded upper wall, another cornice
+    mesh_cylinder(m, cx, cz, r + 0.06f, 0.6f, 0.66f, 28, light, light);
+    mesh_cylinder(m, cx, cz, r - 0.02f, 0.66f, top - 0.1f, 28, stone, 0);
     int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 5; i++) {
-        float x = 0.5f + 2.0f * rnd(seed, i), z = 0.5f + 2.0f * rnd(seed, i + 7);
-        mesh_flat(m, x - 0.12f, z - 0.015f, x + 0.12f, z + 0.015f, top + 0.05f, 0x6a9ccc);
+    mesh_cylinder(m, cx, cz, r - 0.01f, 0.74f, 0.76f, 28, dark, 0);
+    for (int i = 0; i < bays; i++) {
+        drum_arch(m, cx, cz, r - 0.015f, 2 * PI_F * (i + 0.5f) / bays, 0.08f, 0.78f, 0.84f, arch);
     }
     mesh_set_detail(m, old);
-    // corner piers with caps
-    for (int i = 0; i < 4; i++) {
-        float x = i & 1 ? 3 - INSET - 0.15f : INSET + 0.15f;
-        float z = i & 2 ? 3 - INSET - 0.15f : INSET + 0.15f;
-        mesh_box_c(m, x, z, 0.15f, 0.15f, 0.0f, 0.62f, color_scale(stone, 0.96f), light);
-        mesh_box_c(m, x, z, 0.17f, 0.17f, 0.62f, 0.66f, light, light);
-        mesh_pyramid(m, x - 0.15f, z - 0.15f, x + 0.15f, z + 0.15f, 0.66f, 0.08f, stone);
-    }
-    // inlets in the middle of the sides and a fountain in the middle
-    for (int f = 0; f < 4; f++) {
-        vec3 n = face_n(f);
-        float fx = 1.5f + n.x * (b - 1.5f), fz = 1.5f + n.z * (b - 1.5f);
-        wbox(m, fx, fz, f, -0.14f, 0.14f, top - 0.04f, top + 0.1f, -0.1f, 0.09f, light, light);
-        old = mesh_set_detail(m, 1);
-        float ix0 = fminf(1.5f + n.x * 1.3f, 1.5f + n.x * 1.5f) - fabsf(n.z) * 0.08f;
-        float ix1 = fmaxf(1.5f + n.x * 1.3f, 1.5f + n.x * 1.5f) + fabsf(n.z) * 0.08f;
-        float iz0 = fminf(1.5f + n.z * 1.3f, 1.5f + n.z * 1.5f) - fabsf(n.x) * 0.08f;
-        float iz1 = fmaxf(1.5f + n.z * 1.3f, 1.5f + n.z * 1.5f) + fabsf(n.x) * 0.08f;
-        mesh_flat(m, ix0, iz0, ix1, iz1, top + 0.104f, WATER);
-        wquad(m, 1.5f + n.x * 1.27f, 1.5f + n.z * 1.27f, (f + 2) & 3, -0.08f, 0.08f, top + 0.045f, top + 0.104f,
-            0.004f, SPRAY);
-        mesh_set_detail(m, old);
-    }
-    float pr[] = { 0.2f, 0.2f, 0.14f, 0.14f, 0.07f, 0.06f, 0.15f, 0.16f, 0.13f };
-    float ph[] = { 0, 0.06f, 0.06f, 0.1f, 0.12f, 0.2f, 0.25f, 0.27f, 0.27f };
-    shape_lathe(m, 1.5f, top, 1.5f, pr, ph, 9, 10, light, 0);
-    disc(m, 1.5f, top + 0.265f, 1.5f, 0.13f, 10, WATER_LIGHT);
+    mesh_cylinder(m, cx, cz, r + 0.04f, top - 0.1f, top - 0.04f, 28, light, light);
+    // the parapet ring and the water
+    float pr[] = { r + 0.02f, r + 0.02f, r - 0.14f, r - 0.14f };
+    float ph[] = { 0, 0.12f, 0.12f, 0.02f };
+    shape_lathe(m, cx, top - 0.04f, cz, pr, ph, 4, 28, light, 0);
+    disc(m, cx, top - 0.02f, cz, r - 0.13f, 28, 0x3c5ab0);
     old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 4; i++) {
-        float ang = PI_F / 4 + PI_F / 2 * i;
-        vec3 p0 = v3(1.5f + cosf(ang) * 0.16f, top + 0.27f, 1.5f + sinf(ang) * 0.16f);
-        vec3 p1 = v3(1.5f + cosf(ang) * 0.24f, top + 0.12f, 1.5f + sinf(ang) * 0.24f);
-        vec3 p2 = v3(1.5f + cosf(ang) * 0.27f, top + 0.05f, 1.5f + sinf(ang) * 0.27f);
-        beam(m, p0, p1, 0.012f, SPRAY);
-        beam(m, p1, p2, 0.012f, SPRAY);
-    }
+    disc(m, cx, top - 0.015f, cz, r - 0.5f, 20, 0x4a68bc);
     mesh_set_detail(m, old);
+    for (int i = 0; i < 10; i++) {
+        float a = 2 * PI_F * i / 10 + 0.3f;
+        mesh_blob(m, cx + cosf(a) * (r - 0.06f), top + 0.12f, cz + sinf(a) * (r - 0.06f), 0.06f, 0.05f, 0.06f,
+            0x46464e);
+    }
 }
 
+/**
+ * Fountain as the game draws it: a square stone basin full of water, and a bronze figure on a
+ * pedestal in the back corner pouring water into it.
+ */
 static void fountain(mesh *m, unsigned int seed)
 {
-    color_t marble = color_vary(MARBLE, seed, 0.02f);
-    mesh_box(m, 0.08f, 0, 0.08f, 0.92f, 0.02f, 0.92f, PLINTH, PAVING);
-    mesh_box(m, 0.12f, 0.02f, 0.12f, 0.88f, 0.035f, 0.88f, MARBLE_SHADE, MARBLE_SHADE);
-    // moulded basin
-    float br[] = { 0.36f, 0.372f, 0.35f, 0.35f, 0.38f, 0.38f, 0.335f, 0.335f };
-    float bh[] = { 0, 0.015f, 0.03f, 0.1f, 0.115f, 0.135f, 0.135f, 0.1f };
-    shape_lathe(m, 0.5f, 0.035f, 0.5f, br, bh, 8, 12, marble, 0);
-    disc(m, 0.5f, 0.145f, 0.5f, 0.336f, 12, WATER_LIGHT);
-    // pedestal, upper bowl and a bronze statue pouring water
-    float pr[] = { 0.075f, 0.08f, 0.055f, 0.045f, 0.05f, 0.035f, 0.03f, 0.13f, 0.145f, 0.125f };
-    float ph[] = { 0, 0.012f, 0.035f, 0.13f, 0.15f, 0.165f, 0.18f, 0.22f, 0.235f, 0.235f };
-    shape_lathe(m, 0.5f, 0.13f, 0.5f, pr, ph, 10, 10, marble, 0);
-    disc(m, 0.5f, 0.36f, 0.5f, 0.126f, 10, WATER_LIGHT);
-    float sr[] = { 0.035f, 0.035f };
-    float sh[] = { 0, 0.04f };
-    shape_lathe(m, 0.5f, 0.34f, 0.5f, sr, sh, 2, 6, marble, 2);
-    shape_statue_figure(m, 0.5f, 0.5f, 0.38f, 0.2f, MARBLE);
+    color_t stone = color_vary(0xa09078, seed, 0.03f);
+    color_t rim = color_scale(stone, 1.12f);
+    color_t bronze = color_vary(0xc8a070, seed + 1, 0.04f);
+    const float a = 0.14f, b = 0.86f, h = 0.26f, t = 0.07f;
+    box_faces(m, a - 0.03f, 0, a - 0.03f, b + 0.03f, 0.03f, b + 0.03f, color_scale(stone, 0.8f), stone,
+        FACES_ALL | TOP_FACE);
+    box_faces(m, a, 0.03f, a, b, h, a + t, stone, rim, FACES_ALL | TOP_FACE);
+    box_faces(m, a, 0.03f, b - t, b, h, b, stone, rim, FACES_ALL | TOP_FACE);
+    box_faces(m, a, 0.03f, a + t, a + t, h, b - t, stone, rim, FACES_ALL | TOP_FACE);
+    box_faces(m, b - t, 0.03f, a + t, b, h, b - t, stone, rim, FACES_ALL | TOP_FACE);
+    mesh_flat(m, a + t, a + t, b - t, b - t, h - 0.04f, WATER_LIGHT);
     int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 4; i++) {
-        float ang = PI_F / 4 + PI_F / 2 * i;
-        vec3 p0 = v3(0.5f + cosf(ang) * 0.14f, 0.365f, 0.5f + sinf(ang) * 0.14f);
-        vec3 p1 = v3(0.5f + cosf(ang) * 0.2f, 0.27f, 0.5f + sinf(ang) * 0.2f);
-        vec3 p2 = v3(0.5f + cosf(ang) * 0.23f, 0.15f, 0.5f + sinf(ang) * 0.23f);
-        beam(m, p0, p1, 0.007f, SPRAY);
-        beam(m, p1, p2, 0.007f, SPRAY);
-        // lion-head spouts on the rim
-        float sa = PI_F / 2 * i;
-        vec3 q = v3(0.5f + cosf(sa) * 0.355f, 0.17f, 0.5f + sinf(sa) * 0.355f);
-        mesh_box_c(m, q.x, q.z, 0.016f, 0.016f, 0.165f, 0.195f, MARBLE_SHADE, MARBLE);
-        beam(m, v3(0.5f + cosf(sa) * 0.335f, 0.18f, 0.5f + sinf(sa) * 0.335f),
-            v3(0.5f + cosf(sa) * 0.27f, 0.145f, 0.5f + sinf(sa) * 0.27f), 0.006f, SPRAY);
-    }
-    beam(m, v3(0.5f + 0.03f, 0.575f, 0.5f), v3(0.5f + 0.07f, 0.37f, 0.5f), 0.006f, SPRAY);
+    mesh_box(m, a - 0.005f, 0.11f, a - 0.005f, b + 0.005f, 0.125f, b + 0.005f, color_scale(stone, 0.85f),
+        color_scale(stone, 0.85f));
+    mesh_flat(m, 0.32f, 0.38f, 0.52f, 0.62f, h - 0.035f, SPRAY);
+    mesh_set_detail(m, old);
+    // the pedestal and the figure in the north-east corner
+    mesh_box_c(m, 0.75f, 0.25f, 0.1f, 0.1f, h, h + 0.08f, rim, rim);
+    statue_figure(m, 0.75f, 0.25f, h + 0.08f, 1.2f, bronze);
+    old = mesh_set_detail(m, 1);
+    mesh_blob(m, 0.67f, h + 0.3f, 0.31f, 0.04f, 0.05f, 0.04f, color_scale(bronze, 0.9f));
+    beam(m, v3(0.64f, h + 0.3f, 0.34f), v3(0.56f, h + 0.18f, 0.42f), 0.012f, SPRAY);
+    beam(m, v3(0.56f, h + 0.18f, 0.42f), v3(0.5f, h - 0.03f, 0.48f), 0.015f, SPRAY);
     mesh_set_detail(m, old);
 }
 
+/**
+ * Well as the game draws it: a square plastered curb with a dark water hole, a post at each corner
+ * holding a tiled hip roof, a windlass under it and buckets by the curb.
+ */
 static void well(mesh *m, unsigned int seed)
 {
-    color_t stone = color_vary(0xb0a898, seed, 0.04f);
+    color_t plaster = color_vary(0xe0d6bc, seed, 0.03f);
     color_t roof = color_vary(TERRACOTTA, seed + 2, 0.06f);
-    mesh_box(m, 0.18f, 0, 0.18f, 0.82f, 0.03f, 0.82f, PLINTH, PAVING);
-    float wr[] = { 0.18f, 0.18f, 0.165f, 0.165f, 0.19f, 0.19f, 0.14f, 0.14f };
-    float wh[] = { 0, 0.02f, 0.035f, 0.17f, 0.18f, 0.205f, 0.205f, 0.1f };
-    shape_lathe(m, 0.5f, 0.03f, 0.5f, wr, wh, 8, 10, stone, 0);
-    disc(m, 0.5f, 0.14f, 0.5f, 0.142f, 10, 0x1e2a3a);
-    // posts, windlass, rope and bucket
-    mesh_box_c(m, 0.3f, 0.5f, 0.022f, 0.022f, 0.03f, 0.44f, WOOD, WOOD);
-    mesh_box_c(m, 0.7f, 0.5f, 0.022f, 0.022f, 0.03f, 0.44f, WOOD, WOOD);
-    hcyl(m, 0, 0.32f, 0.68f, 0.34f, 0.5f, 0.022f, 6, WOOD, WOOD_DARK);
-    shape_roof(m, 0.24f, 0.36f, 0.76f, 0.64f, 0.44f, 0.1f, SHAPE_ROOF_GABLE_X, 0.03f, roof, WOOD);
+    color_t post_c = color_vary(0xd8d0bc, seed + 3, 0.03f);
+    mesh_flat(m, 0.1f, 0.1f, 0.9f, 0.9f, 0.006f, color_vary(0xc8bca0, seed + 4, 0.04f));
+    box_faces(m, 0.27f, 0.006f, 0.27f, 0.73f, 0.3f, 0.73f, plaster, color_scale(plaster, 0.95f), FACES_ALL | TOP_FACE);
+    box_faces(m, 0.26f, 0.006f, 0.26f, 0.74f, 0.06f, 0.74f, color_scale(plaster, 0.8f), plaster, FACES_ALL);
+    mesh_flat(m, 0.34f, 0.34f, 0.66f, 0.66f, 0.302f, 0x1e2a3a);
     int old = mesh_set_detail(m, 1);
-    hcyl(m, 0, 0.45f, 0.55f, 0.34f, 0.5f, 0.027f, 6, 0xb8a070, 0);
-    beam(m, v3(0.72f, 0.34f, 0.5f), v3(0.76f, 0.34f, 0.5f), 0.006f, WOOD_DARK);
-    beam(m, v3(0.76f, 0.34f, 0.5f), v3(0.76f, 0.28f, 0.5f), 0.006f, WOOD_DARK);
-    beam(m, v3(0.76f, 0.28f, 0.5f), v3(0.79f, 0.28f, 0.5f), 0.008f, WOOD);
-    beam(m, v3(0.5f, 0.318f, 0.5f + 0.02f), v3(0.5f, 0.26f, 0.5f + 0.02f), 0.003f, 0xb8a070);
-    bucket(m, 0.5f, 0.52f, 0.21f, 0.03f, WOOD);
-    bucket(m, 0.3f, 0.72f, 0.03f, 0.03f, WOOD);
-    amphora_lo(m, 0.22f, 0.25f, 0, 0.13f, CLAY);
+    mesh_flat(m, 0.38f, 0.38f, 0.62f, 0.62f, 0.303f, 0x2c4a6a);
+    wquad(m, 0.5f, 0.73f, FACE_SOUTH, -0.18f, -0.02f, 0.02f, 0.16f, 0.003f, 0x8a8a5a);
     mesh_set_detail(m, old);
-    shape_pool(m, 0.6f, 0.74f, 0.9f, 0.88f, 0, 0.07f, stone, WATER);
+    // corner posts and the roof
+    for (int i = 0; i < 4; i++) {
+        float x = i & 1 ? 0.7f : 0.3f, z = i & 2 ? 0.7f : 0.3f;
+        mesh_box_c(m, x, z, 0.03f, 0.03f, 0.3f, 0.64f, post_c, post_c);
+    }
+    mesh_box(m, 0.25f, 0.62f, 0.25f, 0.75f, 0.66f, 0.75f, WOOD, WOOD);
+    shape_roof(m, 0.2f, 0.2f, 0.8f, 0.8f, 0.66f, 0.21f, SHAPE_ROOF_HIP, 0.0f, roof, roof);
+    // the windlass with its rope and bucket
+    hcyl(m, 0, 0.3f, 0.7f, 0.52f, 0.5f, 0.022f, 6, WOOD, WOOD_DARK);
+    old = mesh_set_detail(m, 1);
+    beam(m, v3(0.5f, 0.5f, 0.5f), v3(0.5f, 0.4f, 0.5f), 0.004f, 0xb8a070);
+    bucket(m, 0.5f, 0.5f, 0.34f, 0.03f, WOOD);
+    beam(m, v3(0.7f, 0.52f, 0.5f), v3(0.76f, 0.52f, 0.5f), 0.006f, WOOD_DARK);
+    beam(m, v3(0.76f, 0.52f, 0.5f), v3(0.76f, 0.46f, 0.5f), 0.006f, WOOD_DARK);
+    // buckets by the curb, grass in the corners
+    bucket(m, 0.17f, 0.72f, 0.006f, 0.045f, WOOD);
+    bucket(m, 0.24f, 0.84f, 0.006f, 0.045f, WOOD);
+    mesh_flat(m, 0.55f, 0.76f, 0.85f, 0.88f, 0.008f, 0x6e8a3c);
+    mesh_set_detail(m, old);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1296,17 +1287,17 @@ int models_services(mesh *out, const building *b)
         case BUILDING_BATHHOUSE: bathhouse(out, seed); return MODEL_FIXED;
         case BUILDING_BARBER: barber(out, seed); return MODEL_FIXED;
         case BUILDING_SCHOOL: school(out, seed); return MODEL_FIXED;
-        case BUILDING_ACADEMY: academy(out, seed); return MODEL_ROTATABLE;
-        case BUILDING_LIBRARY: library(out, seed); return MODEL_ROTATABLE;
+        case BUILDING_ACADEMY: academy(out, seed); return MODEL_FIXED;
+        case BUILDING_LIBRARY: library(out, seed); return MODEL_FIXED;
         case BUILDING_PREFECTURE: prefecture(out, seed); return MODEL_FIXED;
         case BUILDING_ENGINEERS_POST: engineers_post(out, seed); return MODEL_FIXED;
         case BUILDING_MISSION_POST: mission_post(out, seed); return MODEL_ROTATABLE;
         case BUILDING_NATIVE_HUT: native_hut(out, seed); return MODEL_ROTATABLE;
         case BUILDING_NATIVE_MEETING: native_meeting(out, seed); return MODEL_ROTATABLE;
         case BUILDING_NATIVE_CROPS: native_crops(out, seed); return MODEL_ROTATABLE;
-        case BUILDING_RESERVOIR: reservoir(out, seed); return MODEL_ROTATABLE;
-        case BUILDING_FOUNTAIN: fountain(out, seed); return MODEL_ROTATABLE;
-        case BUILDING_WELL: well(out, seed); return MODEL_ROTATABLE;
+        case BUILDING_RESERVOIR: reservoir(out, seed); return MODEL_FIXED;
+        case BUILDING_FOUNTAIN: fountain(out, seed); return MODEL_FIXED;
+        case BUILDING_WELL: well(out, seed); return MODEL_FIXED;
         case BUILDING_BURNING_RUIN: burning_ruin(out, b); return MODEL_ROTATABLE;
         default:
             if (b->state == BUILDING_STATE_RUBBLE) {

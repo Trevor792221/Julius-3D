@@ -149,6 +149,7 @@ static void check_art(const char *dir)
 }
 #endif
 
+// RENDER3D_COMPARE also takes <type>=<host type> for a type the save lacks.
 // RENDER3D_IMAGES=<group>[:<count>][,...]: writes the pictures of these image groups (for looking at)
 static void dump_images(const char *dir)
 {
@@ -559,13 +560,17 @@ static void test_save(const char *file, const char *dir, int width, int height)
 #include "graphics/graphics.h"
 #include "graphics/image.h"
 #include "map/building.h"
+#include "building/properties.h"
+
+// a picture to show in place of the map's, for a stand-in building (see compare_buildings)
+static int stand_in_image;
 
 // RENDER3D_COMPARE=<type>[,<type>...] or "all": for each building type found in the save writes
 // compare-<type>.ppm: the game's 2D picture | the 3D model from the 2D angle | from the opposite side |
 // the first two over each other
 static void compose_2d(const building *b, color_t *pixels, int w, int h, int xd, int yd)
 {
-    int image_id = map_image_at(b->grid_offset);
+    int image_id = stand_in_image ? stand_in_image : map_image_at(b->grid_offset);
     const image *img = image_get(image_id);
     graphics_push_canvas(pixels, w, h);
     image_draw_isometric_footprint_from_draw_tile(image_id, xd, yd, 0);
@@ -593,7 +598,7 @@ static void compare_building(const building *b, const char *dir)
 {
     // the picture's own footprint (a warehouse's picture covers one of its nine tiles)
     int size = map_property_multi_tile_size(b->grid_offset);
-    int image_id = map_image_at(b->grid_offset);
+    int image_id = stand_in_image ? stand_in_image : map_image_at(b->grid_offset);
     const image *img = image_get(image_id);
     if (!img || img->width <= 0) {
         return;
@@ -680,6 +685,31 @@ static int compare_buildings(const char *file, const char *dir, const char *list
             int t = atoi(tok);
             if (t > 0 && t <= BUILDING_TYPE_MAX) {
                 wanted[t] = 1;
+            }
+            // <type>=<host type>: a type the save lacks, shown on the first building of the host type
+            // (same size), with the type's first picture
+            const char *eq = strchr(tok, '=');
+            int host = eq ? atoi(eq + 1) : 0;
+            building *b = 0;
+            for (int i = 1; host > 0 && i <= building_get_highest_id() && !b; i++) {
+                building *c = building_get(i);
+                if (c->state == BUILDING_STATE_IN_USE && c->type == (building_type) host) {
+                    b = c;
+                }
+            }
+            if (b && t > 0 && t <= BUILDING_TYPE_MAX) {
+                const building_properties *props = building_properties_for_type(t);
+                building_type old = b->type;
+                b->type = t;
+                stand_in_image = image_group(props->image_group) + props->image_offset;
+                printf("  type %d: on building %d (type %d) at %d,%d size %d\n", t, b->id, host, b->x, b->y, b->size);
+                scene3d_set_solo_building(b->id);
+                scene3d_invalidate();
+                scene3d_update();
+                compare_building(b, dir);
+                stand_in_image = 0;
+                b->type = old;
+                wanted[t] = 0;
             }
         }
     }
