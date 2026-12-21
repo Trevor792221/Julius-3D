@@ -1,6 +1,8 @@
 ### New in this beta
-- **Houses:** every level, from small tent to luxury palace, now has a 3D model laid out from its own original 2D picture. Houses face the way their picture does and use its colours.
-- **Large temples, governor's house and villa, mission post, farms, raw-material buildings and workshops** rebuilt after their 2D art.
-- **Rounded porches and apses** are now drawn as real curves instead of flat slabs.
+- **Triumphal arch, gatehouse, tower, amphitheatre, actor colony, chariot maker, prefecture and the native buildings** rebuilt after their original 2D pictures.
+- **Gardens and plazas:** each of the game's garden pictures (flower beds, cypress court, round bed, flower cross) and plaza mosaics now has its own 3D version.
+- **Bridges** slope up from the shore and down again like in the original. People walk on the deck instead of floating above it, and ships pass underneath.
+- **Tower sentries** stand on top of the city wall.
+- Real stone courses, cobbles and wooden boards on the rebuilt buildings.
 
-This is a beta: small ornaments are simplified compared with the 2D pictures, and a few buildings (among them the triumphal arch, amphitheatre, gatehouse, prefecture and native huts) are still to be rebuilt from their art.
+This is a beta: small ornaments are simplified compared with the 2D pictures.
