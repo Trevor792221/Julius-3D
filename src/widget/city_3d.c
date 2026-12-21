@@ -17,6 +17,7 @@
 #include "render3d/camera.h"
 #include "render3d/raster.h"
 #include "render3d/scene.h"
+#include "render3d/texture.h"
 #include "render3d/view3d.h"
 #include "sound/effect.h"
 #include "widget/city.h"
@@ -44,6 +45,7 @@ typedef enum {
     BUTTON_BACK,
     BUTTON_MODE,
     BUTTON_QUALITY,
+    BUTTON_STYLE,
     BUTTON_EXIT
 } button_id;
 
@@ -54,7 +56,7 @@ typedef struct {
     int x, y, width, height;
 } button;
 
-#define MAX_BUTTONS 12
+#define MAX_BUTTONS 14
 
 static struct {
     int active;
@@ -138,9 +140,10 @@ static int center_tile_of_2d_view(int *x, int *y)
 
 static float yaw_for_orientation(void)
 {
-    // the isometric map at orientation 0 looks towards decreasing x and y
+    // the isometric map at orientation 0 looks towards decreasing x and y; every turn of the
+    // 2D map (orientation + 2) turns that view by a quarter towards increasing angles
     int quarter = city_view_orientation() / 2;
-    return (float) (-M_PI * 3 / 4 - quarter * M_PI / 2);
+    return (float) (-M_PI * 3 / 4 + quarter * M_PI / 2);
 }
 
 static void sync_from_2d(int reset_angle)
@@ -187,6 +190,8 @@ void widget_city_3d_set_active(int active)
         data.pressed_button = BUTTON_NONE;
         data.dragging = 0;
         data.gesture_lock = 0;
+        // the game's images are loaded: the models may be painted with them
+        texture3d_set_art_enabled(1);
         sync_from_2d(1);
         city_view_stop_rotation_animation();
     } else {
@@ -254,9 +259,9 @@ static void layout_buttons(void)
         add_button(BUTTON_ZOOM_OUT, "-", 1, x + 5 * (w + BUTTON_GAP), y, w);
     }
     int right = vx + vw - 8;
-    int mode_width = 92, quality_width = 56, exit_width = 56;
+    int mode_width = 92, quality_width = 56, style_width = 48, exit_width = 56;
     int left_end = x + 6 * (w + BUTTON_GAP);
-    int rx = right - exit_width - quality_width - mode_width - 2 * BUTTON_GAP;
+    int rx = right - exit_width - style_width - quality_width - mode_width - 3 * BUTTON_GAP;
     int ry = y;
     if (rx < left_end) {
         // not enough room on one line: put them above
@@ -266,7 +271,11 @@ static void layout_buttons(void)
         rx, ry, mode_width);
     add_button(BUTTON_QUALITY, data.half_resolution ? "Fast" : "Sharp", 0,
         rx + mode_width + BUTTON_GAP, ry, quality_width);
-    add_button(BUTTON_EXIT, "2D map", 0, rx + mode_width + quality_width + 2 * BUTTON_GAP, ry, exit_width);
+    // the game's own pictures on the models, or plain colours
+    add_button(BUTTON_STYLE, scene3d_uses_art() ? "Art" : "Plain", 0,
+        rx + mode_width + quality_width + 2 * BUTTON_GAP, ry, style_width);
+    add_button(BUTTON_EXIT, "2D map", 0, rx + mode_width + quality_width + style_width + 3 * BUTTON_GAP, ry,
+        exit_width);
 }
 
 static button *button_at(int x, int y)
@@ -346,6 +355,9 @@ static void click_button(button_id id)
         case BUTTON_QUALITY:
             data.half_resolution = !data.half_resolution;
             data.auto_quality_done = 1;
+            break;
+        case BUTTON_STYLE:
+            scene3d_set_use_art(!scene3d_uses_art());
             break;
         case BUTTON_EXIT:
             widget_city_3d_set_active(0);

@@ -36,6 +36,13 @@ void graphics_set_canvas(color_t *pixels, int width, int height);
 void graphics_restore_canvas(void);
 
 /**
+ * Temporarily draws into a pixel buffer (used to turn game images into 3D textures), whatever
+ * canvas is active. graphics_pop_canvas() puts back the previous canvas, clip and translation.
+ */
+void graphics_push_canvas(color_t *pixels, int width, int height);
+void graphics_pop_canvas(void);
+
+/**
  * Copies a rectangle of a pixel buffer to the current canvas, scaling it to the destination
  * size (nearest neighbour). Respects the current clip rectangle.
  */

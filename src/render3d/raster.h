@@ -15,6 +15,31 @@ typedef struct {
     color_t color; // already lit
 } r3d_vertex;
 
+/**
+ * A texture: pixels with ALPHA_OPAQUE set are opaque, pixels with alpha 0 are transparent.
+ * Normal textures are sampled with clamping (game images). Tint textures repeat, need power of
+ * two sizes and multiply the vertex colour by their brightness (128 = unchanged): they add
+ * detail (bricks, roof tiles, grass...) to a surface of any colour.
+ */
+typedef struct {
+    color_t *pixels;
+    int width;
+    int height;
+    int tint;
+} r3d_texture;
+
+typedef enum {
+    R3D_TEXTURE_FALLBACK = 0,   // transparent texels show the vertex colour
+    R3D_TEXTURE_ALPHA_TEST = 1  // transparent texels are not drawn (sprites)
+} r3d_texture_mode;
+
+typedef struct {
+    float x, y, z;
+    float u, v;      // texel coordinates
+    color_t color;   // lit colour where the texture is transparent, or the colour to tint
+    float light;     // brightness of the texels, 1 = as drawn in the image
+} r3d_tvertex;
+
 typedef struct {
     int triangles_submitted;
     int triangles_drawn;
@@ -45,6 +70,10 @@ void r3d_draw(const r3d_vertex *vertices, int vertex_count, float dx, float dy, 
  */
 void r3d_draw_tinted(const r3d_vertex *vertices, int vertex_count, float dx, float dy, float dz, float yaw,
     int double_sided, color_t tint);
+
+/** Like r3d_draw for textured vertices */
+void r3d_draw_textured(const r3d_tvertex *vertices, int vertex_count, const r3d_texture *texture,
+    r3d_texture_mode mode, float dx, float dy, float dz, float yaw, int double_sided);
 
 /** Draws a straight line in world space on top of everything already drawn (no depth test). */
 void r3d_draw_line(vec3 a, vec3 b, color_t color);

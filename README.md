@@ -58,8 +58,20 @@ banner, drag or scroll the map yourself, or press Esc. It also stops when the wa
 
 A full 3D view of the city, drawn by a small software 3D engine (`src/render3d`) into the same
 screen the game already uses, so it works the same on Android, Windows and Linux. Every building,
-tree, rock, wall, aqueduct, bridge, walker, animal, boat and fire has a simple 3D model made in
-code. No extra files are needed.
+tree, rock, wall, aqueduct, bridge, walker, animal, boat and fire has a 3D model made in code.
+
+**The game's own art on the models.** The 3D view paints the models with the pictures from your
+own Caesar III files, the same ones the 2D map shows. Each picture was drawn from one fixed
+camera, so the engine projects it back along that camera onto the model, and turns and stretches
+each model until its outline matches its picture. Sides the original art never shows (the backs of
+buildings, surfaces seen edge-on, the cliffs under hills) get a mirrored copy of the front or a
+texture generated in code (plaster, bricks, roof tiles, stone, wood, grass, water and more).
+Walkers, carts and enemies are drawn with their original sprites, turned to the frame that matches
+the 3D viewing angle. The **Art/Plain** button switches to plain colours with the generated
+textures only.
+
+No game files are part of this repository or its builds: the pictures are read at run time from
+the Caesar III folder you point Julius to, exactly like the 2D game does.
 
 Turn it on with **F10**, **Options > 3D view on/off - beta**, or the **3D** button on a touch
 screen. Press F10 again, or the **2D map** button, to go back to the normal map at the same place.
@@ -77,10 +89,12 @@ screen. Press F10 again, or the **2D map** button, to go back to the normal map 
   and click, or drag for roads, walls and aqueducts, to build in 3D. Right-click or Esc cancels.
 - **Sharp/Fast** switches between full and half resolution. On slow devices it switches to Fast
   by itself.
+- **Art/Plain** switches between the game's own pictures and plain colours.
 
 Limits of the beta: overlays (fire, damage, water...) are only drawn on the 2D map, there is no
-see-through preview of a building before you place it (only its outline), and the models are
-simple blocks, not the game's original art. Builds of this branch are published as the separate
+see-through preview of a building before you place it (only its outline), the original pictures
+look blocky close up in street view because they are small, and where a model's shape differs a
+lot from its picture (round arenas, for example) the art is stretched. Builds of this branch are published as the separate
 pre-release **"Julius 3D beta (latest build)"** (tag `3d-beta-latest`), so they never replace the
 regular trainer downloads. The APK uses the same app id as the trainer, so it installs over it.
 
@@ -133,10 +147,14 @@ first. Your saves stay in your Caesar III folder either way.
   also tested by `test/zoom/zoom_test.c`
 - Follow cam: `src/widget/city.c` (camera and banner), `src/widget/city_figure.c` (where the walker was drawn),
   `src/window/building/figures.c` (Follow button)
-- 3D view: `src/render3d/` (`raster.c` triangle drawing with depth buffer and fog, `mesh.c` shapes,
-  `models.c` the 3D models, `scene.c` terrain and city in 16x16 tile chunks, `camera.c` aerial and street
-  cameras, `view3d.c` sky and frame), `src/widget/city_3d.c` (input, buttons, building in 3D), tested by
-  `test/render3d/render3d_test.c` (renders real saves from several angles and checks walking and picking)
+- 3D view: `src/render3d/` (`raster.c` triangle drawing with depth buffer, fog and perspective-correct
+  textures, `mesh.c` shapes, `models.c` the 3D models, `texture.c` textures from the game's pictures and
+  generated patterns, `artmap.c` projecting the pictures onto the models and fitting the models to them,
+  `scene.c` terrain and city in 16x16 tile chunks, `camera.c` aerial and street cameras, `view3d.c` sky
+  and frame), `src/widget/city_3d.c` (input, buttons, building in 3D), tested by
+  `test/render3d/render3d_test.c` (renders real saves from several angles and checks walking and picking).
+  `render3dart <Caesar III folder> [save] [output folder]` (built with the tests) does the same with the
+  game's pictures, for anyone who has the game files.
 
 The original Julius README follows.
 

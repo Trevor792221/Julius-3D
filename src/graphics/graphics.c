@@ -68,6 +68,49 @@ void graphics_restore_canvas(void)
     graphics_reset_clip_rectangle();
 }
 
+static struct {
+    int active;
+    canvas_t canvas;
+    canvas_t screen_canvas;
+    int canvas_redirected;
+    int clip_x_start, clip_x_end, clip_y_start, clip_y_end;
+    int translation_x, translation_y;
+} pushed;
+
+void graphics_push_canvas(color_t *pixels, int width, int height)
+{
+    pushed.active = 1;
+    pushed.canvas = canvas;
+    pushed.screen_canvas = screen_canvas;
+    pushed.canvas_redirected = canvas_redirected;
+    pushed.clip_x_start = clip_rectangle.x_start;
+    pushed.clip_x_end = clip_rectangle.x_end;
+    pushed.clip_y_start = clip_rectangle.y_start;
+    pushed.clip_y_end = clip_rectangle.y_end;
+    pushed.translation_x = translation.x;
+    pushed.translation_y = translation.y;
+    translation.x = 0;
+    translation.y = 0;
+    graphics_set_canvas(pixels, width, height);
+}
+
+void graphics_pop_canvas(void)
+{
+    if (!pushed.active) {
+        return;
+    }
+    pushed.active = 0;
+    canvas = pushed.canvas;
+    screen_canvas = pushed.screen_canvas;
+    canvas_redirected = pushed.canvas_redirected;
+    translation.x = pushed.translation_x;
+    translation.y = pushed.translation_y;
+    clip_rectangle.x_start = pushed.clip_x_start;
+    clip_rectangle.x_end = pushed.clip_x_end;
+    clip_rectangle.y_start = pushed.clip_y_start;
+    clip_rectangle.y_end = pushed.clip_y_end;
+}
+
 void graphics_draw_scaled_from_buffer(const color_t *src, int src_stride, int src_x, int src_y,
     int src_width, int src_height, int dst_x, int dst_y, int dst_width, int dst_height)
 {

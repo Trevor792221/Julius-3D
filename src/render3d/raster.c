@@ -7,12 +7,16 @@
 typedef struct {
     float x, y, z, w; // clip space
     float r, g, b;    // colour 0..255
+    float u, v;       // texel coordinates
+    float l, f;       // texel brightness, fog amount
 } clip_vertex;
 
 typedef struct {
     float x, y;   // screen position
     float iw;     // 1 / w, used as depth (larger = nearer)
     float r, g, b;
+    float uw, vw; // u / w, v / w
+    float l, f;
 } screen_vertex;
 
 static struct {
@@ -34,6 +38,12 @@ static struct {
     } fog;
     r3d_stats stats;
 } r3d;
+
+// texture of the triangles being drawn (none for plain coloured triangles)
+static struct {
+    const r3d_texture *texture;
+    int alpha_test;
+} current;
 
 void r3d_begin(color_t *pixels, int stride, int x, int y, int width, int height)
 {
@@ -115,6 +125,10 @@ static inline void to_screen(const clip_vertex *c, screen_vertex *s)
     s->r = c->r;
     s->g = c->g;
     s->b = c->b;
+    s->uw = c->u * iw;
+    s->vw = c->v * iw;
+    s->l = c->l;
+    s->f = c->f;
 }
 
 static inline int clamp_color(int value)
@@ -250,6 +264,176 @@ static void raster_triangle(const screen_vertex *v0, const screen_vertex *v1, co
     }
 }
 
+
+#define SPAN 16
+
+static void raster_triangle_textured(const screen_vertex *v0, const screen_vertex *v1, const screen_vertex *v2)
+{
+    const r3d_texture *tex = current.texture;
+    const screen_vertex *a = v0, *b = v1, *c = v2, *t;
+    if (b->y < a->y) {
+        t = a; a = b; b = t;
+    }
+    if (c->y < a->y) {
+        t = a; a = c; c = t;
+    }
+    if (c->y < b->y) {
+        t = b; b = c; c = t;
+    }
+    float total_height = c->y - a->y;
+    if (total_height < 1e-6f) {
+        return;
+    }
+    float denom = (b->x - a->x) * (c->y - a->y) - (c->x - a->x) * (b->y - a->y);
+    if (denom > -1e-6f && denom < 1e-6f) {
+        return;
+    }
+    float inv_denom = 1.0f / denom;
+    float e1y = b->y - a->y, e2y = c->y - a->y;
+    float e1x = b->x - a->x, e2x = c->x - a->x;
+#define GRAD_X(f) ((((b->f) - (a->f)) * e2y - ((c->f) - (a->f)) * e1y) * inv_denom)
+#define GRAD_Y(f) ((((c->f) - (a->f)) * e1x - ((b->f) - (a->f)) * e2x) * inv_denom)
+    float dzdx = GRAD_X(iw), dzdy = GRAD_Y(iw);
+    float dudx = GRAD_X(uw), dudy = GRAD_Y(uw);
+    float dvdx = GRAD_X(vw), dvdy = GRAD_Y(vw);
+    float drdx = GRAD_X(r), drdy = GRAD_Y(r);
+    float dgdx = GRAD_X(g), dgdy = GRAD_Y(g);
+    float dbdx = GRAD_X(b), dbdy = GRAD_Y(b);
+    float dldx = GRAD_X(l), dldy = GRAD_Y(l);
+    float dfdx = GRAD_X(f), dfdy = GRAD_Y(f);
+#undef GRAD_X
+#undef GRAD_Y
+
+    int y_min = r3d.y, y_max = r3d.y + r3d.height;
+    int x_min = r3d.x, x_max = r3d.x + r3d.width;
+    int y_start = (int) ceilf(a->y - 0.5f);
+    int y_end = (int) ceilf(c->y - 0.5f);
+    if (y_start < y_min) {
+        y_start = y_min;
+    }
+    if (y_end > y_max) {
+        y_end = y_max;
+    }
+    float inv_total = 1.0f / total_height;
+    float upper_height = b->y - a->y;
+    float lower_height = c->y - b->y;
+    float inv_upper = upper_height > 1e-6f ? 1.0f / upper_height : 0;
+    float inv_lower = lower_height > 1e-6f ? 1.0f / lower_height : 0;
+
+    const color_t *texels = tex->pixels;
+    int tw = tex->width, th = tex->height;
+    int wrap = tex->tint;
+    int umask = tw - 1, vmask = th - 1;
+    int fog_r = (int) r3d.fog.r, fog_g = (int) r3d.fog.g, fog_b = (int) r3d.fog.b;
+    int alpha_test = current.alpha_test;
+    int drawn = 0;
+
+    for (int y = y_start; y < y_end; y++) {
+        float py = y + 0.5f;
+        float x_long = a->x + (c->x - a->x) * (py - a->y) * inv_total;
+        float x_short = py < b->y ?
+            a->x + (b->x - a->x) * (py - a->y) * inv_upper :
+            b->x + (c->x - b->x) * (py - b->y) * inv_lower;
+        float xl = x_long < x_short ? x_long : x_short;
+        float xr = x_long < x_short ? x_short : x_long;
+        int xs = (int) ceilf(xl - 0.5f);
+        int xe = (int) ceilf(xr - 0.5f);
+        if (xs < x_min) {
+            xs = x_min;
+        }
+        if (xe > x_max) {
+            xe = x_max;
+        }
+        if (xs >= xe) {
+            continue;
+        }
+        drawn = 1;
+        float fx = xs + 0.5f - a->x;
+        float fy = py - a->y;
+        float z = a->iw + dzdx * fx + dzdy * fy;
+        float uw = a->uw + dudx * fx + dudy * fy;
+        float vw = a->vw + dvdx * fx + dvdy * fy;
+        int r = (int) ((a->r + drdx * fx + drdy * fy) * 256.0f);
+        int g = (int) ((a->g + dgdx * fx + dgdy * fy) * 256.0f);
+        int bl = (int) ((a->b + dbdx * fx + dbdy * fy) * 256.0f);
+        int l = (int) ((a->l + dldx * fx + dldy * fy) * 65536.0f);
+        int f = (int) ((a->f + dfdx * fx + dfdy * fy) * 65536.0f);
+        int dr = (int) (drdx * 256.0f), dg = (int) (dgdx * 256.0f), db = (int) (dbdx * 256.0f);
+        int dl = (int) (dldx * 65536.0f), df = (int) (dfdx * 65536.0f);
+        float *depth = &r3d.depth[(y - r3d.y) * r3d.width + (xs - r3d.x)];
+        color_t *pixel = &r3d.pixels[y * r3d.stride + xs];
+        int count = xe - xs;
+        float iw0 = z;
+        float u0 = uw / iw0, v0 = vw / iw0;
+        for (int i = 0; i < count; ) {
+            int n = count - i < SPAN ? count - i : SPAN;
+            float iw1 = iw0 + dzdx * n;
+            float uw1 = uw + dudx * n, vw1 = vw + dvdx * n;
+            float u1 = uw1 / iw1, v1 = vw1 / iw1;
+            int u = (int) (u0 * 65536.0f), v = (int) (v0 * 65536.0f);
+            int du = (int) ((u1 - u0) * 65536.0f) / n;
+            int dv = (int) ((v1 - v0) * 65536.0f) / n;
+            for (int k = 0; k < n; k++, i++) {
+                if (z > depth[i]) {
+                    int tu = u >> 16, tv = v >> 16;
+                    if (wrap) {
+                        tu &= umask;
+                        tv &= vmask;
+                    } else {
+                        tu = tu < 0 ? 0 : (tu >= tw ? tw - 1 : tu);
+                        tv = tv < 0 ? 0 : (tv >= th ? th - 1 : tv);
+                    }
+                    color_t texel = texels[tv * tw + tu];
+                    int cr, cg, cb;
+                    if (wrap) {
+                        int k2 = (int) (texel & 0xff); // brightness, 128 = unchanged
+                        cr = ((r >> 8) * k2) >> 7;
+                        cg = ((g >> 8) * k2) >> 7;
+                        cb = ((bl >> 8) * k2) >> 7;
+                    } else if (texel & 0xff000000) {
+                        int lk = l >> 8; // 256 = unchanged
+                        cr = (int) (((texel >> 16) & 0xff) * lk) >> 8;
+                        cg = (int) (((texel >> 8) & 0xff) * lk) >> 8;
+                        cb = (int) ((texel & 0xff) * lk) >> 8;
+                    } else if (alpha_test) {
+                        goto next;
+                    } else {
+                        cr = r >> 8;
+                        cg = g >> 8;
+                        cb = bl >> 8;
+                    }
+                    if (f > 0) {
+                        int fk = f >> 8; // 0..256
+                        cr += ((fog_r - cr) * fk) >> 8;
+                        cg += ((fog_g - cg) * fk) >> 8;
+                        cb += ((fog_b - cb) * fk) >> 8;
+                    }
+                    depth[i] = z;
+                    pixel[i] = ALPHA_OPAQUE | ((color_t) clamp_color(cr) << 16) |
+                        ((color_t) clamp_color(cg) << 8) | (color_t) clamp_color(cb);
+                }
+next:
+                z += dzdx;
+                u += du;
+                v += dv;
+                r += dr;
+                g += dg;
+                bl += db;
+                l += dl;
+                f += df;
+            }
+            iw0 = iw1;
+            uw = uw1;
+            vw = vw1;
+            u0 = u1;
+            v0 = v1;
+        }
+    }
+    if (drawn) {
+        r3d.stats.triangles_drawn++;
+    }
+}
+
 static inline void lerp_clip(const clip_vertex *a, const clip_vertex *b, float t, clip_vertex *out)
 {
     out->x = a->x + (b->x - a->x) * t;
@@ -259,6 +443,10 @@ static inline void lerp_clip(const clip_vertex *a, const clip_vertex *b, float t
     out->r = a->r + (b->r - a->r) * t;
     out->g = a->g + (b->g - a->g) * t;
     out->b = a->b + (b->b - a->b) * t;
+    out->u = a->u + (b->u - a->u) * t;
+    out->v = a->v + (b->v - a->v) * t;
+    out->l = a->l + (b->l - a->l) * t;
+    out->f = a->f + (b->f - a->f) * t;
 }
 
 #define NEAR_W 0.001f
@@ -318,12 +506,28 @@ static void draw_clip_triangle(clip_vertex *tri, int double_sided)
     if (area >= 0 && !double_sided) {
         return;
     }
+    if (current.texture) {
+        raster_triangle_textured(&s[0], &s[1], &s[2]);
+        if (count == 4) {
+            raster_triangle_textured(&s[0], &s[2], &s[3]);
+        }
+        return;
+    }
     int flat = tri[0].r == tri[1].r && tri[0].g == tri[1].g && tri[0].b == tri[1].b &&
         tri[0].r == tri[2].r && tri[0].g == tri[2].g && tri[0].b == tri[2].b;
     raster_triangle(&s[0], &s[1], &s[2], flat);
     if (count == 4) {
         raster_triangle(&s[0], &s[2], &s[3], flat);
     }
+}
+
+static inline float fog_amount(const clip_vertex *v)
+{
+    if (!r3d.fog.enabled) {
+        return 0;
+    }
+    float f = (v->w - r3d.fog.start) / (r3d.fog.end - r3d.fog.start);
+    return f <= 0 ? 0 : (f > 1 ? 1 : f);
 }
 
 static inline void apply_fog(clip_vertex *v)
@@ -375,6 +579,7 @@ void r3d_draw_tinted(const r3d_vertex *vertices, int vertex_count, float dx, flo
             tri[k].r = (float) ((v->color >> 16) & 0xff);
             tri[k].g = (float) ((v->color >> 8) & 0xff);
             tri[k].b = (float) (v->color & 0xff);
+            tri[k].u = tri[k].v = tri[k].l = tri[k].f = 0;
             if (tinted) {
                 tri[k].r *= tr;
                 tri[k].g *= tg;
@@ -384,6 +589,46 @@ void r3d_draw_tinted(const r3d_vertex *vertices, int vertex_count, float dx, flo
         }
         draw_clip_triangle(tri, double_sided);
     }
+}
+
+void r3d_draw_textured(const r3d_tvertex *vertices, int vertex_count, const r3d_texture *texture,
+    r3d_texture_mode mode, float dx, float dy, float dz, float yaw, int double_sided)
+{
+    if (!r3d.width || !r3d.height || !texture || !texture->pixels) {
+        return;
+    }
+    float cos_yaw = 1, sin_yaw = 0;
+    int rotate = yaw != 0;
+    if (rotate) {
+        cos_yaw = cosf(yaw);
+        sin_yaw = sinf(yaw);
+    }
+    current.texture = texture;
+    current.alpha_test = mode == R3D_TEXTURE_ALPHA_TEST;
+    const mat4 *m = &r3d.view_projection;
+    clip_vertex tri[3];
+    for (int i = 0; i + 2 < vertex_count; i += 3) {
+        for (int k = 0; k < 3; k++) {
+            const r3d_tvertex *v = &vertices[i + k];
+            float x = v->x, z = v->z;
+            if (rotate) {
+                float rx = x * cos_yaw + z * sin_yaw;
+                float rz = -x * sin_yaw + z * cos_yaw;
+                x = rx;
+                z = rz;
+            }
+            transform(m, x + dx, v->y + dy, z + dz, &tri[k]);
+            tri[k].r = (float) ((v->color >> 16) & 0xff);
+            tri[k].g = (float) ((v->color >> 8) & 0xff);
+            tri[k].b = (float) (v->color & 0xff);
+            tri[k].u = v->u;
+            tri[k].v = v->v;
+            tri[k].l = v->light;
+            tri[k].f = fog_amount(&tri[k]);
+        }
+        draw_clip_triangle(tri, double_sided);
+    }
+    current.texture = 0;
 }
 
 void r3d_draw(const r3d_vertex *vertices, int vertex_count, float dx, float dy, float dz, float yaw,
@@ -400,7 +645,7 @@ int r3d_project(vec3 p, float *screen_x, float *screen_y)
         return 0;
     }
     screen_vertex s;
-    c.r = c.g = c.b = 0;
+    c.r = c.g = c.b = c.u = c.v = c.l = c.f = 0;
     to_screen(&c, &s);
     *screen_x = s.x;
     *screen_y = s.y;

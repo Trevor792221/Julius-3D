@@ -1,0 +1,75 @@
+#ifndef RENDER3D_TEXTURE_H
+#define RENDER3D_TEXTURE_H
+
+/**
+ * @file
+ * Textures for the 3D view.
+ *
+ * Game art: the images of the player's own Caesar III files (loaded by the game as usual) are
+ * drawn into off-screen buffers the first time the 3D view needs them. Nothing from the game
+ * files is stored anywhere else.
+ *
+ * Generated textures: repeating detail patterns (plaster, bricks, roof tiles, grass...) made in
+ * code, used where the game art has no picture, for example the back of a building.
+ */
+
+#include "render3d/raster.h"
+
+/** Whether game images may be used (they are not loaded in some tests) */
+void texture3d_set_art_enabled(int enabled);
+int texture3d_art_enabled(void);
+
+/** Keys for texture3d_get: a game image id, an enemy image id, or a generated pattern */
+#define TEXTURE3D_ENEMY 0x10000000
+#define TEXTURE3D_PATTERN 0x20000000
+
+typedef enum {
+    PATTERN_PLASTER,
+    PATTERN_BRICK,
+    PATTERN_STONE,
+    PATTERN_ROOF_TILES,
+    PATTERN_THATCH,
+    PATTERN_WOOD,
+    PATTERN_GRASS,
+    PATTERN_ROCK,
+    PATTERN_WATER,
+    PATTERN_SAND,
+    PATTERN_MARBLE,
+    PATTERN_PAVING,
+    PATTERN_FOLIAGE,
+    PATTERN_CLOTH,
+    PATTERN_WINDOWS,
+    PATTERN_COUNT
+} texture3d_pattern;
+
+/** Texels per world unit (one tile) of the generated patterns */
+#define TEXTURE3D_PATTERN_SCALE 64.0f
+
+/** Texture for a key, created when first needed. Returns 0 if there is none. */
+const r3d_texture *texture3d_get(int key);
+
+typedef struct {
+    int width;
+    int height;
+    int opaque_top;     // first row with an opaque pixel (height if none)
+    color_t average;    // average colour of the opaque pixels
+    int is_isometric;
+    int footprint_size; // tiles, for isometric images
+} texture3d_info;
+
+/** Size and other facts about a game image (key as for texture3d_get). Returns 0 if unavailable. */
+int texture3d_info_get(int key, texture3d_info *info);
+
+/** Picks a generated pattern that suits a surface of this colour (and slope) */
+texture3d_pattern texture3d_pattern_for(color_t color, int is_vertical, int is_roof);
+
+/** Drops all game-art textures, e.g. when the climate changes. Generated ones are kept. */
+void texture3d_flush(void);
+
+/** Frees everything */
+void texture3d_free(void);
+
+/** Memory used by game-art textures, in pixels (for testing) */
+int texture3d_pixels_in_use(void);
+
+#endif // RENDER3D_TEXTURE_H

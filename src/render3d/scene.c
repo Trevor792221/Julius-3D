@@ -1,7 +1,10 @@
 #include "scene.h"
 
 #include "building/building.h"
+#include "city/view.h"
+#include "core/image.h"
 #include "core/time.h"
+#include "figure/action.h"
 #include "figure/figure.h"
 #include "map/aqueduct.h"
 #include "map/bridge.h"
@@ -13,9 +16,11 @@
 #include "map/property.h"
 #include "map/sprite.h"
 #include "map/terrain.h"
+#include "render3d/artmap.h"
 #include "render3d/mesh.h"
 #include "render3d/models.h"
 #include "render3d/raster.h"
+#include "render3d/texture.h"
 #include "scenario/property.h"
 
 #include <stdlib.h>
@@ -26,9 +31,22 @@
 #define WATER_DEPTH 0.12f
 #define PIXELS_TO_WORLD (1.0f / 60.0f)
 #define CHECK_INTERVAL_MILLIS 200
+#define MAX_BUILDING_TILES 5
+
+// triangles of a chunk that share a texture
+typedef struct {
+    int key;          // texture key (texture.h)
+    int double_sided;
+    r3d_tvertex *v;
+    int count;
+    int capacity;
+} batch;
 
 typedef struct {
-    mesh geometry;
+    mesh geometry;    // plain coloured triangles
+    batch *batches;   // textured triangles
+    int batch_count;
+    int batch_capacity;
     vec3 box_min;
     vec3 box_max;
     unsigned int hash;
@@ -56,7 +74,19 @@ static struct {
     mesh border;
     int border_width;
     int border_height;
-} scene;
+    int use_art;      // the player's choice: game art or plain models
+    int art;          // game art is used now
+    int orientation;  // 2D map orientation the art was drawn for
+} scene = { .use_art = 1 };
+
+#define FIT_CACHE_SIZE 2048
+
+static struct {
+    unsigned int key[FIT_CACHE_SIZE];
+    signed char turns[FIT_CACHE_SIZE];
+    float scale[FIT_CACHE_SIZE];
+    int count;
+} fit_cache;
 
 #define MAX_CACHED_FIGURES 512
 
@@ -172,6 +202,304 @@ static void compute_heights(void)
     }
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Textured triangles
+
+static r3d_tvertex *batch_reserve(chunk *c, int key, int double_sided, int count)
+{
+    batch *b = 0;
+    for (int i = c->batch_count - 1; i >= 0; i--) {
+        if (c->batches[i].key == key && c->batches[i].double_sided == double_sided) {
+            b = &c->batches[i];
+            break;
+        }
+    }
+    if (!b) {
+        if (c->batch_count == c->batch_capacity) {
+            int capacity = c->batch_capacity ? c->batch_capacity * 2 : 16;
+            batch *batches = realloc(c->batches, capacity * sizeof(batch));
+            if (!batches) {
+                return 0;
+            }
+            c->batches = batches;
+            c->batch_capacity = capacity;
+        }
+        b = &c->batches[c->batch_count++];
+        memset(b, 0, sizeof(batch));
+        b->key = key;
+        b->double_sided = double_sided;
+    }
+    if (b->count + count > b->capacity) {
+        int capacity = b->capacity ? b->capacity * 2 : 96;
+        while (capacity < b->count + count) {
+            capacity *= 2;
+        }
+        r3d_tvertex *v = realloc(b->v, capacity * sizeof(r3d_tvertex));
+        if (!v) {
+            return 0;
+        }
+        b->v = v;
+        b->capacity = capacity;
+    }
+    r3d_tvertex *out = &b->v[b->count];
+    b->count += count;
+    return out;
+}
+
+static void clear_batches(chunk *c)
+{
+    for (int i = 0; i < c->batch_count; i++) {
+        c->batches[i].count = 0;
+    }
+}
+
+static void free_batches(chunk *c)
+{
+    for (int i = 0; i < c->batch_count; i++) {
+        free(c->batches[i].v);
+    }
+    free(c->batches);
+    c->batches = 0;
+    c->batch_count = 0;
+    c->batch_capacity = 0;
+}
+
+// texture coordinates for a generated pattern on a surface with this normal
+static void pattern_uv(vec3 p, vec3 n, float *u, float *v)
+{
+    const float s = TEXTURE3D_PATTERN_SCALE;
+    float ax = fabsf(n.x), ay = fabsf(n.y), az = fabsf(n.z);
+    if (ay >= ax && ay >= az) {
+        *u = p.x * s;
+        *v = p.z * s;
+    } else if (ax > az) {
+        *u = p.z * s;
+        *v = -p.y * s;
+    } else {
+        *u = p.x * s;
+        *v = -p.y * s;
+    }
+}
+
+static int pattern_key(color_t base, vec3 n)
+{
+    int vertical = fabsf(n.y) < 0.5f;
+    int roof = n.y > 0.3f && n.y < 0.95f;
+    return TEXTURE3D_PATTERN | texture3d_pattern_for(base, vertical, roof);
+}
+
+static int texel_opaque(const r3d_texture *t, float u, float v)
+{
+    int x = (int) u, y = (int) v;
+    if (x < 0 || y < 0 || x >= t->width || y >= t->height) {
+        return 0;
+    }
+    return (t->pixels[y * t->width + x] & 0xff000000) != 0;
+}
+
+/**
+ * Adds a model to a chunk: turned around the pivot by quarter turns, its height scaled, then
+ * moved to (dx, dy, dz). `arts` holds the art for each tile of a `tiles` x `tiles` footprint at
+ * (dx, dz) (key 0: none), or is null. Surfaces get the game art where it shows them (or its
+ * mirrored front for the back), and a generated pattern everywhere else. Returns the top.
+ */
+static float emit_model(chunk *c, const mesh *src, float dx, float dy, float dz, int turns,
+    float pivot_x, float pivot_z, float height_scale, const art_projection *arts, int tiles)
+{
+    static const float COS[4] = { 1, 0, -1, 0 };
+    static const float SIN[4] = { 0, 1, 0, -1 };
+    int q = ((turns % 4) + 4) % 4;
+    float ca = COS[q], sa = SIN[q];
+    float top = dy;
+    int texture_key = 0;
+    const r3d_texture *art_texture = 0;
+    for (int t = 0; t < src->count / 3; t++) {
+        vec3 n = src->normals[t];
+        vec3 rn = v3(n.x * ca + n.z * sa, n.y / height_scale, -n.x * sa + n.z * ca);
+        rn = v3_normalize(rn);
+        vec3 p[3];
+        color_t base[3];
+        for (int k = 0; k < 3; k++) {
+            const r3d_vertex *s = &src->v[t * 3 + k];
+            float x = s->x - pivot_x, z = s->z - pivot_z;
+            p[k] = v3(x * ca + z * sa + pivot_x + dx, s->y * height_scale + dy, -x * sa + z * ca + pivot_z + dz);
+            base[k] = s->color;
+            if (p[k].y > top) {
+                top = p[k].y;
+            }
+        }
+        float light = mesh_light_factor(rn);
+        const art_projection *art = 0;
+        if (arts && rn.y > -0.3f) {
+            int tx = (int) floorf((p[0].x + p[1].x + p[2].x) / 3 - dx);
+            int tz = (int) floorf((p[0].z + p[1].z + p[2].z) / 3 - dz);
+            tx = tx < 0 ? 0 : (tx >= tiles ? tiles - 1 : tx);
+            tz = tz < 0 ? 0 : (tz >= tiles ? tiles - 1 : tz);
+            art = &arts[tz * tiles + tx];
+            if (!art->key) {
+                art = 0;
+            }
+        }
+        if (art && art->key != texture_key) {
+            texture_key = art->key;
+            art_texture = texture3d_get(art->key);
+        }
+        int use_art = art && art_texture && artmap_visibility(rn) > 0.2f;
+        float uv[3][2];
+        int front = 0;
+        if (use_art) {
+            front = artmap_faces_camera(rn);
+            for (int k = 0; k < 3; k++) {
+                artmap_project(art, p[k], rn, !front, &uv[k][0], &uv[k][1]);
+            }
+            // nothing of the image there (outside the picture): use a pattern instead
+            float cu = (uv[0][0] + uv[1][0] + uv[2][0]) / 3, cv = (uv[0][1] + uv[1][1] + uv[2][1]) / 3;
+            if (!texel_opaque(art_texture, cu, cv) && !texel_opaque(art_texture, uv[0][0], uv[0][1]) &&
+                !texel_opaque(art_texture, uv[1][0], uv[1][1]) && !texel_opaque(art_texture, uv[2][0], uv[2][1])) {
+                use_art = 0;
+            }
+        }
+        r3d_tvertex *out = use_art ? batch_reserve(c, art->key, src->double_sided, 3) :
+            batch_reserve(c, pattern_key(base[0], rn), src->double_sided, 3);
+        if (!out) {
+            return top;
+        }
+        for (int k = 0; k < 3; k++) {
+            out[k].x = p[k].x;
+            out[k].y = p[k].y;
+            out[k].z = p[k].z;
+            out[k].color = color_scale(base[k], light);
+            if (use_art) {
+                out[k].u = uv[k][0];
+                out[k].v = uv[k][1];
+                // the art has its own shading; the mirrored back is a little darker
+                out[k].light = front ? 1.0f : 0.84f;
+            } else {
+                pattern_uv(p[k], rn, &out[k].u, &out[k].v);
+                out[k].light = 1;
+            }
+        }
+    }
+    return top;
+}
+
+/** Adds one terrain triangle: game art projected straight down (vertical 0), or a pattern */
+static void emit_surface(chunk *c, vec3 a, vec3 b, vec3 d, color_t color, const art_projection *art,
+    int pattern)
+{
+    vec3 n = v3_normalize(v3_cross(v3_sub(b, a), v3_sub(d, a)));
+    float light = mesh_light_factor(n);
+    const r3d_texture *texture = art ? texture3d_get(art->key) : 0;
+    int key = texture ? art->key : TEXTURE3D_PATTERN | pattern;
+    r3d_tvertex *out = batch_reserve(c, key, 0, 3);
+    if (!out) {
+        return;
+    }
+    vec3 p[3] = { a, b, d };
+    // the art is shaded for flat ground already: only slopes get extra light or shade
+    float art_light = light / mesh_light_factor(v3(0, 1, 0));
+    for (int k = 0; k < 3; k++) {
+        out[k].x = p[k].x;
+        out[k].y = p[k].y;
+        out[k].z = p[k].z;
+        out[k].color = color_scale(color, light);
+        if (texture) {
+            artmap_project(art, p[k], n, 0, &out[k].u, &out[k].v);
+            out[k].light = art_light;
+        } else {
+            pattern_uv(p[k], n, &out[k].u, &out[k].v);
+            out[k].light = 1;
+        }
+    }
+}
+
+static unsigned int fit_key(int image_key, unsigned int signature, int vertex_count)
+{
+    unsigned int h = (unsigned int) image_key * 2654435761u;
+    h ^= signature * 40503u + (unsigned int) vertex_count * 97u;
+    return h ? h : 1;
+}
+
+/** Turn and height scale that make a model match its image, cached */
+static void fitted(const art_projection *art, const mesh *model, float dx, float dz, float pivot_x,
+    float pivot_z, int allowed_turns, unsigned int signature, int *turns, float *scale)
+{
+    unsigned int key = fit_key(art->key, signature, model->count);
+    unsigned int slot = key % FIT_CACHE_SIZE;
+    for (int probe = 0; probe < FIT_CACHE_SIZE; probe++) {
+        unsigned int i = (slot + probe) % FIT_CACHE_SIZE;
+        if (fit_cache.key[i] == key) {
+            *turns = fit_cache.turns[i];
+            *scale = fit_cache.scale[i];
+            return;
+        }
+        if (fit_cache.key[i] == 0) {
+            if (!artmap_fit(art, model, dx, dz, pivot_x, pivot_z, allowed_turns, turns, scale)) {
+                *turns = 0;
+                *scale = 1;
+            }
+            if (fit_cache.count < FIT_CACHE_SIZE * 3 / 4) {
+                fit_cache.key[i] = key;
+                fit_cache.turns[i] = (signed char) *turns;
+                fit_cache.scale[i] = *scale;
+                fit_cache.count++;
+            }
+            return;
+        }
+    }
+    *turns = 0;
+    *scale = 1;
+}
+
+static void reset_fit_cache(void)
+{
+    memset(&fit_cache, 0, sizeof(fit_cache));
+}
+
+static int is_group_origin(int ox, int oy, int size, int image_id)
+{
+    if (!inside(ox, oy) || !inside(ox + size - 1, oy + size - 1)) {
+        return 0;
+    }
+    // the footprint's draw tile is its left-most tile on screen; it carries the image
+    int tx, ty;
+    artmap_draw_tile(ox, oy, size, &tx, &ty);
+    int g = offset_of(tx, ty);
+    return map_property_is_draw_tile(g) && map_image_at(g) == image_id && map_property_multi_tile_size(g) == size;
+}
+
+/**
+ * Projection for the image on a tile. Buildings and multi-tile terrain images (large rocks,
+ * meadows, ramps) share one image over their footprint; a farm's crop tiles have their own.
+ */
+static int tile_art(int x, int y, float base, art_projection *art)
+{
+    int grid_offset = offset_of(x, y);
+    int image_id = map_image_at(grid_offset);
+    if (image_id <= 0) {
+        return 0;
+    }
+    int size = map_property_multi_tile_size(grid_offset);
+    if (size <= 1) {
+        return artmap_setup(art, image_id, x, y, 1, base);
+    }
+    // the tile knows where it is in its group
+    int ox = x - map_property_multi_tile_x(grid_offset);
+    int oy = y - map_property_multi_tile_y(grid_offset);
+    if (is_group_origin(ox, oy, size, image_id)) {
+        return artmap_setup(art, image_id, ox, oy, size, base);
+    }
+    for (int dy = 0; dy < size; dy++) {
+        for (int dx = 0; dx < size; dx++) {
+            if (is_group_origin(x - dx, y - dy, size, image_id)) {
+                return artmap_setup(art, image_id, x - dx, y - dy, size, base);
+            }
+        }
+    }
+    return artmap_setup(art, image_id, x, y, 1, base);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Terrain colours
 
@@ -253,22 +581,53 @@ static color_t skirt_color(int x, int y, int grid_offset)
 // ---------------------------------------------------------------------------------------------
 // Building the chunks
 
-static void add_terrain_tile(mesh *m, int x, int y)
+static int terrain_pattern(int grid_offset)
+{
+    int terrain = map_terrain_get(grid_offset);
+    if (terrain & TERRAIN_WATER) {
+        return PATTERN_WATER;
+    }
+    if (terrain & TERRAIN_ROAD) {
+        return map_property_is_plaza_or_earthquake(grid_offset) ? PATTERN_PAVING :
+            (scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_PAVING);
+    }
+    if (terrain & TERRAIN_BUILDING) {
+        return PATTERN_PAVING;
+    }
+    if (terrain & (TERRAIN_ELEVATION | TERRAIN_ROCK | TERRAIN_RUBBLE)) {
+        return PATTERN_ROCK;
+    }
+    if (terrain & TERRAIN_ACCESS_RAMP) {
+        return PATTERN_SAND;
+    }
+    return scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS;
+}
+
+static void add_terrain_tile(chunk *c, int x, int y)
 {
     int grid_offset = offset_of(x, y);
     tile_info *t = tile_at(x, y);
-    color_t c = terrain_color(x, y, grid_offset);
+    color_t color = terrain_color(x, y, grid_offset);
+    int pattern = terrain_pattern(grid_offset);
+    art_projection art;
+    // the ground under a building is hidden by its model: a pattern is enough there
+    int has_art = scene.art && !map_terrain_is(grid_offset, TERRAIN_BUILDING) &&
+        tile_art(x, y, 0, &art);
+    if (has_art) {
+        art.vertical = 0; // terrain art is drawn flat, whatever the height
+    }
+    const art_projection *top_art = has_art ? &art : 0;
     vec3 p0 = v3((float) x, t->corner[0], (float) y);
     vec3 p1 = v3((float) x + 1, t->corner[1], (float) y);
     vec3 p2 = v3((float) x + 1, t->corner[2], (float) y + 1);
     vec3 p3 = v3((float) x, t->corner[3], (float) y + 1);
     // counter-clockwise seen from above: p0, p3, p2, p1
     if (t->corner[0] == t->corner[2]) {
-        mesh_tri(m, p0, p3, p2, c);
-        mesh_tri(m, p0, p2, p1, c);
+        emit_surface(c, p0, p3, p2, color, top_art, pattern);
+        emit_surface(c, p0, p2, p1, color, top_art, pattern);
     } else {
-        mesh_tri(m, p0, p3, p1, c);
-        mesh_tri(m, p1, p3, p2, c);
+        emit_surface(c, p0, p3, p1, color, top_art, pattern);
+        emit_surface(c, p1, p3, p2, color, top_art, pattern);
     }
     // skirts down to lower neighbours
     static const int DX[4] = {0, 1, 0, -1};
@@ -281,6 +640,8 @@ static void add_terrain_tile(mesh *m, int x, int y)
     static const int NEIGHBOUR_B[4] = {2, 3, 0, 1};
     static const float CORNER_X[4] = {0, 1, 1, 0};
     static const float CORNER_Z[4] = {0, 0, 1, 1};
+    mesh *m = &scene.scratch;
+    mesh_clear(m);
     for (int side = 0; side < 4; side++) {
         int nx = x + DX[side], ny = y + DY[side];
         float ha = t->corner[EDGE_A[side]];
@@ -307,6 +668,11 @@ static void add_terrain_tile(mesh *m, int x, int y)
         vec3 inside_point = v3(x + 0.5f, (ha + la) / 2, y + 0.5f);
         mesh_quad_out(m, v3(ax, la, az), v3(bx, lb, bz), v3(bx, hb, bz), v3(ax, ha, az), inside_point,
             skirt_color(x, y, grid_offset));
+    }
+    int skirt_pattern = map_terrain_is(grid_offset, TERRAIN_WATER) ? PATTERN_WATER : PATTERN_ROCK;
+    for (int i = 0; i + 2 < m->count; i += 3) {
+        emit_surface(c, v3(m->v[i].x, m->v[i].y, m->v[i].z), v3(m->v[i + 1].x, m->v[i + 1].y, m->v[i + 1].z),
+            v3(m->v[i + 2].x, m->v[i + 2].y, m->v[i + 2].z), m->v[i].color, 0, skirt_pattern);
     }
 }
 
@@ -367,7 +733,7 @@ static void raise_top(int x, int y, float top)
     }
 }
 
-static void add_tile_features(mesh *dst, int x, int y)
+static void add_tile_features(chunk *c, int x, int y)
 {
     int grid_offset = offset_of(x, y);
     int terrain = map_terrain_get(grid_offset);
@@ -380,6 +746,8 @@ static void add_tile_features(mesh *dst, int x, int y)
     if (terrain & TERRAIN_BUILDING) {
         return; // buildings are added separately
     }
+    // how the art may be fitted: 0 = do not use the art, else the allowed turns
+    int fit = 0x1;
     if (map_is_bridge(grid_offset)) {
         int along_x = map_is_bridge(offset_of(x - 1, y)) || map_is_bridge(offset_of(x + 1, y)) ||
             (inside(x - 1, y) && map_terrain_is(offset_of(x - 1, y), TERRAIN_ROAD) &&
@@ -388,6 +756,7 @@ static void add_tile_features(mesh *dst, int x, int y)
         float deck = map_bridge_height(grid_offset) * PIXELS_TO_WORLD;
         model_bridge(m, along_x, sprite > 6, deck);
         feature_top = deck;
+        fit = 0;
     } else if (terrain & TERRAIN_WALL) {
         model_wall(m, connections(x, y, connects_wall));
         feature_top = 0.8f;
@@ -398,27 +767,41 @@ static void add_tile_features(mesh *dst, int x, int y)
     } else if (terrain & TERRAIN_TREE) {
         model_tree(m, 0.5f, 0.5f, scene.climate, seed);
         feature_top = 0.6f;
+        fit = 0xf;
     } else if (terrain & TERRAIN_ROCK) {
         model_rock(m, 0.5f, 0.5f, seed, (seed & 3) == 0);
         feature_top = 0.3f;
+        fit = 0xf;
     } else if (terrain & TERRAIN_SHRUB) {
         model_shrub(m, 0.5f, 0.5f, seed);
         feature_top = 0.15f;
+        fit = 0xf;
     } else if (terrain & TERRAIN_GARDEN) {
         model_garden(m, seed);
         feature_top = 0.3f;
+        fit = -1; // the art without fitting
+    } else if (scene.art) {
+        return; // rubble and plazas: the ground art shows them
     } else if (terrain & TERRAIN_RUBBLE) {
         model_rubble(m, 0.5f, 0.5f, seed);
     } else if ((terrain & TERRAIN_ROAD) && map_property_is_plaza_or_earthquake(grid_offset)) {
         model_plaza(m, seed);
     }
-    if (m->count) {
-        if (is_slope(grid_offset)) {
-            base = (t->corner[0] + t->corner[1] + t->corner[2] + t->corner[3]) / 4;
-        }
-        mesh_emit(dst, m, (float) x, base, (float) y, 0, 0, 0);
-        raise_top(x, y, base + feature_top);
+    if (!m->count) {
+        return;
     }
+    if (is_slope(grid_offset)) {
+        base = (t->corner[0] + t->corner[1] + t->corner[2] + t->corner[3]) / 4;
+    }
+    art_projection art;
+    int has_art = scene.art && fit && tile_art(x, y, base, &art) && art.size == 1;
+    int turns = 0;
+    float scale = 1;
+    if (has_art && fit > 0) {
+        fitted(&art, m, (float) x, (float) y, 0.5f, 0.5f, fit, (unsigned int) (terrain & 0xffff), &turns, &scale);
+    }
+    float top = emit_model(c, m, (float) x, base, (float) y, turns, 0.5f, 0.5f, scale, has_art ? &art : 0, 1);
+    raise_top(x, y, has_art ? top : base + feature_top);
 }
 
 static int chunk_of(int x, int y)
@@ -467,14 +850,46 @@ static void add_buildings(void)
             base = 0;
         }
         int turns = 0;
+        int allowed = 0x1;
         if (result == MODEL_ROTATABLE) {
             turns = (int) ((unsigned int) b->id * 2654435761u >> 28) & 3;
-            // farms and houses with yards look odd when turned on a slope: fine on flat land
+            allowed = 0xf;
         } else if (result >= MODEL_FIXED_TURNS) {
             turns = result - MODEL_FIXED_TURNS;
+            allowed = 1 << (turns & 3);
         }
-        mesh_emit(&c->geometry, m, (float) b->x, base, (float) b->y, turns, size / 2.0f, size / 2.0f);
-        float top = base + model_building_height(b);
+        float scale = 1;
+        static art_projection arts[MAX_BUILDING_TILES * MAX_BUILDING_TILES];
+        int has_art = 0;
+        int one_image = 1;
+        if (scene.art && size <= MAX_BUILDING_TILES) {
+            for (int dy = 0; dy < size; dy++) {
+                for (int dx = 0; dx < size; dx++) {
+                    art_projection *a = &arts[dy * size + dx];
+                    if (!tile_art(b->x + dx, b->y + dy, base, a)) {
+                        a->key = 0;
+                    } else {
+                        has_art = 1;
+                    }
+                    if (a->key != arts[0].key || a->size != size) {
+                        one_image = 0;
+                    }
+                }
+            }
+        }
+        if (has_art && one_image) {
+            // turn and stretch the model to match its picture
+            unsigned int signature = (unsigned int) b->type * 131u + (unsigned int) b->subtype.house_level;
+            int fit_turns = turns;
+            fitted(&arts[0], m, (float) b->x, (float) b->y, size / 2.0f, size / 2.0f, allowed, signature,
+                &fit_turns, &scale);
+            turns = fit_turns;
+        }
+        float top = emit_model(c, m, (float) b->x, base, (float) b->y, turns, size / 2.0f, size / 2.0f, scale,
+            has_art ? arts : 0, size);
+        if (!has_art) {
+            top = base + model_building_height(b);
+        }
         for (int dy = 0; dy < size; dy++) {
             for (int dx = 0; dx < size; dx++) {
                 raise_top(b->x + dx, b->y + dy, top);
@@ -487,8 +902,7 @@ static void build_chunk(int cx, int cy)
 {
     chunk *c = &scene.chunks[cy * scene.chunks_x + cx];
     mesh_clear(&c->geometry);
-    mesh *terrain = &scene.scratch;
-    mesh_clear(terrain);
+    clear_batches(c);
     int x0 = cx * CHUNK_SIZE, y0 = cy * CHUNK_SIZE;
     int x1 = x0 + CHUNK_SIZE, y1 = y0 + CHUNK_SIZE;
     if (x1 > scene.width) {
@@ -499,13 +913,12 @@ static void build_chunk(int cx, int cy)
     }
     for (int y = y0; y < y1; y++) {
         for (int x = x0; x < x1; x++) {
-            add_terrain_tile(terrain, x, y);
+            add_terrain_tile(c, x, y);
         }
     }
-    mesh_emit(&c->geometry, terrain, 0, 0, 0, 0, 0, 0);
     for (int y = y0; y < y1; y++) {
         for (int x = x0; x < x1; x++) {
-            add_tile_features(&c->geometry, x, y);
+            add_tile_features(c, x, y);
         }
     }
 }
@@ -523,6 +936,17 @@ static void update_chunk_bounds(chunk *c, int cx, int cy)
         if (v->z < lo.z) lo.z = v->z;
         if (v->z > hi.z) hi.z = v->z;
     }
+    for (int b = 0; b < c->batch_count; b++) {
+        for (int i = 0; i < c->batches[b].count; i++) {
+            const r3d_tvertex *v = &c->batches[b].v[i];
+            if (v->x < lo.x) lo.x = v->x;
+            if (v->x > hi.x) hi.x = v->x;
+            if (v->y < lo.y) lo.y = v->y;
+            if (v->y > hi.y) hi.y = v->y;
+            if (v->z < lo.z) lo.z = v->z;
+            if (v->z > hi.z) hi.z = v->z;
+        }
+    }
     if (lo.y > hi.y) {
         lo.y = 0;
         hi.y = 1;
@@ -536,6 +960,7 @@ static void update_chunk_bounds(chunk *c, int cx, int cy)
 static unsigned int compute_chunk_hash(int cx, int cy)
 {
     unsigned int h = 0x12345u + (unsigned int) scene.climate;
+    h = hash_combine(h, (unsigned int) (scene.art * 16 + scene.orientation));
     int x0 = cx * CHUNK_SIZE, y0 = cy * CHUNK_SIZE;
     for (int y = y0; y < y0 + CHUNK_SIZE && y < scene.height; y++) {
         for (int x = x0; x < x0 + CHUNK_SIZE && x < scene.width; x++) {
@@ -603,6 +1028,19 @@ void scene3d_update(void)
     }
     time_millis now = time_get_millis();
     int climate = scenario_property_climate();
+    int art = scene.use_art && texture3d_art_enabled();
+    int orientation = city_view_orientation();
+    if (art != scene.art || orientation != scene.orientation || climate != scene.climate) {
+        // other pictures: the fits and the textures made from them are stale
+        scene.art = art;
+        scene.orientation = orientation;
+        artmap_set_orientation(orientation);
+        reset_fit_cache();
+        scene.force_rebuild = 1;
+        if (climate != scene.climate) {
+            texture3d_flush();
+        }
+    }
     int resized = width != scene.width || height != scene.height || climate != scene.climate;
     if (!resized && !scene.force_rebuild && scene.last_check && now - scene.last_check < CHECK_INTERVAL_MILLIS &&
         now >= scene.last_check) {
@@ -760,9 +1198,96 @@ static void figure_world_position(const figure *f, float *out_x, float *out_y, f
     *out_z = z;
 }
 
-static void draw_figure(const figure *f)
+// pixels of the game's figure art per world unit: across (60 pixels per tile diagonal) and up
+#define SPRITE_PIXELS_ACROSS 42.43f
+#define SPRITE_PIXELS_UP 36.74f
+#define SPRITE_SCALE 0.8f
+
+/**
+ * Draws one of the game's figure pictures standing at a world position, facing the eye. The
+ * picture's own anchor (where the game puts the figure's feet) is put on the position.
+ */
+static int draw_sprite(int key, int is_enemy, vec3 position, vec3 eye)
+{
+    int texture_key = is_enemy ? (TEXTURE3D_ENEMY | key) : key;
+    const r3d_texture *texture = texture3d_get(texture_key);
+    const image *img = is_enemy ? image_get_enemy(key) : image_get(key);
+    if (!texture || !img) {
+        return 0;
+    }
+    vec3 to_eye = v3_sub(eye, position);
+    vec3 flat = v3(to_eye.x, 0, to_eye.z);
+    if (v3_dot(flat, flat) < 1e-6f) {
+        flat = v3(1, 0, 0);
+    }
+    vec3 right = v3_normalize(v3_cross(v3(0, 1, 0), flat));
+    // stand mostly upright, leaning back a little towards a camera that looks down
+    vec3 facing = v3_normalize(to_eye);
+    vec3 up = v3_normalize(v3_add(v3(0, 1, 0), v3_cross(facing, right)));
+    float sx = SPRITE_SCALE / SPRITE_PIXELS_ACROSS, sy = SPRITE_SCALE / SPRITE_PIXELS_UP;
+    float left = -img->sprite_offset_x * sx, right_edge = (texture->width - img->sprite_offset_x) * sx;
+    float bottom = (img->sprite_offset_y - texture->height) * sy, top = img->sprite_offset_y * sy;
+    vec3 corner[4];
+    float cu[4] = { 0, (float) texture->width, (float) texture->width, 0 };
+    float cv[4] = { (float) texture->height, (float) texture->height, 0, 0 };
+    float ox[4] = { left, right_edge, right_edge, left };
+    float oy[4] = { bottom, bottom, top, top };
+    for (int k = 0; k < 4; k++) {
+        corner[k] = v3_add(position, v3_add(v3_scale(right, ox[k]), v3_scale(up, oy[k])));
+    }
+    static const int ORDER[6] = { 0, 1, 2, 0, 2, 3 };
+    r3d_tvertex v[6];
+    for (int i = 0; i < 6; i++) {
+        int k = ORDER[i];
+        v[i].x = corner[k].x;
+        v[i].y = corner[k].y;
+        v[i].z = corner[k].z;
+        v[i].u = cu[k];
+        v[i].v = cv[k];
+        v[i].color = 0;
+        v[i].light = 1;
+    }
+    r3d_draw_textured(v, 6, texture, R3D_TEXTURE_ALPHA_TEST, 0, 0, 0, 0, 1);
+    return 1;
+}
+
+/** The frame of a picture with 8 directions as seen from the eye instead of the 2D map */
+static int turned_image(int image_id, int direction, vec3 position, vec3 eye)
+{
+    // the 2D map at orientation o looks along -3pi/4 + o * pi/4 (o in eighths)
+    float look = atan2f(position.z - eye.z, position.x - eye.x);
+    int eighths = (int) floorf((look + (float) (M_PI * 3 / 4)) / (float) (M_PI / 4) + 0.5f);
+    int view = ((eighths % 8) + 8) % 8;
+    int old_dir = (direction - city_view_orientation() + 16) & 7;
+    int new_dir = (direction - view + 16) & 7;
+    return image_id - old_dir + new_dir;
+}
+
+static int draw_figure_art(const figure *f, vec3 eye)
+{
+    if (!f->image_id) {
+        return 0;
+    }
+    float x, y, z;
+    figure_world_position(f, &x, &y, &z);
+    vec3 position = v3(x, y, z);
+    int directional = f->direction < 8 && f->action_state != FIGURE_ACTION_149_CORPSE;
+    int image_id = directional ? turned_image(f->image_id, f->direction, position, eye) : f->image_id;
+    if (f->cart_image_id && f->cart_image_id != f->image_id && directional) {
+        // the cart goes in front of or behind its pusher, along the way it moves
+        float yaw = (float) ((f->direction - 2) * M_PI / 4);
+        vec3 cart = v3(x + cosf(yaw) * 0.32f, y, z + sinf(yaw) * 0.32f);
+        draw_sprite(turned_image(f->cart_image_id, f->direction, position, eye), 0, cart, eye);
+    }
+    return draw_sprite(image_id, f->is_enemy_image, position, eye);
+}
+
+static void draw_figure(const figure *f, vec3 eye)
 {
     if (f->is_ghost && !f->height_adjusted_ticks) {
+        return;
+    }
+    if (scene.art && draw_figure_art(f, eye)) {
         return;
     }
     int dir = figure_direction(f);
@@ -794,7 +1319,7 @@ int scene3d_figure_position(int figure_id, vec3 *position, float *yaw)
     return 1;
 }
 
-static void draw_chunk_dynamic(int cx, int cy, int draw_figures, int phase)
+static void draw_chunk_dynamic(int cx, int cy, int draw_figures, int phase, vec3 eye)
 {
     int x0 = cx * CHUNK_SIZE, y0 = cy * CHUNK_SIZE;
     for (int y = y0; y < y0 + CHUNK_SIZE && y < scene.height; y++) {
@@ -805,7 +1330,7 @@ static void draw_chunk_dynamic(int cx, int cy, int draw_figures, int phase)
                 int guard = 0;
                 while (figure_id > 0 && guard++ < 100) {
                     figure *f = figure_get(figure_id);
-                    draw_figure(f);
+                    draw_figure(f, eye);
                     if (figure_id == f->next_figure_id_on_same_tile) {
                         break;
                     }
@@ -850,7 +1375,7 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
         for (int cx = 0; cx < scene.chunks_x; cx++) {
             int index = cy * scene.chunks_x + cx;
             chunk *c = &scene.chunks[index];
-            if (!c->valid || !c->geometry.count) {
+            if (!c->valid || (!c->geometry.count && !c->batch_count)) {
                 continue;
             }
             // distance from the eye to the box
@@ -873,11 +1398,20 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
     int phase = (int) (time_get_millis() / 60);
     for (int i = 0; i < count; i++) {
         chunk *c = &scene.chunks[order[i].index];
-        r3d_draw(c->geometry.v, c->geometry.count, 0, 0, 0, 0, 0);
+        if (c->geometry.count) {
+            r3d_draw(c->geometry.v, c->geometry.count, 0, 0, 0, 0, 0);
+        }
+        for (int b = 0; b < c->batch_count; b++) {
+            const batch *tb = &c->batches[b];
+            if (tb->count) {
+                r3d_draw_textured(tb->v, tb->count, texture3d_get(tb->key), R3D_TEXTURE_FALLBACK, 0, 0, 0, 0,
+                    tb->double_sided);
+            }
+        }
         int cx = order[i].index % scene.chunks_x;
         int cy = order[i].index / scene.chunks_x;
         // walkers far away are too small to see
-        draw_chunk_dynamic(cx, cy, draw_figures && order[i].distance < 70, phase);
+        draw_chunk_dynamic(cx, cy, draw_figures && order[i].distance < 70, phase, eye);
     }
     r3d_draw(scene.border.v, scene.border.count, 0, 0, 0, 0, 0);
 }
@@ -967,6 +1501,9 @@ int scene3d_static_triangle_count(void)
     int total = 0;
     for (int i = 0; i < scene.chunks_x * scene.chunks_y; i++) {
         total += scene.chunks[i].geometry.count / 3;
+        for (int b = 0; b < scene.chunks[i].batch_count; b++) {
+            total += scene.chunks[i].batches[b].count / 3;
+        }
     }
     return total;
 }
@@ -975,6 +1512,7 @@ void scene3d_free(void)
 {
     for (int i = 0; i < MAX_CHUNKS_PER_SIDE * MAX_CHUNKS_PER_SIDE; i++) {
         mesh_free(&scene.chunks[i].geometry);
+        free_batches(&scene.chunks[i]);
         scene.chunks[i].valid = 0;
     }
     mesh_free(&scene.scratch);
@@ -987,4 +1525,19 @@ void scene3d_free(void)
     figure_cache.count = 0;
     scene.width = scene.height = 0;
     scene.border_width = scene.border_height = 0;
+    reset_fit_cache();
+    texture3d_free();
+}
+
+void scene3d_set_use_art(int use_art)
+{
+    if (scene.use_art != !!use_art) {
+        scene.use_art = !!use_art;
+        scene.last_check = 0;
+    }
+}
+
+int scene3d_uses_art(void)
+{
+    return scene.art;
 }

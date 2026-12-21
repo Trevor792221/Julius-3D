@@ -117,6 +117,36 @@ add_executable(zoomtest
 add_executable(render3dtest
     render3d/render3d_test.c
     stub/image.c
+    stub/image_draw.c
+    stub/input.c
+    stub/lang.c
+    stub/log.c
+    stub/model.c
+    stub/sound_device.c
+    stub/ui.c
+    stub/video.c
+    ${PROJECT_SOURCE_DIR}/src/platform/file_manager.c
+    ${TEST_CORE_FILES}
+    ${TEST_BUILDING_FILES}
+    ${CITY_FILES}
+    ${EMPIRE_FILES}
+    ${FIGURE_FILES}
+    ${FIGURETYPE_FILES}
+    ${GAME_FILES}
+    ${MAP_FILES}
+    ${SCENARIO_FILES}
+    ${SOUND_FILES}
+    ${EDITOR_FILES}
+    ${RENDER3D_FILES}
+)
+
+# Same checks with the real Caesar III images (needs the game files: render3dart <data dir> ...)
+add_executable(render3dart
+    render3d/render3d_test.c
+    stub/graphics_system.c
+    ${PROJECT_SOURCE_DIR}/src/core/image.c
+    ${PROJECT_SOURCE_DIR}/src/graphics/graphics.c
+    ${PROJECT_SOURCE_DIR}/src/graphics/image.c
     stub/input.c
     stub/lang.c
     stub/log.c
@@ -142,7 +172,9 @@ add_executable(render3dtest
 if (UNIX)
     target_link_libraries(zoomtest m)
     target_link_libraries(render3dtest m)
+    target_link_libraries(render3dart m)
 endif()
+target_compile_definitions(render3dart PRIVATE RENDER3D_ART=1)
 
 file(COPY data/c3.emp DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 file(COPY data/c32.emp DESTINATION ${CMAKE_CURRENT_BINARY_DIR})

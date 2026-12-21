@@ -47,6 +47,12 @@ int scene3d_figure_position(int figure_id, vec3 *position, float *yaw);
 /** Frees all memory */
 void scene3d_free(void);
 
+/** Whether to paint the models with the game's own pictures (default) or plain colours */
+void scene3d_set_use_art(int use_art);
+
+/** Whether the game's pictures are in use now */
+int scene3d_uses_art(void);
+
 /** Number of triangles in the static geometry (for testing) */
 int scene3d_static_triangle_count(void);
 

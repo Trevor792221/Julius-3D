@@ -568,13 +568,19 @@ static void farm(mesh *m, const building *b)
         growth = 0;
     }
     unsigned int seed = (unsigned int) b->id;
-    // farmhouse on the first tile
-    house_block(m, 0.1f, 0.1f, 0.9f, 0.9f, 0, 0.32f, MUDBRICK, THATCH, ROOF_GABLE_X, 0.2f);
-    mesh_box(m, 0.5f, 0, 0.9f, 0.95f, 0.08f, 1.0f, WOOD, WOOD);
-    // fields on the other tiles
+    // the farmstead fills the 2x2 corner, as in the game: house, barn, yard and fence
+    mesh_flat(m, 0.06f, 0.06f, 1.94f, 1.94f, 0.01f, DIRT);
+    house_block(m, 0.15f, 0.15f, 1.25f, 0.95f, 0, 0.36f, MUDBRICK, THATCH, ROOF_GABLE_X, 0.26f);
+    add_windows(m, 0.15f, 0.15f, 1.25f, 0.95f, 0, 1, 0.36f, 0.35f);
+    house_block(m, 1.3f, 0.2f, 1.85f, 1.15f, 0, 0.3f, WOOD, THATCH, ROOF_GABLE_Z, 0.2f);
+    mesh_box(m, 0.1f, 0, 1.88f, 1.9f, 0.12f, 1.92f, WOOD, WOOD);
+    mesh_box(m, 1.88f, 0, 1.25f, 1.92f, 0.12f, 1.9f, WOOD, WOOD);
+    mesh_cylinder(m, 0.45f, 1.45f, 0.14f, 0, 0.12f, 8, 0x9a948a, 0x3f6f9a);  // well
+    mesh_box_c(m, 1.2f, 1.5f, 0.12f, 0.08f, 0, 0.1f, WOOD_DARK, THATCH); // hay
+    // fields on the other five tiles
     for (int ty = 0; ty < 3; ty++) {
         for (int tx = 0; tx < 3; tx++) {
-            if (tx == 0 && ty == 0) {
+            if (tx < 2 && ty < 2) {
                 continue;
             }
             float x0 = tx + 0.04f, z0 = ty + 0.04f, x1 = tx + 0.96f, z1 = ty + 0.96f;

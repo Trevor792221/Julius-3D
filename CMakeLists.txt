@@ -489,11 +489,13 @@ set(GRAPHICS_FILES
     ${PROJECT_SOURCE_DIR}/src/graphics/window.c
 )
 set(RENDER3D_FILES
+    ${PROJECT_SOURCE_DIR}/src/render3d/artmap.c
     ${PROJECT_SOURCE_DIR}/src/render3d/camera.c
     ${PROJECT_SOURCE_DIR}/src/render3d/mesh.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models.c
     ${PROJECT_SOURCE_DIR}/src/render3d/raster.c
     ${PROJECT_SOURCE_DIR}/src/render3d/scene.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/texture.c
     ${PROJECT_SOURCE_DIR}/src/render3d/view3d.c
 )
 

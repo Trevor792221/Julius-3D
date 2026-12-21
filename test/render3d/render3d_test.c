@@ -1,6 +1,8 @@
 // Automated checks for the 3D view (src/render3d).
 // Loads real saved games, builds the 3D scene and renders it from several cameras.
 // Usage: render3dtest [save file] [output directory for .ppm pictures] [width] [height]
+//        render3dart <Caesar III data directory> [save file] [output directory] [width] [height]
+// render3dart is built with the real image code and draws the 3D view with the game's own art.
 
 #include "building/building.h"
 #include "core/time.h"
@@ -13,12 +15,20 @@
 #include "render3d/camera.h"
 #include "render3d/raster.h"
 #include "render3d/scene.h"
+#include "render3d/texture.h"
 #include "render3d/view3d.h"
+#include "core/image.h"
+#include "map/image.h"
+#include "map/terrain.h"
+#include "map/property.h"
+#include "platform/file_manager.h"
+#include "scenario/property.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 static int failures;
 static int checks;
@@ -86,6 +96,48 @@ static void render(const char *dir, const char *name, const camera3d *camera, co
     write_ppm(dir, name, pixels, width, height);
 }
 
+
+#ifdef RENDER3D_ART
+/** Checks that the game's pictures became textures, and writes the generated patterns */
+static void check_art(const char *dir)
+{
+    int map_width, map_height, made = 0, tried = 0;
+    scene3d_map_size(&map_width, &map_height);
+    for (int y = 0; y < map_height; y += 7) {
+        for (int x = 0; x < map_width; x += 7) {
+            int id = map_image_at(map_grid_offset(x, y));
+            texture3d_info info;
+            if (id > 0) {
+                tried++;
+                made += texture3d_info_get(id, &info) && texture3d_get(id) != 0;
+            }
+        }
+    }
+    CHECK(tried > 0 && made == tried, "map pictures became textures (%d of %d)", made, tried);
+    printf("  textures use %d pixels\n", texture3d_pixels_in_use());
+    if (!dir) {
+        return;
+    }
+    // all patterns side by side
+    const int size = 64;
+    color_t *sheet = calloc((size_t) size * PATTERN_COUNT * size, sizeof(color_t));
+    if (!sheet) {
+        return;
+    }
+    for (int p = 0; p < PATTERN_COUNT; p++) {
+        const r3d_texture *t = texture3d_get(TEXTURE3D_PATTERN | p);
+        for (int y = 0; t && y < size && y < t->height; y++) {
+            for (int x = 0; x < size && x < t->width; x++) {
+                int level = (int) (t->pixels[y * t->width + x] & 0xff);
+                sheet[y * size * PATTERN_COUNT + p * size + x] = (color_t) (level * 0x10101);
+            }
+        }
+    }
+    write_ppm(dir, "patterns", sheet, size * PATTERN_COUNT, size);
+    free(sheet);
+}
+#endif
+
 static void test_save(const char *file, const char *dir, int width, int height)
 {
     time_set_millis(0);
@@ -119,6 +171,11 @@ static void test_save(const char *file, const char *dir, int width, int height)
         }
     }
     printf("  %d elevated tiles, highest level %d\n", elevated, max_elevation);
+#ifdef RENDER3D_ART
+    if (1) {
+        check_art(dir);
+    }
+#endif
     int triangles = scene3d_static_triangle_count();
     CHECK(triangles > map_width * map_height, "static scene has %d triangles", triangles);
 
@@ -220,7 +277,7 @@ static void test_save(const char *file, const char *dir, int width, int height)
     }
     CHECK(scene3d_is_walkable((int) camera.street_x, (int) camera.street_z),
         "street walking stays on walkable tiles (moved %.1f tiles)",
-        sqrtf((camera.street_x - before_x) * (camera.street_x - before_x) +
+        (double) sqrtf((camera.street_x - before_x) * (camera.street_x - before_x) +
             (camera.street_z - before_z) * (camera.street_z - before_z)));
 
     // picking: a ray straight down hits the tile below
@@ -244,8 +301,57 @@ static void test_save(const char *file, const char *dir, int width, int height)
     free(pixels);
 }
 
+#ifdef RENDER3D_ART
+static void absolute_path(const char *file, char *out, size_t size)
+{
+    if (file[0] == '/') {
+        snprintf(out, size, "%s", file);
+        return;
+    }
+    char cwd[1024];
+    if (!getcwd(cwd, sizeof(cwd))) {
+        cwd[0] = 0;
+    }
+    snprintf(out, size, "%s/%s", cwd, file);
+}
+#endif
+
 int main(int argc, char **argv)
 {
+#ifdef RENDER3D_ART
+    // first argument: the Caesar III folder; the game's images are loaded from there
+    if (argc < 2) {
+        printf("Usage: %s <Caesar III data directory> [save] [output dir] [width] [height]\n", argv[0]);
+        return 1;
+    }
+    char saves[2][1024];
+    absolute_path(argc > 2 ? argv[2] : "brugle-massilia-start.sav", saves[0], sizeof(saves[0]));
+    absolute_path("edge-start.sav", saves[1], sizeof(saves[1]));
+    char out_dir[1024];
+    const char *dir = 0;
+    if (argc > 3) {
+        absolute_path(argv[3], out_dir, sizeof(out_dir));
+        dir = out_dir;
+    }
+    // as the game does at startup: buildings whose picture depends on the map orientation
+    // get their image ids when a save is loaded, before its own climate is loaded
+    if (!platform_file_manager_set_base_path(argv[1]) || !image_init() ||
+        !image_load_climate(CLIMATE_CENTRAL, 0, 1)) {
+        printf("Unable to use the game files in %s\n", argv[1]);
+        return 1;
+    }
+    texture3d_set_art_enabled(1);
+    argc -= 1;
+    argv += 1;
+    int width = argc > 3 ? atoi(argv[3]) : 480;
+    int height = argc > 4 ? atoi(argv[4]) : 320;
+    if (argc > 1) {
+        test_save(saves[0], dir, width, height);
+    } else {
+        test_save(saves[0], dir, width, height);
+        test_save(saves[1], dir, width, height);
+    }
+#else
     const char *dir = argc > 2 ? argv[2] : 0;
     int width = argc > 3 ? atoi(argv[3]) : 480;
     int height = argc > 4 ? atoi(argv[4]) : 320;
@@ -255,6 +361,7 @@ int main(int argc, char **argv)
         test_save("brugle-massilia-start.sav", dir, width, height);
         test_save("edge-start.sav", dir, width, height);
     }
+#endif
     scene3d_free();
     r3d_free();
     printf("%d checks, %d failures\n", checks, failures);

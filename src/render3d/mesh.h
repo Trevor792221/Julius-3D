@@ -78,6 +78,9 @@ void mesh_append(mesh *dst, const mesh *src, float dx, float dy, float dz);
 /** Same as mesh_emit for an arbitrary turn (radians) around the origin of src */
 void mesh_emit_yaw(mesh *dst, const mesh *src, float dx, float dy, float dz, float yaw);
 
+/** Brightness the sun gives a face with the given normal (about 0.5 to 1.1) */
+float mesh_light_factor(vec3 normal);
+
 /** Lit colour of a face with the given normal */
 color_t mesh_light(color_t color, vec3 normal);
 

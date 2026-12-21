@@ -113,7 +113,7 @@ color_t color_vary(color_t c, unsigned int seed, float amount)
         (color_t) clamp255((c & 0xff) * f);
 }
 
-color_t mesh_light(color_t color, vec3 normal)
+float mesh_light_factor(vec3 normal)
 {
     float d = v3_dot(normal, sun_direction());
     if (d < 0) {
@@ -123,7 +123,12 @@ color_t mesh_light(color_t color, vec3 normal)
     if (normal.y < 0) {
         f += normal.y * 0.15f; // faces pointing down are a bit darker
     }
-    return color_scale(color, f);
+    return f;
+}
+
+color_t mesh_light(color_t color, vec3 normal)
+{
+    return color_scale(color, mesh_light_factor(normal));
 }
 
 static void push(mesh *m, vec3 a, vec3 b, vec3 c, color_t ca, color_t cb, color_t cc, vec3 normal)
