@@ -214,6 +214,26 @@ static void test_save(const char *file, const char *dir, int width, int height)
 
     camera3d camera;
     double fraction;
+    if (getenv("RENDER3D_ANGLES")) {
+        // close-ups of the smallest house from every side: for looking at, no checks
+        int best = 0;
+        for (int i = 1; i <= building_get_highest_id(); i++) {
+            building *b = building_get(i);
+            if (b->state == BUILDING_STATE_IN_USE && b->house_size && b->house_population > 0 &&
+                (!best || b->subtype.house_level < building_get(best)->subtype.house_level)) {
+                best = i;
+            }
+        }
+        float hx = best ? building_get(best)->x + 1.0f : cx, hz = best ? building_get(best)->y + 1.0f : cz;
+        for (int i = 0; i < 16; i++) {
+            camera3d_init(&camera, hx, hz, (float) (i % 8) * (float) M_PI / 4);
+            camera.distance = 7;
+            camera.orbit_pitch = i < 8 ? 0.95f : 0.45f;
+            camera3d_clamp(&camera, map_width, map_height);
+            snprintf(name, sizeof(name), "%s-angle%02d", stem, i);
+            render(dir, name, &camera, pixels, width, height, &fraction);
+        }
+    }
     // four orbit angles
     for (int i = 0; i < 4; i++) {
         camera3d_init(&camera, cx, cz, (float) (-M_PI * 3 / 4 + i * M_PI / 2 + 0.3));
@@ -345,6 +365,7 @@ int main(int argc, char **argv)
         return 1;
     }
     texture3d_set_art_enabled(1);
+    scene3d_set_use_art(1); // the game's pictures on the ground: the "Art" look
     argc -= 1;
     argv += 1;
     int width = argc > 3 ? atoi(argv[3]) : 480;

@@ -375,6 +375,51 @@ static void raster_triangle(const screen_vertex *v0, const screen_vertex *v1, co
 
 #define SPAN 16
 
+static inline color_t blend_rgb(color_t a, color_t b, unsigned int w)
+{
+    unsigned int iw = 256 - w;
+    unsigned int rb = (((a & 0xff00ffu) * iw + (b & 0xff00ffu) * w) >> 8) & 0xff00ffu;
+    unsigned int g = (((a & 0x00ff00u) * iw + (b & 0x00ff00u) * w) >> 8) & 0x00ff00u;
+    return rb | g;
+}
+
+/**
+ * Bilinear lookup at 16.16 texel coordinates. Patterns (wrap) only keep a brightness in the
+ * lowest byte; pictures blend their colours where all four texels are opaque, and take the
+ * nearest texel at their see-through edges.
+ */
+static inline color_t bilinear_texel(const color_t *texels, int tw, int th, int umask, int vmask, int wrap,
+    int u, int v)
+{
+    int su = u - 0x8000, sv = v - 0x8000;
+    int u0 = su >> 16, v0 = sv >> 16;
+    unsigned int fu = (unsigned int) (su >> 8) & 0xff, fv = (unsigned int) (sv >> 8) & 0xff;
+    int u1 = u0 + 1, v1 = v0 + 1;
+    if (wrap) {
+        u0 &= umask;
+        u1 &= umask;
+        v0 &= vmask;
+        v1 &= vmask;
+    } else {
+        u0 = u0 < 0 ? 0 : (u0 >= tw ? tw - 1 : u0);
+        u1 = u1 < 0 ? 0 : (u1 >= tw ? tw - 1 : u1);
+        v0 = v0 < 0 ? 0 : (v0 >= th ? th - 1 : v0);
+        v1 = v1 < 0 ? 0 : (v1 >= th ? th - 1 : v1);
+    }
+    color_t t00 = texels[v0 * tw + u0], t10 = texels[v0 * tw + u1];
+    color_t t01 = texels[v1 * tw + u0], t11 = texels[v1 * tw + u1];
+    if (wrap) {
+        unsigned int top = (t00 & 0xff) * (256 - fu) + (t10 & 0xff) * fu;
+        unsigned int bottom = (t01 & 0xff) * (256 - fu) + (t11 & 0xff) * fu;
+        return ((top * (256 - fv) + bottom * fv) >> 16) & 0xff;
+    }
+    if (!((t00 >> 24) && (t10 >> 24) && (t01 >> 24) && (t11 >> 24))) {
+        int nu = fu < 128 ? u0 : u1, nv = fv < 128 ? v0 : v1;
+        return texels[nv * tw + nu];
+    }
+    return 0xff000000u | blend_rgb(blend_rgb(t00, t10, fu), blend_rgb(t01, t11, fu), fv);
+}
+
 static void raster_triangle_textured(const screen_vertex *v0, const screen_vertex *v1, const screen_vertex *v2)
 {
     const r3d_texture *tex = current.texture;
@@ -517,8 +562,6 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
             sy0 = syw / iw0;
             sz0 = szw / iw0;
         }
-        // magnified textures: dither the texel lookup, which looks almost like bilinear filtering
-        int dither_row = (y & 1) ? 0x8000 : 0;
         int have_shade = 0, last_shade = 256;
         for (int i = 0; i < count; ) {
             int n = count - i < SPAN ? count - i : SPAN;
@@ -528,7 +571,8 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
             int u = (int) (u0 * 65536.0f), v = (int) (v0 * 65536.0f);
             int du = (int) ((u1 - u0) * 65536.0f) / n;
             int dv = (int) ((v1 - v0) * 65536.0f) / n;
-            int dither = du < 0xa000 && du > -0xa000 && dv < 0xa000 && dv > -0xa000;
+            // magnified textures (less than a texel a pixel): blend the four nearest texels
+            int smooth = du < 0xc000 && du > -0xc000 && dv < 0xc000 && dv > -0xc000;
             float sx1 = 0, sy1 = 0, sz1 = 0;
             if (shadows) {
                 sxw += dsxdx * n;
@@ -565,23 +609,20 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
             }
             for (int k = 0; k < n; k++, i++) {
                 if (z > depth[i]) {
-                    int tu, tv;
-                    if (dither) {
-                        int o = ((xs + i) & 1) ? 0x8000 : 0;
-                        tu = (u + (o ^ dither_row) - 0x4000) >> 16;
-                        tv = (v + o - 0x4000) >> 16;
+                    color_t texel;
+                    if (smooth) {
+                        texel = bilinear_texel(texels, tw, th, umask, vmask, wrap, u, v);
                     } else {
-                        tu = u >> 16;
-                        tv = v >> 16;
+                        int tu = u >> 16, tv = v >> 16;
+                        if (wrap) {
+                            tu &= umask;
+                            tv &= vmask;
+                        } else {
+                            tu = tu < 0 ? 0 : (tu >= tw ? tw - 1 : tu);
+                            tv = tv < 0 ? 0 : (tv >= th ? th - 1 : tv);
+                        }
+                        texel = texels[tv * tw + tu];
                     }
-                    if (wrap) {
-                        tu &= umask;
-                        tv &= vmask;
-                    } else {
-                        tu = tu < 0 ? 0 : (tu >= tw ? tw - 1 : tu);
-                        tv = tv < 0 ? 0 : (tv >= th ? th - 1 : tv);
-                    }
-                    color_t texel = texels[tv * tw + tu];
                     int cr, cg, cb;
                     if (wrap) {
                         int k2 = (int) (texel & 0xff); // brightness, 128 = unchanged

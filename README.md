@@ -68,15 +68,12 @@ and onto each other, corners and narrow streets get darker (ambient occlusion), 
 glowing sun and drifting clouds. Far away the engine draws simpler copies of the models, so large
 cities stay smooth.
 
-**The game's own art on the models.** The 3D view paints the models with the pictures from your
-own Caesar III files, the same ones the 2D map shows. Each picture was drawn from one fixed
-camera, so the engine projects it back along that camera onto the model, and turns and stretches
-each model until its outline matches its picture. Sides the original art never shows (the backs of
-buildings, surfaces seen edge-on, the cliffs under hills) get a mirrored copy of the front or a
-texture generated in code (plaster, bricks, roof tiles, stone, wood, grass, water and more).
-Walkers, carts and enemies are drawn with their original sprites, turned to the frame that matches
-the 3D viewing angle. The **Art/Plain** button switches to plain colours with the generated
-textures only.
+**Plain and Art looks.** By default the models and the ground are painted with textures generated
+in code (plaster, bricks, roof tiles, stone, wood, grass, water and more), which look right from
+every side. The **Art/Plain** button switches the ground (grass, roads, plazas, water, coast) to the
+pictures from your own Caesar III files, the same ones the 2D map shows; the buildings, trees and
+walkers stay 3D models, because the original pictures were drawn from one fixed camera and smear
+when wrapped around a model seen from another angle.
 
 No game files are part of this repository or its builds: the pictures are read at run time from
 the Caesar III folder you point Julius to, exactly like the 2D game does.
@@ -97,12 +94,11 @@ screen. Press F10 again, or the **2D map** button, to go back to the normal map 
   and click, or drag for roads, walls and aqueducts, to build in 3D. Right-click or Esc cancels.
 - **Sharp/Fast** switches between full and half resolution. On slow devices it switches to Fast
   by itself.
-- **Art/Plain** switches between the game's own pictures and plain colours.
+- **Art/Plain** switches the ground between the game's own pictures and the generated textures.
 
 Limits of the beta: overlays (fire, damage, water...) are only drawn on the 2D map, there is no
-see-through preview of a building before you place it (only its outline), the original pictures
-look blocky close up in street view because they are small, and where a model's shape differs a
-lot from its picture (round arenas, for example) the art is stretched. Builds of this branch are published as the separate
+see-through preview of a building before you place it (only its outline), and in the Art look the
+original ground pictures look soft close up in street view because they are small. Builds of this branch are published as the separate
 pre-release **"Julius 3D beta (latest build)"** (tag `3d-beta-latest`), so they never replace the
 regular trainer downloads. The APK uses the same app id as the trainer, so it installs over it.
 

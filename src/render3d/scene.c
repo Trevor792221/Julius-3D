@@ -3,6 +3,7 @@
 #include "building/building.h"
 #include "city/view.h"
 #include "core/image.h"
+#include "core/image_group.h"
 #include "core/time.h"
 #include "figure/action.h"
 #include "figure/figure.h"
@@ -13,6 +14,7 @@
 #include "map/figure.h"
 #include "map/grid.h"
 #include "map/image.h"
+#include "map/random.h"
 #include "map/property.h"
 #include "map/sprite.h"
 #include "map/terrain.h"
@@ -84,7 +86,7 @@ static struct {
     int use_art;      // the player's choice: game art or plain models
     int art;          // game art is used now
     int orientation;  // 2D map orientation the art was drawn for
-} scene = { .use_art = 1 };
+} scene = { .use_art = 0 }; // the generated textures look right from every side: the default
 
 // for scene3d_draw_mesh
 static chunk preview_chunk;
@@ -509,6 +511,14 @@ static int is_group_origin(int ox, int oy, int size, int image_id)
  * Projection for the image on a tile. Buildings and multi-tile terrain images (large rocks,
  * meadows, ramps) share one image over their footprint; a farm's crop tiles have their own.
  */
+/**
+ * The game's pictures projected onto the 3D models. Off: each picture was drawn from one fixed
+ * camera and rarely matches the shape of a detailed model, so from most angles it smeared into
+ * a mess. The pictures stay on the flat ground (grass, roads, plazas, water) and on the walkers;
+ * the models are painted with the generated textures.
+ */
+#define ART_ON_MODELS 0
+
 static int tile_art(int x, int y, float base, art_projection *art)
 {
     int grid_offset = offset_of(x, y);
@@ -548,6 +558,12 @@ static color_t grass_color(void)
     }
 }
 
+static int is_house_tile(int grid_offset)
+{
+    int building_id = map_building_at(grid_offset);
+    return building_id && building_get(building_id)->house_size > 0;
+}
+
 static int water_has_land_near(int x, int y)
 {
     for (int dy = -1; dy <= 1; dy++) {
@@ -579,6 +595,10 @@ static color_t terrain_color(int x, int y, int grid_offset)
         return color_vary(c, seed, 0.03f);
     }
     if (terrain & TERRAIN_BUILDING) {
+        if (is_house_tile(grid_offset)) {
+            // grass worn by the people living there
+            return color_vary(color_mix(grass_color(), 0x9c8a68, 0.3f), seed, 0.04f);
+        }
         return color_vary(0x9c9078, seed, 0.03f);
     }
     if (terrain & (TERRAIN_ELEVATION | TERRAIN_ACCESS_RAMP)) {
@@ -628,7 +648,9 @@ static int terrain_pattern(int grid_offset)
             (scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_PAVING);
     }
     if (terrain & TERRAIN_BUILDING) {
-        return PATTERN_PAVING;
+        // houses stand in their own yards on the grass; other buildings on paving
+        return is_house_tile(grid_offset) ? (scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS) :
+            PATTERN_PAVING;
     }
     if (terrain & (TERRAIN_ELEVATION | TERRAIN_ROCK | TERRAIN_RUBBLE)) {
         return PATTERN_ROCK;
@@ -678,8 +700,19 @@ static void add_terrain_tile(chunk *c, int x, int y)
     };
     art_projection art;
     // the ground under a building is hidden by its model: a pattern is enough there
-    int has_art = scene.art && !map_terrain_is(grid_offset, TERRAIN_BUILDING) &&
-        tile_art(x, y, 0, &art);
+    int has_art = 0;
+    int house = map_terrain_is(grid_offset, TERRAIN_BUILDING) && is_house_tile(grid_offset);
+    if (scene.art && (house || !map_terrain_is(grid_offset, TERRAIN_BUILDING))) {
+        if (!ART_ON_MODELS && (house || map_terrain_is(grid_offset, TERRAIN_TREE | TERRAIN_ROCK |
+            TERRAIN_SHRUB | TERRAIN_GARDEN))) {
+            // the picture of a tree or a rock laid flat would smudge the ground under its 3D
+            // model: plain grass from the game's own grass pictures instead
+            int grass = image_group(GROUP_TERRAIN_GRASS_1) + (map_random_get(grid_offset) & 7);
+            has_art = artmap_setup(&art, grass, x, y, 1, 0);
+        } else {
+            has_art = tile_art(x, y, 0, &art);
+        }
+    }
     if (has_art) {
         art.vertical = 0; // terrain art is drawn flat, whatever the height
     }
@@ -864,7 +897,7 @@ static void add_tile_features(chunk *c, int x, int y)
         base = (t->corner[0] + t->corner[1] + t->corner[2] + t->corner[3]) / 4;
     }
     art_projection art;
-    int has_art = scene.art && fit && tile_art(x, y, base, &art) && art.size == 1;
+    int has_art = ART_ON_MODELS && scene.art && fit && tile_art(x, y, base, &art) && art.size == 1;
     int turns = 0;
     float scale = 1;
     if (has_art && fit > 0) {
@@ -932,7 +965,7 @@ static void add_buildings(void)
         static art_projection arts[MAX_BUILDING_TILES * MAX_BUILDING_TILES];
         int has_art = 0;
         int one_image = 1;
-        if (scene.art && size <= MAX_BUILDING_TILES) {
+        if (ART_ON_MODELS && scene.art && size <= MAX_BUILDING_TILES) {
             for (int dy = 0; dy < size; dy++) {
                 for (int dx = 0; dx < size; dx++) {
                     art_projection *a = &arts[dy * size + dx];
@@ -969,7 +1002,7 @@ static void add_buildings(void)
         }
         float top = emit_model(c, m, (float) b->x, base, (float) b->y, turns, size / 2.0f, size / 2.0f, scale,
             has_art ? arts : 0, size);
-        if (!has_art) {
+        if (top < base + 0.1f) {
             top = base + model_building_height(b);
         }
         for (int dy = 0; dy < size; dy++) {
@@ -1679,7 +1712,8 @@ static void draw_figure(const figure *f, vec3 eye)
     if (f->is_ghost && !f->height_adjusted_ticks) {
         return;
     }
-    if (scene.art && draw_figure_art(f, eye)) {
+    // walkers are 3D models in both looks: their flat pictures only match one viewing angle
+    if (ART_ON_MODELS && scene.art && draw_figure_art(f, eye)) {
         return;
     }
     int dir = figure_direction(f);
