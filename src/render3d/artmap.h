@@ -63,4 +63,39 @@ void artmap_project(const art_projection *p, vec3 point, vec3 normal, int mirror
 int artmap_fit(const art_projection *p, const mesh *model, float dx, float dz, float pivot_x, float pivot_z,
     int allowed_turns, int *turns, float *height_scale);
 
+/** Height scale that makes an unturned model as tall as its picture (a quick artmap_fit) */
+float artmap_fit_height(const art_projection *p, const mesh *model, float dx, float dz, float pivot_x, float pivot_z);
+
+/**
+ * Colours of a model matched to its picture: the model is drawn into the image from the art's
+ * camera (nearest surface wins), and every material colour of the model gets the average colour
+ * of the pixels it covers, with the art's lighting taken out. Patterns and shapes stay the
+ * model's own; only the palette becomes the original's.
+ */
+#define ARTMAP_PALETTE_SLOTS 128
+
+typedef struct {
+    int count;
+    color_t from[ARTMAP_PALETTE_SLOTS]; // 0 = empty slot (colours are stored with alpha set)
+    color_t to[ARTMAP_PALETTE_SLOTS];
+    int changed;                         // slots whose colour changes, in `changed_slot`
+    unsigned char changed_slot[ARTMAP_PALETTE_SLOTS];
+} artmap_palette;
+
+/**
+ * Fills `palette` for a model placed as for artmap_fit, turned by `turns` and with heights
+ * scaled by `height_scale`. The outlines of model and picture must overlap by more than
+ * `min_match` (share of the pixels either covers) for any change; the change grows with the
+ * overlap. Returns the number of colours changed (0: none, nothing to match).
+ */
+int artmap_match_colors(const art_projection *p, const mesh *model, float dx, float dz, float pivot_x,
+    float pivot_z, int turns, float height_scale, float min_match, artmap_palette *palette);
+
+/**
+ * The colour `color` becomes under `palette`. A colour the palette does not have takes the change
+ * of the nearest colour it has (models of one kind vary their colours a little), or none if no
+ * colour is near.
+ */
+color_t artmap_palette_apply(const artmap_palette *palette, color_t color);
+
 #endif // RENDER3D_ARTMAP_H

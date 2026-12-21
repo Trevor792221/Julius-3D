@@ -75,6 +75,18 @@ pictures from your own Caesar III files, the same ones the 2D map shows; the bui
 walkers stay 3D models, because the original pictures were drawn from one fixed camera and smear
 when wrapped around a model seen from another angle.
 
+**Colours from the original pictures.** When your Caesar III files are there, every model takes
+its palette from the game's own picture of that building, tree or rock: the engine draws the model
+as the 2D map's camera sees it, looks at which pixels of the picture each part covers, and gives
+walls, roofs, trim and leaves the colours those pixels have (in both looks). So the houses get the
+warm plaster and terracotta of the original art, the temples their slate roofs, and so on, while
+the shapes and the fine texture stay 3D.
+
+**Street-level detail.** Plaster walls are weathered and dirtier near the ground, roofs show rows
+of rounded Roman tiles, stone has bevelled blocks, and close up the ground pictures get fine grain
+and crisp edges. Roads have kerb stones, houses have amphorae, plants, benches and crates along
+their walls, and palaces have painted bases, shutters and pilasters like their pictures.
+
 No game files are part of this repository or its builds: the pictures are read at run time from
 the Caesar III folder you point Julius to, exactly like the 2D game does.
 
@@ -98,7 +110,7 @@ screen. Press F10 again, or the **2D map** button, to go back to the normal map 
 
 Limits of the beta: overlays (fire, damage, water...) are only drawn on the 2D map, there is no
 see-through preview of a building before you place it (only its outline), and in the Art look the
-original ground pictures look soft close up in street view because they are small. Builds of this branch are published as the separate
+original ground pictures are coarse close up in street view because they are small. Builds of this branch are published as the separate
 pre-release **"Julius 3D beta (latest build)"** (tag `3d-beta-latest`), so they never replace the
 regular trainer downloads. The APK uses the same app id as the trainer, so it installs over it.
 

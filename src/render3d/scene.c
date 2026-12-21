@@ -86,6 +86,7 @@ static struct {
     int use_art;      // the player's choice: game art or plain models
     int art;          // game art is used now
     int orientation;  // 2D map orientation the art was drawn for
+    int palette;      // model colours are matched to the game's pictures
 } scene = { .use_art = 0 }; // the generated textures look right from every side: the default
 
 // for scene3d_draw_mesh
@@ -99,6 +100,15 @@ static struct {
     float scale[FIT_CACHE_SIZE];
     int count;
 } fit_cache;
+
+// colours matched to the game's pictures, by picture and model
+#define PALETTE_CACHE_SIZE 4096
+
+static struct {
+    unsigned int key[PALETTE_CACHE_SIZE];
+    artmap_palette *palette[PALETTE_CACHE_SIZE];
+    int count;
+} palette_cache;
 
 #define MAX_CACHED_FIGURES 512
 
@@ -293,19 +303,44 @@ static void free_batches(chunk *c)
 }
 
 // texture coordinates for a generated pattern on a surface with this normal
-static void pattern_uv(vec3 p, vec3 n, float *u, float *v)
+/**
+ * Pattern coordinates of a point. Walls count their height from `foot` (the foot of the model),
+ * so the bottom of a wall pattern is at the foot of every wall. Roof slopes run their tile
+ * courses across the slope, with the lower edge of each course downhill.
+ */
+static void pattern_uv(vec3 p, vec3 n, float foot, float *u, float *v)
 {
     const float s = TEXTURE3D_PATTERN_SCALE;
     float ax = fabsf(n.x), ay = fabsf(n.y), az = fabsf(n.z);
-    if (ay >= ax && ay >= az) {
+    if (n.y > 0.3f && n.y < 0.95f) {
+        if (ax > az) {
+            *u = p.z * s;
+            *v = (n.x > 0 ? p.x : -p.x) * s;
+        } else {
+            *u = p.x * s;
+            *v = (n.z > 0 ? p.z : -p.z) * s;
+        }
+    } else if (ay >= ax && ay >= az) {
         *u = p.x * s;
         *v = p.z * s;
     } else if (ax > az) {
         *u = p.z * s;
-        *v = -p.y * s;
+        *v = -(p.y - foot) * s;
     } else {
         *u = p.x * s;
-        *v = -p.y * s;
+        *v = -(p.y - foot) * s;
+    }
+}
+
+/** Moves the pattern coordinates of a triangle by whole repeats, close to 0 (keeps them precise) */
+static void wrap_pattern_uv(r3d_tvertex *out)
+{
+    const float repeat = TEXTURE3D_PATTERN_SCALE * 8;
+    float su = floorf(out[0].u / repeat) * repeat;
+    float sv = floorf(out[0].v / repeat) * repeat;
+    for (int k = 0; k < 3; k++) {
+        out[k].u -= su;
+        out[k].v -= sv;
     }
 }
 
@@ -332,7 +367,8 @@ static int texel_opaque(const r3d_texture *t, float u, float v)
  * mirrored front for the back), and a generated pattern everywhere else. Returns the top.
  */
 static float emit_model(chunk *c, const mesh *src, float dx, float dy, float dz, int turns,
-    float pivot_x, float pivot_z, float height_scale, const art_projection *arts, int tiles)
+    float pivot_x, float pivot_z, float height_scale, const art_projection *arts, int tiles,
+    const artmap_palette *palette)
 {
     static const float COS[4] = { 1, 0, -1, 0 };
     static const float SIN[4] = { 0, 1, 0, -1 };
@@ -341,12 +377,17 @@ static float emit_model(chunk *c, const mesh *src, float dx, float dy, float dz,
     float top = dy;
     int texture_key = 0;
     const r3d_texture *art_texture = 0;
+    color_t last_from = 0, last_to = 0;
+    if (palette) {
+        last_from = src->count ? ~src->v[0].color : 0;
+    }
     for (int t = 0; t < src->count / 3; t++) {
         vec3 n = src->normals[t];
         vec3 rn = v3(n.x * ca + n.z * sa, n.y / height_scale, -n.x * sa + n.z * ca);
         rn = v3_normalize(rn);
         vec3 p[3];
         color_t base[3];
+        color_t material = src->v[t * 3].color; // the pattern goes by the model's own colour
         float vertex_light[3];
         float vertex_direct[3];
         vec3 vertex_normal[3];
@@ -359,7 +400,14 @@ static float emit_model(chunk *c, const mesh *src, float dx, float dy, float dz,
             vertex_normal[k] = rsn;
             float x = s->x - pivot_x, z = s->z - pivot_z;
             p[k] = v3(x * ca + z * sa + pivot_x + dx, s->y * height_scale + dy, -x * sa + z * ca + pivot_z + dz);
-            base[k] = s->color;
+            if (!palette) {
+                base[k] = s->color;
+            } else if (s->color == last_from) {
+                base[k] = last_to;
+            } else {
+                last_from = s->color;
+                last_to = base[k] = artmap_palette_apply(palette, s->color);
+            }
             if (p[k].y > top) {
                 top = p[k].y;
             }
@@ -396,7 +444,7 @@ static float emit_model(chunk *c, const mesh *src, float dx, float dy, float dz,
         }
         int detail = src->flags[t] & MESH_DETAIL;
         r3d_tvertex *out = use_art ? batch_reserve(c, art->key, src->double_sided, detail, 3) :
-            batch_reserve(c, pattern_key(base[0], rn), src->double_sided, detail, 3);
+            batch_reserve(c, pattern_key(material, rn), src->double_sided, detail, 3);
         if (!out) {
             return top;
         }
@@ -412,9 +460,12 @@ static float emit_model(chunk *c, const mesh *src, float dx, float dy, float dz,
                 // the art has its own shading; the mirrored back is a little darker
                 out[k].light = front ? 1.0f : 0.84f;
             } else {
-                pattern_uv(p[k], rn, &out[k].u, &out[k].v);
+                pattern_uv(p[k], rn, dy, &out[k].u, &out[k].v);
                 out[k].light = 1;
             }
+        }
+        if (!use_art) {
+            wrap_pattern_uv(out);
         }
     }
     return top;
@@ -446,9 +497,12 @@ static void emit_surface(chunk *c, vec3 a, vec3 b, vec3 d, const color_t *colors
             artmap_project(art, p[k], n, 0, &out[k].u, &out[k].v);
             out[k].light = art_light;
         } else {
-            pattern_uv(p[k], n, &out[k].u, &out[k].v);
+            pattern_uv(p[k], n, 0, &out[k].u, &out[k].v);
             out[k].light = 1;
         }
+    }
+    if (!texture) {
+        wrap_pattern_uv(out);
     }
 }
 
@@ -493,6 +547,54 @@ static void fitted(const art_projection *art, const mesh *model, float dx, float
 static void reset_fit_cache(void)
 {
     memset(&fit_cache, 0, sizeof(fit_cache));
+    for (int i = 0; i < PALETTE_CACHE_SIZE; i++) {
+        free(palette_cache.palette[i]);
+    }
+    memset(&palette_cache, 0, sizeof(palette_cache));
+}
+
+/**
+ * The model's colours as the picture shows them (see artmap_match_colors), cached by picture and
+ * kind of model.
+ */
+static const artmap_palette *matched_palette(const art_projection *art, const mesh *model, float dx, float dz,
+    float pivot, unsigned int signature, float min_match)
+{
+    static artmap_palette uncached;
+    // one palette for each picture and kind of model: models of a kind vary a little, and take
+    // the change of their nearest colour
+    unsigned int key = fit_key(art->key, signature * 7u + 3u, 0);
+    unsigned int slot = key % PALETTE_CACHE_SIZE;
+    int free_slot = -1;
+    for (int probe = 0; probe < PALETTE_CACHE_SIZE; probe++) {
+        unsigned int i = (slot + probe) % PALETTE_CACHE_SIZE;
+        if (palette_cache.key[i] == key) {
+            return palette_cache.palette[i];
+        }
+        if (palette_cache.key[i] == 0) {
+            free_slot = (int) i;
+            break;
+        }
+    }
+    // which way the model is turned hardly matters for its colours: only its height is fitted
+    float scale = artmap_fit_height(art, model, dx, dz, pivot, pivot);
+    artmap_palette *palette = &uncached;
+    if (free_slot >= 0 && palette_cache.count < PALETTE_CACHE_SIZE * 3 / 4) {
+        artmap_palette *stored = malloc(sizeof(artmap_palette));
+        if (stored) {
+            palette = stored;
+        }
+    }
+    if (!artmap_match_colors(art, model, dx, dz, pivot, pivot, 0, scale, min_match, palette)) {
+        palette->count = 0;
+        palette->changed = 0;
+    }
+    if (palette != &uncached) {
+        palette_cache.key[free_slot] = key;
+        palette_cache.palette[free_slot] = palette;
+        palette_cache.count++;
+    }
+    return palette->changed ? palette : 0;
 }
 
 static int is_group_origin(int ox, int oy, int size, int image_id)
@@ -836,6 +938,52 @@ static void raise_top(int x, int y, float top)
     }
 }
 
+/** Kerb stones along the sides of a road tile that border something other than road */
+static void add_kerbs(mesh *m, int x, int y)
+{
+    const float W = 0.05f, H = 0.035f;
+    if (is_slope(offset_of(x, y))) {
+        return;
+    }
+    static const int DX[4] = { 0, 1, 0, -1 };
+    static const int DY[4] = { -1, 0, 1, 0 };
+    unsigned int seed = tile_hash(x, y);
+    int old = mesh_set_detail(m, 1); // small: left out far away
+    for (int side = 0; side < 4; side++) {
+        int nx = x + DX[side], ny = y + DY[side];
+        if (!inside(nx, ny)) {
+            continue;
+        }
+        int g = offset_of(nx, ny);
+        if (map_terrain_is(g, TERRAIN_ROAD | TERRAIN_WATER | TERRAIN_ACCESS_RAMP) || is_slope(g)) {
+            continue;
+        }
+        if (map_terrain_is(g, TERRAIN_BUILDING) && tile_at(nx, ny)->walkable) {
+            continue; // gatehouses and the like carry the road on
+        }
+        float x0 = side == 1 ? 1 - W : 0, x1 = side == 3 ? W : 1;
+        float z0 = side == 2 ? 1 - W : 0, z1 = side == 0 ? W : 1;
+        // two stones of slightly different heights and shades (no bottom: it is never seen)
+        for (int k = 0; k < 2; k++) {
+            float a = k * 0.5f, b = k * 0.5f + 0.494f;
+            float sx0 = side & 1 ? x0 : a, sx1 = side & 1 ? x1 : b;
+            float sz0 = side & 1 ? a : z0, sz1 = side & 1 ? b : z1;
+            unsigned int h = hash_combine(seed, (unsigned int) (side * 8 + k));
+            color_t stone = color_vary(0xbcb2a0, h, 0.06f);
+            float top = H * (0.85f + 0.3f * (float) (h >> 24) / 255.0f);
+            vec3 centre = v3((sx0 + sx1) / 2, top / 2, (sz0 + sz1) / 2);
+            mesh_quad_out(m, v3(sx0, top, sz0), v3(sx1, top, sz0), v3(sx1, top, sz1), v3(sx0, top, sz1),
+                v3(centre.x, -1, centre.z), stone);
+            color_t face = color_scale(stone, 0.88f);
+            mesh_quad_out(m, v3(sx0, 0, sz0), v3(sx0, 0, sz1), v3(sx0, top, sz1), v3(sx0, top, sz0), centre, face);
+            mesh_quad_out(m, v3(sx1, 0, sz0), v3(sx1, 0, sz1), v3(sx1, top, sz1), v3(sx1, top, sz0), centre, face);
+            mesh_quad_out(m, v3(sx0, 0, sz0), v3(sx1, 0, sz0), v3(sx1, top, sz0), v3(sx0, top, sz0), centre, face);
+            mesh_quad_out(m, v3(sx0, 0, sz1), v3(sx1, 0, sz1), v3(sx1, top, sz1), v3(sx0, top, sz1), centre, face);
+        }
+    }
+    mesh_set_detail(m, old);
+}
+
 static void add_tile_features(chunk *c, int x, int y)
 {
     int grid_offset = offset_of(x, y);
@@ -883,12 +1031,16 @@ static void add_tile_features(chunk *c, int x, int y)
         model_garden(m, seed);
         feature_top = 0.3f;
         fit = -1; // the art without fitting
+    } else if (terrain & TERRAIN_ROAD) {
+        if (!scene.art && map_property_is_plaza_or_earthquake(grid_offset)) {
+            model_plaza(m, seed);
+        }
+        add_kerbs(m, x, y);
+        fit = 0;
     } else if (scene.art) {
-        return; // rubble and plazas: the ground art shows them
+        return; // rubble: the ground art shows it
     } else if (terrain & TERRAIN_RUBBLE) {
         model_rubble(m, 0.5f, 0.5f, seed);
-    } else if ((terrain & TERRAIN_ROAD) && map_property_is_plaza_or_earthquake(grid_offset)) {
-        model_plaza(m, seed);
     }
     if (!m->count) {
         return;
@@ -897,13 +1049,22 @@ static void add_tile_features(chunk *c, int x, int y)
         base = (t->corner[0] + t->corner[1] + t->corner[2] + t->corner[3]) / 4;
     }
     art_projection art;
-    int has_art = ART_ON_MODELS && scene.art && fit && tile_art(x, y, base, &art) && art.size == 1;
+    int found_art = fit && (scene.palette || (ART_ON_MODELS && scene.art)) && tile_art(x, y, base, &art) &&
+        art.size == 1;
+    int has_art = ART_ON_MODELS && scene.art && found_art;
+    const artmap_palette *palette = 0;
+    if (scene.palette && found_art) {
+        // a picture of plants or rocks often shows a few where the model has one: the colours of
+        // leaves, bark and stone still come out right
+        palette = matched_palette(&art, m, (float) x, (float) y, 0.5f, (unsigned int) (terrain & 0xffff), 0.08f);
+    }
     int turns = 0;
     float scale = 1;
     if (has_art && fit > 0) {
         fitted(&art, m, (float) x, (float) y, 0.5f, 0.5f, fit, (unsigned int) (terrain & 0xffff), &turns, &scale);
     }
-    float top = emit_model(c, m, (float) x, base, (float) y, turns, 0.5f, 0.5f, scale, has_art ? &art : 0, 1);
+    float top = emit_model(c, m, (float) x, base, (float) y, turns, 0.5f, 0.5f, scale, has_art ? &art : 0, 1,
+        palette);
     raise_top(x, y, has_art ? top : base + feature_top);
 }
 
@@ -965,7 +1126,7 @@ static void add_buildings(void)
         static art_projection arts[MAX_BUILDING_TILES * MAX_BUILDING_TILES];
         int has_art = 0;
         int one_image = 1;
-        if (ART_ON_MODELS && scene.art && size <= MAX_BUILDING_TILES) {
+        if ((scene.palette || (ART_ON_MODELS && scene.art)) && size <= MAX_BUILDING_TILES) {
             for (int dy = 0; dy < size; dy++) {
                 for (int dx = 0; dx < size; dx++) {
                     art_projection *a = &arts[dy * size + dx];
@@ -980,7 +1141,12 @@ static void add_buildings(void)
                 }
             }
         }
-        if (has_art && one_image) {
+        const artmap_palette *palette = 0;
+        if (scene.palette && has_art && one_image) {
+            unsigned int signature = (unsigned int) b->type * 131u + (unsigned int) b->subtype.house_level;
+            palette = matched_palette(&arts[0], m, (float) b->x, (float) b->y, size / 2.0f, signature, 0.45f);
+        }
+        if (ART_ON_MODELS && scene.art && has_art && one_image) {
             // turn and stretch the model to match its picture
             unsigned int signature = (unsigned int) b->type * 131u + (unsigned int) b->subtype.house_level;
             int fit_turns = turns;
@@ -1001,7 +1167,7 @@ static void add_buildings(void)
             }
         }
         float top = emit_model(c, m, (float) b->x, base, (float) b->y, turns, size / 2.0f, size / 2.0f, scale,
-            has_art ? arts : 0, size);
+            ART_ON_MODELS && scene.art && has_art ? arts : 0, size, palette);
         if (top < base + 0.1f) {
             top = base + model_building_height(b);
         }
@@ -1341,7 +1507,7 @@ static void shadow_update(void)
 static unsigned int compute_chunk_hash(int cx, int cy)
 {
     unsigned int h = 0x12345u + (unsigned int) scene.climate;
-    h = hash_combine(h, (unsigned int) (scene.art * 16 + scene.orientation));
+    h = hash_combine(h, (unsigned int) (scene.palette * 32 + scene.art * 16 + scene.orientation));
     int x0 = cx * CHUNK_SIZE, y0 = cy * CHUNK_SIZE;
     for (int y = y0; y < y0 + CHUNK_SIZE && y < scene.height; y++) {
         for (int x = x0; x < x0 + CHUNK_SIZE && x < scene.width; x++) {
@@ -1448,10 +1614,13 @@ void scene3d_update(void)
     time_millis now = time_get_millis();
     int climate = scenario_property_climate();
     int art = scene.use_art && texture3d_art_enabled();
+    int palette = texture3d_art_enabled();
     int orientation = city_view_orientation();
-    if (art != scene.art || orientation != scene.orientation || climate != scene.climate) {
+    if (art != scene.art || palette != scene.palette || orientation != scene.orientation ||
+        climate != scene.climate) {
         // other pictures: the fits and the textures made from them are stale
         scene.art = art;
+        scene.palette = palette;
         scene.orientation = orientation;
         artmap_set_orientation(orientation);
         reset_fit_cache();
@@ -1725,6 +1894,11 @@ static void draw_figure(const figure *f, vec3 eye)
     }
     float x, y, z;
     figure_world_position(f, &x, &y, &z);
+    // a walker right at a street-level eye would fill the picture with the back of a head
+    float ex = x - eye.x, ez = z - eye.z;
+    if (eye.y - y < 0.6f && ex * ex + ez * ez < 0.35f * 0.35f) {
+        return;
+    }
     float yaw = (float) ((2 - dir) * M_PI / 4);
     r3d_draw(model->v, model->count, x, y, z, yaw, model->double_sided);
 }
@@ -1902,6 +2076,7 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
     int phase = (int) (time_get_millis() / 60);
     r3d_set_shadow_map(shadows.valid ? shadows.map : 0, shadows.width, shadows.depth, (float) SHADOW_CELLS,
         shadows.tile_max);
+    r3d_set_detail_map(texture3d_detail_map());
     for (int i = 0; i < count; i++) {
         chunk *c = &scene.chunks[order[i].index];
         if (c->geometry.count) {
@@ -2078,7 +2253,7 @@ void scene3d_free(void)
 void scene3d_draw_mesh(const mesh *m, float x, float y, float z, int turns, float pivot_x, float pivot_z)
 {
     clear_batches(&preview_chunk);
-    emit_model(&preview_chunk, m, x, y, z, turns, pivot_x, pivot_z, 1, 0, 1);
+    emit_model(&preview_chunk, m, x, y, z, turns, pivot_x, pivot_z, 1, 0, 1, 0);
     for (int b = 0; b < preview_chunk.batch_count; b++) {
         const batch *tb = &preview_chunk.batches[b];
         if (tb->count) {

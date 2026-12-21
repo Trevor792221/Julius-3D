@@ -43,7 +43,7 @@ typedef enum {
 } texture3d_pattern;
 
 /** Texels per world unit (one tile) of the generated patterns */
-#define TEXTURE3D_PATTERN_SCALE 64.0f
+#define TEXTURE3D_PATTERN_SCALE 128.0f
 
 /** Texture for a key, created when first needed. Returns 0 if there is none. */
 const r3d_texture *texture3d_get(int key);
@@ -62,6 +62,9 @@ int texture3d_info_get(int key, texture3d_info *info);
 
 /** Picks a generated pattern that suits a surface of this colour (and slope) */
 texture3d_pattern texture3d_pattern_for(color_t color, int is_vertical, int is_roof);
+
+/** Fine grain for pictures seen from very near: 128 x 128 brightness values, 128 = unchanged */
+const unsigned char *texture3d_detail_map(void);
 
 /** Drops all game-art textures, e.g. when the climate changes. Generated ones are kept. */
 void texture3d_flush(void);

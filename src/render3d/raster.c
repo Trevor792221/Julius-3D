@@ -98,6 +98,15 @@ static inline int surely_lit(float x0, float z0, float x1, float z1, float y)
     return 1;
 }
 
+static const unsigned char *detail_map;
+
+void r3d_set_detail_map(const unsigned char *map)
+{
+    detail_map = map;
+}
+
+static void make_sharpen(void);
+
 void r3d_use_shadows(int use)
 {
     shadow.use = use;
@@ -151,6 +160,7 @@ float r3d_shadow_at(float x, float y, float z, unsigned int shade)
 
 void r3d_begin(color_t *pixels, int stride, int x, int y, int width, int height)
 {
+    make_sharpen();
     r3d.pixels = pixels;
     r3d.stride = stride;
     r3d.x = x;
@@ -388,6 +398,22 @@ static inline color_t blend_rgb(color_t a, color_t b, unsigned int w)
  * lowest byte; pictures blend their colours where all four texels are opaque, and take the
  * nearest texel at their see-through edges.
  */
+static unsigned char sharpen[256];
+
+static void make_sharpen(void)
+{
+    if (sharpen[255]) {
+        return;
+    }
+    for (int i = 0; i < 256; i++) {
+        float t = (i - 128) * 2.2f / 256 + 0.5f;
+        t = t < 0 ? 0 : (t > 1 ? 1 : t);
+        t = t * t * (3 - 2 * t);
+        int k = (int) (t * 255 + 0.5f);
+        sharpen[i] = (unsigned char) (k > 255 ? 255 : k);
+    }
+}
+
 static inline color_t bilinear_texel(const color_t *texels, int tw, int th, int umask, int vmask, int wrap,
     int u, int v)
 {
@@ -405,6 +431,12 @@ static inline color_t bilinear_texel(const color_t *texels, int tw, int th, int 
         u1 = u1 < 0 ? 0 : (u1 >= tw ? tw - 1 : u1);
         v0 = v0 < 0 ? 0 : (v0 >= th ? th - 1 : v0);
         v1 = v1 < 0 ? 0 : (v1 >= th ? th - 1 : v1);
+    }
+    if (!wrap) {
+        // pictures: keep each texel flat in its middle and blend only near its edges, so a
+        // magnified picture looks like crisp tiles rather than a blur
+        fu = sharpen[fu];
+        fv = sharpen[fv];
     }
     color_t t00 = texels[v0 * tw + u0], t10 = texels[v0 * tw + u1];
     color_t t01 = texels[v1 * tw + u0], t11 = texels[v1 * tw + u1];
@@ -514,6 +546,7 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
     int fog_r = (int) r3d.fog.r, fog_g = (int) r3d.fog.g, fog_b = (int) r3d.fog.b;
     int alpha_test = current.alpha_test;
     int drawn = 0;
+    const unsigned char *detail = wrap ? 0 : detail_map;
 
     for (int y = y_start; y < y_end; y++) {
         float py = y + 0.5f;
@@ -573,6 +606,12 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
             int dv = (int) ((v1 - v0) * 65536.0f) / n;
             // magnified textures (less than a texel a pixel): blend the four nearest texels
             int smooth = du < 0xc000 && du > -0xc000 && dv < 0xc000 && dv > -0xc000;
+            // pictures seen from very near get fine grain, 8 grains a texel, faded in as they grow
+            int grain = 0;
+            if (detail && smooth) {
+                int mag = (du < 0 ? -du : du) > (dv < 0 ? -dv : dv) ? (du < 0 ? -du : du) : (dv < 0 ? -dv : dv);
+                grain = mag <= 0x1000 ? 256 : (mag < 0x2000 ? (0x2000 - mag) >> 4 : 0);
+            }
             float sx1 = 0, sy1 = 0, sz1 = 0;
             if (shadows) {
                 sxw += dsxdx * n;
@@ -631,6 +670,10 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
                         cb = ((bb >> 8) * k2) >> 7;
                     } else if (texel & 0xff000000) {
                         int lk = ll >> 8; // 256 = unchanged
+                        if (grain) {
+                            int dk = detail[((v >> 6) & 0x3f80) | ((u >> 13) & 0x7f)] - 128;
+                            lk += (lk * ((dk * grain) >> 8)) >> 7;
+                        }
                         cr = (int) (((texel >> 16) & 0xff) * lk) >> 8;
                         cg = (int) (((texel >> 8) & 0xff) * lk) >> 8;
                         cb = (int) ((texel & 0xff) * lk) >> 8;

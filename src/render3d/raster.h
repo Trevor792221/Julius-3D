@@ -118,6 +118,12 @@ void r3d_set_shadow_map(const float *map, int width, int height, float cells_per
 /** Whether the next textured triangles use the shadow map */
 void r3d_use_shadows(int use);
 
+/**
+ * Fine grain for pictures seen from very near (128 x 128 brightness values, 128 = unchanged),
+ * or null for none. Patterns have their own detail and get none.
+ */
+void r3d_set_detail_map(const unsigned char *map);
+
 /** Light factor 0..1 the shadow map gives a vertex with this shade (r3d_shade) */
 float r3d_shadow_at(float x, float y, float z, unsigned int shade);
 

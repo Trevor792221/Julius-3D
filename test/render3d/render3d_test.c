@@ -142,6 +142,40 @@ static void check_art(const char *dir)
 }
 #endif
 
+// RENDER3D_IMAGES=<group>[,<group>...]: writes the pictures of these image groups (for looking at)
+static void dump_images(const char *dir)
+{
+    const char *list = getenv("RENDER3D_IMAGES");
+    if (!list || !dir) {
+        return;
+    }
+    char copy[256];
+    snprintf(copy, sizeof(copy), "%s", list);
+    for (char *tok = strtok(copy, ","); tok; tok = strtok(0, ",")) {
+        int group = atoi(tok[0] == 'i' ? tok + 1 : tok);
+        int first = tok[0] == 'i' ? group : image_group(group);
+        int count = tok[0] == 'i' ? 1 : (group + 1 < 400 ? image_group(group + 1) - first : 1);
+        if (count <= 0 || count > 64) {
+            count = 12;
+        }
+        for (int i = 0; i < count; i++) {
+            const r3d_texture *t = texture3d_get(first + i);
+            if (!t || !t->pixels) {
+                continue;
+            }
+            color_t *copy_pixels = malloc((size_t) t->width * t->height * sizeof(color_t));
+            for (int k = 0; k < t->width * t->height; k++) {
+                color_t c = t->pixels[k];
+                copy_pixels[k] = (c & ALPHA_OPAQUE) ? c : 0xff00ff;
+            }
+            char name[64];
+            snprintf(name, sizeof(name), "image-%d-%02d", group, i);
+            write_ppm(dir, name, copy_pixels, t->width, t->height);
+            free(copy_pixels);
+        }
+    }
+}
+
 static void test_save(const char *file, const char *dir, int width, int height)
 {
     time_set_millis(0);
@@ -214,6 +248,7 @@ static void test_save(const char *file, const char *dir, int width, int height)
 
     camera3d camera;
     double fraction;
+    dump_images(dir);
     if (getenv("RENDER3D_ANGLES")) {
         // close-ups of the smallest house from every side: for looking at, no checks
         int best = 0;
@@ -232,6 +267,48 @@ static void test_save(const char *file, const char *dir, int width, int height)
             camera3d_clamp(&camera, map_width, map_height);
             snprintf(name, sizeof(name), "%s-angle%02d", stem, i);
             render(dir, name, &camera, pixels, width, height, &fraction);
+        }
+    }
+    if (getenv("RENDER3D_STREETS")) {
+        // street views next to the best house and the biggest building: for looking at, no checks
+        int picks[2] = { 0, 0 };
+        for (int i = 1; i <= building_get_highest_id(); i++) {
+            building *b = building_get(i);
+            if (b->state != BUILDING_STATE_IN_USE) {
+                continue;
+            }
+            if (b->house_size && (!picks[0] || b->subtype.house_level > building_get(picks[0])->subtype.house_level)) {
+                picks[0] = i;
+            }
+            if (!b->house_size && (!picks[1] || b->size > building_get(picks[1])->size)) {
+                picks[1] = i;
+            }
+        }
+        for (int p = 0; p < 2; p++) {
+            if (!picks[p]) {
+                continue;
+            }
+            building *b = building_get(picks[p]);
+            int found_road = 0;
+            for (int r = 1; r < 6 && !found_road; r++) {
+                for (int dy = -r; dy <= b->size + r - 1 && !found_road; dy++) {
+                    for (int dx = -r; dx <= b->size + r - 1 && !found_road; dx++) {
+                        if (scene3d_is_walkable(b->x + dx, b->y + dy)) {
+                            camera3d_init(&camera, b->x + dx + 0.5f, b->y + dy + 0.5f, 0);
+                            found_road = 1;
+                        }
+                    }
+                }
+            }
+            if (!found_road) {
+                continue;
+            }
+            camera3d_set_mode(&camera, CAMERA3D_STREET);
+            for (int i = 0; i < 4; i++) {
+                camera.yaw = (float) (i * M_PI / 2 + 0.35);
+                snprintf(name, sizeof(name), "%s-walk%d%d", stem, p, i);
+                render(dir, name, &camera, pixels, width, height, &fraction);
+            }
         }
     }
     // four orbit angles

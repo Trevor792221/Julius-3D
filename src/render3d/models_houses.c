@@ -1237,6 +1237,64 @@ static void potted_plant(mesh *m, float x, float z, float y, float s, color_t le
     lump(m, x, y + s * 0.75f, z, s * 0.5f, s * 0.4f, s * 0.5f, color_vary(leaf, seed, 0.1f));
 }
 
+/**
+ * Odds and ends along the outside of a house's walls, in the strip between the walls and the
+ * edge of its tiles: amphorae, potted plants, a bench, crates and sacks. `margin` is the width
+ * of that strip; the face `skip` (or -1) is left clear.
+ */
+static void margin_props(mesh *m, float x0, float z0, float x1, float z1, float margin, int skip, unsigned int seed)
+{
+    if (margin < 0.07f) {
+        return;
+    }
+    float d = margin * 0.45f;
+    float s = fminf(margin * 0.75f, 0.12f);
+    int old = mesh_set_detail(m, 1);
+    for (int f = 0; f < 4; f++) {
+        if (f == skip) {
+            continue;
+        }
+        float cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+        float wx = f == FACE_EAST ? x1 : (f == FACE_WEST ? x0 : cx);
+        float wz = f == FACE_SOUTH ? z1 : (f == FACE_NORTH ? z0 : cz);
+        float len = (f == FACE_NORTH || f == FACE_SOUTH) ? x1 - x0 : z1 - z0;
+        int slots = (int) (len / 0.42f);
+        for (int i = 0; i < slots; i++) {
+            unsigned int h = seed * 31u + (unsigned int) (f * 17 + i) * 2654435761u;
+            float r = rnd(h, 1);
+            if (r > 0.55f) {
+                continue;
+            }
+            float at = -len / 2 + len * (i + 0.3f + 0.4f * rnd(h, 2)) / slots;
+            vec3 p = fp(f, wx, wz, at, 0, d);
+            int kind = pick(h, 3, 5);
+            if (kind == 0) {
+                // a pair of amphorae leaning on the wall
+                vec3 q = fp(f, wx, wz, at + s * 0.45f, 0, d * 0.8f);
+                jar(m, p.x, p.z, 0, s * 1.2f, color_vary(CLAY, h, 0.08f));
+                jar(m, q.x, q.z, 0, s * 1.05f, color_vary(TERRACOTTA, h + 1, 0.08f));
+            } else if (kind == 1) {
+                potted_plant(m, p.x, p.z, 0, s * 1.1f, rnd(h, 4) < 0.3f ? FLOWER_RED : LEAF, h);
+            } else if (kind == 2) {
+                // stone bench against the wall
+                vec3 a = fp(f, wx, wz, at - s * 1.1f, 0, d * 0.4f), b = fp(f, wx, wz, at + s * 1.1f, 0, d * 1.3f);
+                color_t stone = color_vary(TRAVERTINE, h, 0.04f);
+                mesh_box(m, fminf(a.x, b.x), 0, fminf(a.z, b.z), fmaxf(a.x, b.x), s * 0.42f, fmaxf(a.z, b.z),
+                    color_scale(stone, 0.9f), stone);
+            } else if (kind == 3) {
+                crate(m, p.x, p.z, s * 0.75f, color_vary(WOOD, h, 0.08f));
+                vec3 q = fp(f, wx, wz, at + s * 0.8f, 0, d);
+                shape_sack(m, q.x, q.z, 0, s * 0.6f, color_vary(CANVAS, h + 2, 0.06f));
+            } else {
+                // water jar on a little stand
+                mesh_box_c(m, p.x, p.z, s * 0.3f, s * 0.3f, 0, s * 0.25f, STONE, color_scale(STONE, 1.05f));
+                jar(m, p.x, p.z, s * 0.25f, s * 0.9f, color_vary(CLAY, h + 3, 0.08f));
+            }
+        }
+    }
+    mesh_set_detail(m, old);
+}
+
 /** Laundry hanging on a line between two points */
 static void laundry(mesh *m, vec3 a, vec3 b, unsigned int seed)
 {
@@ -1530,6 +1588,7 @@ static void insula(mesh *m, int size, int level, unsigned int seed)
         (balcony_face + 2) & 3 : -1;
     color_t plinth = color_vary(STONE, seed + 34, 0.04f);
     mesh_box(m, x0 - 0.012f, 0, z0 - 0.012f, x1 + 0.012f, 0.05f, z1 + 0.012f, color_scale(plinth, 0.92f), plinth);
+    margin_props(m, x0 - 0.012f, z0 - 0.012f, x1 + 0.012f, z1 + 0.012f, INSET + e - 0.012f, entrance_face, seed + 77);
     float cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
     if (size >= 3) {
         // ring of apartments around a light well
@@ -1943,6 +2002,7 @@ static void villa(mesh *m, int size, int level, unsigned int seed)
     villa_style st;
     villa_style_for(&st, rank, seed);
     float x0 = INSET_V, z0 = INSET_V, x1 = size - INSET_V, z1 = size - INSET_V;
+    margin_props(m, x0 - 0.01f, z0 - 0.01f, x1 + 0.01f, z1, INSET_V - 0.01f, FACE_SOUTH, seed + 77);
     float L = x1 - x0;
     float cx = size / 2.0f;
     float h = st.h;
@@ -1999,8 +2059,8 @@ static void villa(mesh *m, int size, int level, unsigned int seed)
     float side_len = (L / 2 - porch_w - 0.06f);
     wall_windows(m, FACE_SOUTH, cx - porch_w - 0.03f - side_len / 2, fz, side_len, 0.2f, 0.32f, st.trim, st.shutter);
     wall_windows(m, FACE_SOUTH, cx + porch_w + 0.03f + side_len / 2, fz, side_len, 0.2f, 0.32f, st.trim, st.shutter);
-    wall_windows(m, FACE_EAST, x1, acz, az1 - az0, 0.24f, 0.36f, st.trim, 0);
-    wall_windows(m, FACE_WEST, x0, acz, az1 - az0, 0.24f, 0.36f, st.trim, 0);
+    wall_windows(m, FACE_EAST, x1, acz, az1 - az0, 0.22f, 0.36f, st.trim, st.shutter);
+    wall_windows(m, FACE_WEST, x0, acz, az1 - az0, 0.22f, 0.36f, st.trim, st.shutter);
     // benches and planters by the door
     old = mesh_set_detail(m, 1);
     for (int side = -1; side <= 1; side += 2) {
@@ -2019,7 +2079,7 @@ static void villa(mesh *m, int size, int level, unsigned int seed)
     room_block(m, x0, z0, x1, z0 + dr, h, &st);
     shape_roof(m, x0, z0, x1, z0 + dr, h, 0.15f, rnd(seed, 61) < 0.5f ? SHAPE_ROOF_HIP : SHAPE_ROOF_GABLE_X, 0.05f,
         st.roof, st.wall);
-    wall_windows(m, FACE_NORTH, cx, z0, L, 0.24f, 0.4f, st.trim, 0);
+    wall_windows(m, FACE_NORTH, cx, z0, L, 0.22f, 0.4f, st.trim, st.shutter);
     for (int side = 0; side < 2; side++) {
         int f = side ? FACE_EAST : FACE_WEST;
         float wx0 = side ? x1 - dr : x0, wx1 = side ? x1 : x0 + dr;
@@ -2032,7 +2092,20 @@ static void villa(mesh *m, int size, int level, unsigned int seed)
         room_block(m, wx0, z0 + dr, wx1, zg, h - 0.04f, &st);
         shape_roof(m, wx0, z0 + dr, wx1, zg, h - 0.04f, 0.13f, SHAPE_ROOF_GABLE_Z, 0.05f, color_scale(st.roof, 0.97f),
             st.wall);
-        wall_windows(m, f, side ? x1 : x0, (z0 + dr + zg) / 2, zg - z0 - dr, 0.24f, 0.4f, st.trim, 0);
+        wall_windows(m, f, side ? x1 : x0, (z0 + dr + zg) / 2, zg - z0 - dr, 0.22f, 0.4f, st.trim, st.shutter);
+    }
+    // a painted band along the foot of the outer walls, as on the pictures of the grander houses
+    if (rank >= 1) {
+        color_t band = rnd(seed, 51) < 0.6f ? 0x9a4634 : 0xa8783e;
+        old = mesh_set_detail(m, 1);
+        fquad(m, FACE_NORTH, cx, z0, -L / 2, L / 2, 0.06f, 0.14f, 0.003f, band);
+        if (open_side != FACE_WEST) {
+            fquad(m, FACE_WEST, x0, (z0 + az1) / 2, -(az1 - z0) / 2, (az1 - z0) / 2, 0.06f, 0.14f, 0.003f, band);
+        }
+        if (open_side != FACE_EAST) {
+            fquad(m, FACE_EAST, x1, (z0 + az1) / 2, -(az1 - z0) / 2, (az1 - z0) / 2, 0.06f, 0.14f, 0.003f, band);
+        }
+        mesh_set_detail(m, old);
     }
     // west and east ends of the back block
     wall_windows(m, FACE_WEST, x0, z0 + dr / 2, dr, 0.24f, 0.3f, st.trim, 0);
@@ -2100,18 +2173,40 @@ static void palace_facade(mesh *m, int f, float x, float z, float len, float y0,
         n = 1;
     }
     float bw = len / n;
+    const float dado_h = 0.11f;
     float fh = (h - y0) / storeys;
+    const color_t dado = 0x9a4634;
     for (int i = 0; i < n; i++) {
         float s = -len / 2 + bw * (i + 0.5f);
         vec3 p = fp(f, x, z, s, 0, 0);
         for (int k = 0; k < storeys; k++) {
-            window_at(m, f, p.x, p.z, y0 + fh * k + fh * 0.3f, 0.075f, 0.13f, st->trim, 0);
+            float wy = y0 + fh * k + fh * 0.3f;
+            if (k == 0 && wy < y0 + dado_h + 0.03f) {
+                wy = y0 + dado_h + 0.03f;
+            }
+            window_at(m, f, p.x, p.z, wy, 0.075f, 0.13f, st->trim, k == storeys - 1 ? st->shutter : 0);
+            // a little cornice over each window
+            int old = mesh_set_detail(m, 1);
+            fledge(m, f, p.x, p.z, -0.062f, 0.062f, wy + 0.143f, wy + 0.158f, 0.018f, st->trim);
+            mesh_set_detail(m, old);
         }
     }
     int old = mesh_set_detail(m, 1);
+    // painted base with darker panels and a moulding over it, as on the palace pictures
+    fquad(m, f, x, z, -len / 2, len / 2, y0, y0 + dado_h, 0.003f, dado);
+    for (int i = 0; i < n; i++) {
+        float s = -len / 2 + bw * (i + 0.5f);
+        fquad(m, f, x, z, s - bw / 2 + 0.045f, s + bw / 2 - 0.045f, y0 + 0.022f, y0 + dado_h - 0.022f, 0.005f,
+            color_scale(dado, 0.78f));
+    }
+    fledge(m, f, x, z, -len / 2, len / 2, y0 + dado_h, y0 + dado_h + 0.014f, 0.01f, st->trim);
+    // pilasters with a base and a capital
     for (int i = 0; i <= n; i++) {
         float s = -len / 2 + bw * i;
         fslab(m, f, x, z, s - 0.02f, s + 0.02f, y0, h - 0.05f, 0.014f, color_scale(st->trim, 0.94f), st->trim, 0);
+        fslab(m, f, x, z, s - 0.027f, s + 0.027f, y0, y0 + 0.035f, 0.02f, color_scale(st->trim, 0.9f), st->trim, 0);
+        fslab(m, f, x, z, s - 0.029f, s + 0.029f, h - 0.078f, h - 0.05f, 0.021f, color_scale(st->trim, 0.9f),
+            st->trim, 0);
     }
     for (int k = 1; k < storeys; k++) {
         fledge(m, f, x, z, -len / 2, len / 2, y0 + fh * k - 0.012f, y0 + fh * k + 0.008f, 0.02f, st->trim);
@@ -2175,6 +2270,7 @@ static void palace(mesh *m, int size, int level, unsigned int seed)
     st.trim = color_vary(MARBLE, seed + 1, 0.015f);
     st.column = MARBLE;
     float x0 = INSET_V, z0 = INSET_V, x1 = size - INSET_V, z1 = size - INSET_V;
+    margin_props(m, x0 - 0.01f, z0 - 0.01f, x1 + 0.01f, z1, INSET_V - 0.01f, FACE_SOUTH, seed + 77);
     float L = x1 - x0;
     float cx = size / 2.0f;
     const float P = 0.08f;                     // podium
