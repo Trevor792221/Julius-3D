@@ -511,3 +511,8 @@ int city_labor_max_selectable_priority(int category)
     }
     return max;
 }
+
+int city_labor_is_fully_staffed(const building *b)
+{
+    return b->num_workers >= model_get_building(b->type)->laborers;
+}

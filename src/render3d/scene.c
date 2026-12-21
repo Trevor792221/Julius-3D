@@ -1270,6 +1270,12 @@ void scene3d_set_solo_building(int building_id)
     solo_building = building_id;
 }
 
+// where the models of the buildings stand, for their moving parts
+static struct {
+    float base;     // height of the ground the model stands on
+    short turns;    // quarter turns of the model; -1 = none is drawn
+} placed[MAX_BUILDINGS];
+
 static void add_buildings(void)
 {
     int highest = building_get_highest_id();
@@ -1370,6 +1376,8 @@ static void add_buildings(void)
                 }
             }
         }
+        placed[b->id].base = base;
+        placed[b->id].turns = (short) (scale == 1 ? turns & 3 : -1);
         float top = emit_model(c, m, (float) b->x, base, (float) b->y, turns, size / 2.0f, size / 2.0f, scale,
             ART_ON_MODELS && scene.art && has_art ? arts : 0, size, palette);
         if (top < base + 0.1f) {
@@ -1811,8 +1819,11 @@ static void build_border(void)
     scene.border_height = scene.height;
 }
 
+static void free_moving_parts(void);
+
 void scene3d_invalidate(void)
 {
+    free_moving_parts();
     scene.force_rebuild = 1;
 }
 
@@ -2167,6 +2178,121 @@ static void draw_overlay_column(const building *b, int phase)
     (void) phase;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Moving parts of buildings: cranes, players, fires, water. Each pose is made once, kept, and drawn
+// at every building that shows it.
+
+#define MAX_CACHED_POSES 160
+#define MOTION_DISTANCE 48.0f
+#define MOTION_FAR_DISTANCE 90.0f
+#define MOTION_DETAIL_DISTANCE 22.0f
+#define MAX_POSE_VERTICES 700000 // kept in all; those in use may be more
+
+static struct {
+    unsigned int key[MAX_CACHED_POSES];
+    unsigned int used[MAX_CACHED_POSES];
+    chunk parts[MAX_CACHED_POSES];
+    int vertices[MAX_CACHED_POSES];
+    int total;
+    unsigned int frame;
+} poses;
+
+static const chunk *moving_parts(const building *b, const model_motion *motion, int pose, int turns)
+{
+    unsigned int key = hash_combine(hash_combine((unsigned int) b->type * 4096u + (unsigned int) pose * 8u + (unsigned int) turns + 1,
+        (unsigned int) motion->state), (unsigned int) motion->frames);
+    int oldest = 0;
+    for (int i = 0; i < MAX_CACHED_POSES; i++) {
+        if (poses.used[i] && poses.key[i] == key) {
+            poses.used[i] = poses.frame;
+            return &poses.parts[i];
+        }
+        if (poses.used[i] < poses.used[oldest]) {
+            oldest = i;
+        }
+    }
+    chunk *c = &poses.parts[oldest];
+    poses.total -= poses.vertices[oldest];
+    poses.vertices[oldest] = 0;
+    clear_batches(c);
+    mesh *m = &scene.model;
+    mesh_clear(m);
+    model_building_moving(m, b, motion->state, (float) pose / motion->frames);
+    while (poses.total + m->count > MAX_POSE_VERTICES) {
+        // give back the memory of the pose that was not used for longest
+        int old = -1;
+        for (int i = 0; i < MAX_CACHED_POSES; i++) {
+            if (poses.vertices[i] && poses.used[i] + 1 < poses.frame && (old < 0 || poses.used[i] < poses.used[old])) {
+                old = i;
+            }
+        }
+        if (old < 0) {
+            break;
+        }
+        free_batches(&poses.parts[old]);
+        poses.total -= poses.vertices[old];
+        poses.vertices[old] = 0;
+        poses.used[old] = 0;
+    }
+    poses.vertices[oldest] = m->count;
+    poses.total += m->count;
+    int size = b->size > 0 ? b->size : 1;
+    emit_model(c, m, 0, 0, 0, turns, size / 2.0f, size / 2.0f, 1, 0, size, 0);
+    poses.key[oldest] = key;
+    poses.used[oldest] = poses.frame;
+    return c;
+}
+
+static void draw_moving_parts(const building *b, vec3 eye)
+{
+    model_motion motion;
+    if (b->id >= MAX_BUILDINGS) {
+        return;
+    }
+    const float x = (float) b->x, z = (float) b->y, size = (float) (b->size > 0 ? b->size : 1), base = placed[b->id].base;
+    if (!r3d_box_visible(v3(x - 0.5f, base - 0.6f, z - 0.5f), v3(x + size + 0.5f, base + 3.2f, z + size + 0.5f))) {
+        return;
+    }
+    // looked at closely from far away when alone
+    float distance = solo_building ? 0 : v3_length(v3_sub(v3(x + size / 2, base, z + size / 2), eye)) - size / 2;
+    if (distance > MOTION_FAR_DISTANCE || placed[b->id].turns < 0 ||
+        !model_building_motion(b, &motion)) {
+        return;
+    }
+    int pose = 0;
+    if (motion.frames > 1 && distance < MOTION_DISTANCE) {
+        // buildings of a kind are not in step
+        unsigned int now = (unsigned int) time_get_millis() + (unsigned int) b->id * 1973u;
+        pose = (int) ((unsigned long long) (now % (unsigned int) motion.millis) * (unsigned int) motion.frames / (unsigned int) motion.millis);
+    }
+    const chunk *c = moving_parts(b, &motion, pose, placed[b->id].turns & 3);
+    for (int i = 0; i < c->batch_count; i++) {
+        const batch *tb = &c->batches[i];
+        if (!tb->count || ((tb->detail & BATCH_DETAIL) && distance >= MOTION_DETAIL_DISTANCE)) {
+            continue;
+        }
+        int glow = night_marks ? ((tb->detail & BATCH_WINDOW) ? 1 : ((tb->detail & BATCH_FLAME) ? 2 : 0)) : 0;
+        if (glow) {
+            r3d_set_emissive(glow);
+        }
+        r3d_draw_textured(tb->v, tb->count, texture3d_get(tb->key), R3D_TEXTURE_FALLBACK, (float) b->x, placed[b->id].base,
+            (float) b->y, 0, tb->double_sided);
+        if (glow) {
+            r3d_set_emissive(0);
+        }
+    }
+}
+
+static void free_moving_parts(void)
+{
+    for (int i = 0; i < MAX_CACHED_POSES; i++) {
+        free_batches(&poses.parts[i]);
+        poses.used[i] = 0;
+        poses.vertices[i] = 0;
+    }
+    poses.total = 0;
+}
+
 static int tile_lights(int x, int y, int festive, scene3d_light *out, int count, int max);
 static void draw_light_fixture(const scene3d_light *l, unsigned int seed);
 
@@ -2200,6 +2326,10 @@ static void draw_chunk_dynamic(int cx, int cy, int draw_figures, int phase, vec3
                 building *b = building_get(building_id);
                 if (overlay && overlay->column_height && b->x == x && b->y == y && !overlay->show_building(b)) {
                     draw_overlay_column(b, phase);
+                }
+                if (b->x == x && b->y == y && (!overlay || overlay->show_building(b)) &&
+                    (!solo_building || b->id == solo_building || building_main(b)->id == solo_building)) {
+                    draw_moving_parts(b, eye);
                 }
                 if (b->type == BUILDING_BURNING_RUIN && b->x == x && b->y == y) {
                     mesh *m = &scene.model;
@@ -2337,6 +2467,7 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
     }
     qsort(order, count, sizeof(chunk_order), compare_chunk_order);
     int phase = (int) (time_get_millis() / 60);
+    poses.frame++;
     r3d_set_shadow_map(shadows.valid ? shadows.map : 0, shadows.width, shadows.depth, (float) SHADOW_CELLS,
         shadows.tile_max);
     r3d_set_detail_map(texture3d_detail_map());
@@ -2670,6 +2801,7 @@ void scene3d_free(void)
     mesh_free(&scene.scratch);
     mesh_free(&scene.model);
     free_batches(&border_chunk);
+    free_moving_parts();
     for (int i = 0; i < MAX_CACHED_FIGURES; i++) {
         mesh_free(&figure_cache.model[i]);
         figure_cache.key[i] = 0;

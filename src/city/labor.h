@@ -1,6 +1,8 @@
 #ifndef CITY_LABOR_H
 #define CITY_LABOR_H
 
+#include "building/building.h"
+
 typedef struct {
     int workers_needed;
     int workers_allocated;
@@ -34,5 +36,8 @@ void city_labor_update(void);
 void city_labor_set_priority(int category, int new_priority);
 
 int city_labor_max_selectable_priority(int category);
+
+/** Whether a building has all the workers it needs */
+int city_labor_is_fully_staffed(const building *b);
 
 #endif // CITY_LABOR_H

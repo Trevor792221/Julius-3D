@@ -1,6 +1,7 @@
 // Temples, oracle, statues, triumphal arch, forum, senate and governor's houses
 
 #include "models_internal.h"
+#include "models_person.h"
 
 #define PI_F 3.14159265f
 
@@ -9,7 +10,6 @@ enum { COL_TUSCAN, COL_DORIC, COL_IONIC, COL_CORINTHIAN };
 enum { POSE_ORATOR, POSE_SPEAR, POSE_TRIDENT, POSE_CADUCEUS, POSE_TORCH, POSE_VENUS, POSE_VICTORY, POSE_PLAIN };
 
 #define FIRE 0xe0782a
-#define FLAME 0xf2c04a
 #define BRONZE_DOOR 0x6e5233
 #define ROSE 0xd8607a
 
@@ -220,130 +220,163 @@ static void bush(mesh *m, float x, float z, float r, color_t flower, unsigned in
 // ---------------------------------------------------------------------------------------------
 // Statues
 
-/** Robed statue of height h, facing `face`, holding the attributes of `pose` */
+/** Statue of height h, facing `face`, with the clothes and attributes of `pose` */
 static void statue_fig(mesh *m, float x, float z, float y, float h, color_t c, int pose, int face, color_t accent)
 {
-    float fx = FACE_X[face & 3], fz = FACE_Z[face & 3];
-    float sx = -fz, sz = fx;
-#define FP(fw, up, sd) v3(x + fx * (fw) * h + sx * (sd) * h, y + (up) * h, z + fz * (fw) * h + sz * (sd) * h)
-    float w = pose == POSE_VENUS ? 0.86f : 1.0f;
-    float rr[] = { h * 0.15f * w, h * 0.135f * w, h * 0.1f * w, h * 0.092f * w, h * 0.11f * w };
-    float hh[] = { 0, h * 0.05f, h * 0.3f, h * 0.47f, h * 0.6f };
-    shape_lathe(m, x, y, z, rr, hh, 5, 8, c, 0);
-    float rs = h * 0.135f * w, rf = h * 0.08f;
-    mesh_blob(m, x, y + h * 0.655f, z, fabsf(fx) * rf + fabsf(sx) * rs, h * 0.1f, fabsf(fz) * rf + fabsf(sz) * rs, c);
-    mesh_blob(m, x + fx * h * 0.01f, y + h * 0.835f, z + fz * h * 0.01f, h * 0.058f, h * 0.074f, h * 0.058f, c);
-    int old = mesh_set_detail(m, 1);
-    color_t shade = color_scale(c, 0.9f);
-    float aw = h * 0.028f;
-    vec3 rsh = FP(0, 0.7f, 0.125f * w), lsh = FP(0, 0.7f, -0.125f * w);
-    vec3 re, rh, le, lh;
+    const float heading = person_heading(face);
+#define FP(fw, up, sd) person_point(x, y, z, h, heading, v3(fw, up, sd))
+    person_dress dress = PERSON_TOGA;
+    person_head head = HEAD_CURLS;
+    switch (pose) {
+        case POSE_SPEAR: dress = PERSON_ARMOUR; head = HEAD_CREST; break;
+        case POSE_TRIDENT: dress = PERSON_NYMPH; break;
+        case POSE_CADUCEUS: dress = PERSON_LOIN; head = HEAD_CAP; break;
+        case POSE_TORCH: dress = PERSON_ROBE; head = HEAD_VEIL; break;
+        case POSE_VENUS: dress = PERSON_NYMPH; head = HEAD_BUN; break;
+        case POSE_VICTORY: dress = PERSON_ROBE; head = HEAD_BUN; break;
+        default: break;
+    }
+    int stone = accent == MARBLE_SHADE || accent == c;
+    color_t gold = stone ? color_scale(c, 0.94f) : GOLD, wood = stone ? color_scale(c, 0.9f) : WOOD_DARK;
+    person p = person_statue(dress, head, c);
+    p.coarse = h < 0.3f;
+    p.trim = stone ? c : accent;
     switch (pose) {
         case POSE_SPEAR:
+            p.hand_r = v3(0.04f, 0.93f, 0.23f);
+            p.hand_l = v3(0.11f, 0.52f, -0.19f);
+            p.cape = 1;
+            p.look = 0.3f;
+            break;
         case POSE_TRIDENT:
-            re = FP(0.02f, 0.82f, 0.2f); rh = FP(0.03f, 0.93f, 0.2f);
-            le = FP(0.04f, 0.52f, -0.17f); lh = FP(0.12f, 0.5f, -0.15f);
+            p.hand_r = v3(0.04f, 0.93f, 0.23f);
+            p.hand_l = v3(0.02f, 0.5f, -0.17f);
+            p.beard = 1;
             break;
         case POSE_CADUCEUS:
-            re = FP(0.07f, 0.58f, 0.16f); rh = FP(0.18f, 0.54f, 0.17f);
-            le = FP(0.03f, 0.53f, -0.16f); lh = FP(0.11f, 0.6f, -0.14f);
+            p.hand_r = v3(0.2f, 0.54f, 0.15f);
+            p.hand_l = v3(0.12f, 0.6f, -0.14f);
+            p.foot_l = v3(-0.12f, 0.0f, -0.06f);
+            p.cape = 1;
             break;
         case POSE_TORCH:
-            re = FP(0.02f, 0.82f, 0.19f); rh = FP(0.04f, 0.95f, 0.18f);
-            le = FP(0.05f, 0.53f, -0.15f); lh = FP(0.13f, 0.58f, -0.08f);
+            p.hand_r = v3(0.05f, 1.0f, 0.18f);
+            p.hand_l = v3(0.15f, 0.6f, -0.08f);
             break;
         case POSE_VENUS:
-            re = FP(0.05f, 0.55f, 0.14f); rh = FP(0.1f, 0.66f, 0.04f);
-            le = FP(0.02f, 0.48f, -0.13f); lh = FP(0.07f, 0.37f, -0.09f);
+            p.hand_r = v3(0.11f, 0.7f, 0.02f);
+            p.hand_l = v3(0.1f, 0.45f, -0.07f);
+            p.tilt = 0.08f;
+            p.look = -0.35f;
             break;
         case POSE_VICTORY:
-            re = FP(0.05f, 0.84f, 0.17f); rh = FP(0.08f, 0.99f, 0.15f);
-            le = FP(0.03f, 0.52f, -0.15f); lh = FP(0.1f, 0.46f, -0.13f);
+            p.hand_r = v3(0.09f, 1.02f, 0.16f);
+            p.hand_l = v3(0.1f, 0.5f, -0.15f);
             break;
         case POSE_PLAIN:
-            re = FP(0.0f, 0.5f, 0.15f); rh = FP(0.03f, 0.38f, 0.14f);
-            le = FP(0.0f, 0.5f, -0.15f); lh = FP(0.03f, 0.38f, -0.14f);
+            p.hand_l = v3(0.04f, 0.47f, -0.17f);
             break;
         default: // orator
-            re = FP(0.07f, 0.6f, 0.16f); rh = FP(0.2f, 0.75f, 0.17f);
-            le = FP(0.02f, 0.5f, -0.15f); lh = FP(0.1f, 0.44f, -0.12f);
+            p.hand_r = v3(0.24f, 0.8f, 0.2f);
+            p.look = 0.25f;
             break;
     }
-    beam(m, rsh, re, aw, c);
-    beam(m, re, rh, aw * 0.85f, c);
-    beam(m, lsh, le, aw, c);
-    beam(m, le, lh, aw * 0.85f, c);
-    if (pose != POSE_VENUS && pose != POSE_PLAIN) {
-        // fold of the toga over the left shoulder
-        beam(m, FP(0.06f, 0.72f, -0.08f), FP(0.08f, 0.32f, -0.1f), h * 0.03f, shade);
-    }
+    person_joints j = person_build(m, x, y, z, h, heading, &p);
+    int old = mesh_set_detail(m, 1);
+    vec3 ahead = v3_sub(FP(1, 0, 0), FP(0, 0, 0));
     switch (pose) {
         case POSE_SPEAR:
-            beam(m, FP(0.03f, 0.0f, 0.2f), FP(0.03f, 1.22f, 0.2f), h * 0.011f, accent == MARBLE_SHADE ? accent : WOOD_DARK);
-            beam(m, FP(0.03f, 1.22f, 0.2f), FP(0.03f, 1.33f, 0.2f), h * 0.02f, accent == MARBLE_SHADE ? accent : GOLD);
-            mesh_blob(m, x + fx * h * 0.07f + sx * h * -0.21f, y + h * 0.46f, z + fz * h * 0.07f + sz * h * -0.21f,
-                fabsf(fx) * h * 0.13f + fabsf(sx) * h * 0.026f, h * 0.13f, fabsf(fz) * h * 0.13f + fabsf(sz) * h * 0.026f,
-                accent);
-            // helmet with a crest
-            mesh_blob(m, x, y + h * 0.87f, z, h * 0.066f, h * 0.05f, h * 0.066f, shade);
-            beam(m, FP(-0.07f, 0.95f, 0), FP(0.06f, 0.95f, 0), h * 0.018f, accent);
+            beam(m, FP(0.04f, 0.0f, 0.24f), FP(0.04f, 1.22f, 0.24f), h * 0.012f, wood);
+            shape_lathe(m, FP(0.04f, 0, 0.24f).x, y + 1.2f * h, FP(0.04f, 0, 0.24f).z,
+                (float[]) { h * 0.012f, h * 0.03f, h * 0.02f, 0 }, (float[]) { 0, h * 0.03f, h * 0.07f, h * 0.14f }, 4, 5, gold, 0);
+            person_shield(m, FP(0.16f, 0.45f, -0.21f), v3_add(ahead, v3_scale(v3_sub(FP(0, 0, -1), FP(0, 0, 0)), 0.5f)), h * 0.17f,
+                h * 0.17f, 0, stone ? color_scale(c, 0.95f) : accent, gold, gold);
             break;
         case POSE_TRIDENT:
-            beam(m, FP(0.03f, 0.0f, 0.2f), FP(0.03f, 1.2f, 0.2f), h * 0.011f, GOLD);
-            beam(m, FP(0.03f, 1.2f, 0.12f), FP(0.03f, 1.2f, 0.28f), h * 0.012f, GOLD);
-            beam(m, FP(0.03f, 1.2f, 0.12f), FP(0.03f, 1.3f, 0.12f), h * 0.01f, GOLD);
-            beam(m, FP(0.03f, 1.2f, 0.28f), FP(0.03f, 1.3f, 0.28f), h * 0.01f, GOLD);
-            beam(m, FP(0.03f, 1.2f, 0.2f), FP(0.03f, 1.34f, 0.2f), h * 0.012f, GOLD);
-            // beard
-            mesh_blob(m, x + fx * h * 0.05f, y + h * 0.79f, z + fz * h * 0.05f, h * 0.04f, h * 0.045f, h * 0.04f, shade);
+            beam(m, FP(0.04f, 0.0f, 0.24f), FP(0.04f, 1.2f, 0.24f), h * 0.013f, gold);
+            beam(m, FP(0.04f, 1.18f, 0.16f), FP(0.04f, 1.18f, 0.32f), h * 0.013f, gold);
+            for (int i = -1; i <= 1; i++) {
+                beam(m, FP(0.04f, 1.18f, 0.24f + i * 0.08f), FP(0.04f, i ? 1.3f : 1.34f, 0.24f + i * 0.08f), h * 0.012f, gold);
+            }
             break;
         case POSE_CADUCEUS: {
-            vec3 s0 = FP(0.11f, 0.38f, -0.14f), s1 = FP(0.11f, 0.98f, -0.14f);
-            beam(m, s0, s1, h * 0.01f, GOLD);
-            mesh_blob(m, s1.x, s1.y, s1.z, h * 0.025f, h * 0.025f, h * 0.025f, GOLD);
-            for (int side = -1; side <= 1; side += 2) {
-                vec3 wt = FP(0.11f, 1.02f, -0.14f + side * 0.09f);
-                vec3 wb = FP(0.11f, 0.92f, -0.14f + side * 0.03f);
-                mesh_tri_out(m, s1, wt, wb, FP(0.0f, 0.95f, -0.14f), GOLD);
-                mesh_tri_out(m, s1, wt, wb, FP(0.3f, 0.95f, -0.14f), GOLD);
+            vec3 l = v3(0.13f, 0, -0.14f);
+            vec3 top = FP(l.x, 0.98f, l.z);
+            beam(m, FP(l.x, 0.4f, l.z), top, h * 0.011f, gold);
+            mesh_blob(m, top.x, top.y, top.z, h * 0.025f, h * 0.025f, h * 0.025f, gold);
+            // two snakes wound round the staff
+            for (int s = 0; s < 2; s++) {
+                vec3 last = FP(l.x, 0.66f, l.z);
+                for (int i = 1; i <= 8; i++) {
+                    float a = i * 1.3f + s * PI_F, r = 0.012f + 0.005f * i;
+                    vec3 next = FP(l.x + r * sinf(a), 0.66f + 0.03f * i, l.z + r * cosf(a));
+                    beam(m, last, next, h * 0.007f, gold);
+                    last = next;
+                }
             }
-            // winged hat
-            mesh_blob(m, x, y + h * 0.89f, z, h * 0.085f, h * 0.025f, h * 0.085f, shade);
             for (int side = -1; side <= 1; side += 2) {
-                vec3 a = FP(0, 0.88f, side * 0.07f), b = FP(-0.06f, 0.98f, side * 0.1f), cc = FP(-0.08f, 0.88f, side * 0.08f);
-                mesh_tri_out(m, a, b, cc, FP(0, 0.9f, side * 0.0f), accent);
-                mesh_tri_out(m, a, b, cc, FP(0, 0.9f, side * 0.3f), accent);
+                vec3 tip = FP(l.x, 1.03f, l.z + side * 0.1f), low = FP(l.x, 0.93f, l.z + side * 0.04f);
+                mesh_tri_out(m, top, tip, low, FP(0, 0.95f, l.z), gold);
+                mesh_tri_out(m, top, tip, low, FP(0.3f, 0.95f, l.z), gold);
+                // winged hat
+                vec3 a = FP(0.01f, 0.93f, side * 0.055f), b = FP(-0.05f, 1.05f, side * 0.1f), d = FP(-0.08f, 0.92f, side * 0.075f);
+                mesh_tri_out(m, a, b, d, FP(0, 0.95f, 0), accent);
+                mesh_tri_out(m, a, b, d, FP(0, 0.95f, side * 0.3f), accent);
+                // winged sandals
+                vec3 f = side > 0 ? p.foot_r : p.foot_l;
+                a = FP(f.x, f.y + 0.05f, f.z + side * 0.02f);
+                b = FP(f.x - 0.08f, f.y + 0.12f, f.z + side * 0.05f);
+                d = FP(f.x - 0.05f, f.y + 0.03f, f.z + side * 0.03f);
+                mesh_tri_out(m, a, b, d, FP(0, 0.05f, 0), accent);
+                mesh_tri_out(m, a, b, d, FP(0, 0.05f, side * 0.4f), accent);
             }
-            mesh_blob(m, rh.x, rh.y - h * 0.04f, rh.z, h * 0.03f, h * 0.04f, h * 0.03f, GOLD);
+            mesh_blob(m, j.hand_r.x, j.hand_r.y - h * 0.04f, j.hand_r.z, h * 0.034f, h * 0.045f, h * 0.034f, gold);
             break;
         }
         case POSE_TORCH: {
-            beam(m, FP(0.04f, 0.86f, 0.18f), FP(0.04f, 1.08f, 0.18f), h * 0.014f, WOOD_DARK);
-            vec3 t = FP(0.04f, 1.08f, 0.18f);
-            mesh_cone(m, t.x, t.z, h * 0.035f, t.y, t.y + h * 0.1f, 6, FIRE);
-            float sr[] = { h * 0.035f, h * 0.022f, h * 0.05f, h * 0.03f, 0 };
-            float sh[] = { 0, h * 0.1f, h * 0.2f, h * 0.25f, h * 0.27f };
-            vec3 sb = FP(0.13f, 0.44f, -0.08f);
-            shape_lathe(m, sb.x, sb.y, sb.z, sr, sh, 5, 6, GOLD, 1);
-            // veil
-            mesh_blob(m, x - fx * h * 0.01f, y + h * 0.85f, z - fz * h * 0.01f, h * 0.064f, h * 0.07f, h * 0.064f, shade);
+            vec3 t = j.hand_r;
+            beam(m, v3(t.x, t.y - h * 0.08f, t.z), v3(t.x, t.y + h * 0.1f, t.z), h * 0.017f, wood);
+            mesh_cone(m, t.x, t.z, h * 0.04f, t.y + h * 0.1f, t.y + h * 0.22f, 6, stone ? c : FIRE);
+            // horn of plenty: a curved horn with fruit in its mouth
+            vec3 last = FP(0.12f, 0.42f, -0.02f);
+            for (int i = 1; i <= 5; i++) {
+                vec3 next = FP(0.12f + 0.02f * i, 0.42f + 0.05f * i, -0.02f - 0.028f * i);
+                beam(m, last, next, h * (0.01f + 0.009f * i), gold);
+                last = next;
+            }
+            for (int i = 0; i < 5; i++) {
+                float a = 2 * PI_F * i / 5;
+                mesh_blob(m, last.x + h * 0.03f * cosf(a), last.y + h * 0.03f, last.z + h * 0.03f * sinf(a), h * 0.024f,
+                    h * 0.024f, h * 0.024f, stone ? c : (i & 1 ? 0xa83a4a : 0x7a9a3a));
+            }
             break;
         }
-        case POSE_VENUS:
-            mesh_blob(m, x - fx * h * 0.05f, y + h * 0.87f, z - fz * h * 0.05f, h * 0.035f, h * 0.035f, h * 0.035f, c);
-            break;
-        case POSE_VICTORY: {
+        case POSE_VICTORY:
+            // wings of three rows of feathers
             for (int side = -1; side <= 1; side += 2) {
-                vec3 root = FP(-0.06f, 0.72f, side * 0.05f);
-                vec3 tip = FP(-0.16f, 1.12f, side * 0.3f);
-                vec3 low = FP(-0.14f, 0.42f, side * 0.2f);
-                vec3 mid = FP(-0.2f, 0.85f, side * 0.33f);
-                mesh_tri_out(m, root, tip, mid, FP(0.5f, 0.8f, 0), accent);
-                mesh_tri_out(m, root, tip, mid, FP(-0.8f, 0.8f, 0), color_scale(accent, 0.85f));
-                mesh_tri_out(m, root, mid, low, FP(0.5f, 0.7f, 0), accent);
-                mesh_tri_out(m, root, mid, low, FP(-0.8f, 0.7f, 0), color_scale(accent, 0.85f));
+                for (int i = 0; i < 6; i++) {
+                    float t = i / 5.0f;
+                    vec3 root = FP(-0.07f, 0.76f - 0.03f * i, side * 0.04f);
+                    vec3 tip = FP(-0.2f + 0.05f * t, 1.2f - 0.72f * t, side * (0.34f - 0.12f * t));
+                    vec3 low = FP(-0.17f + 0.03f * t, 1.02f - 0.66f * t, side * (0.28f - 0.12f * t));
+                    color_t f = color_scale(accent, i & 1 ? 0.88f : 1.04f);
+                    mesh_tri_out(m, root, tip, low, FP(0.6f, 0.8f, 0), f);
+                    mesh_tri_out(m, root, tip, low, FP(-1.0f, 0.8f, 0), color_scale(f, 0.85f));
+                }
             }
-            mesh_blob(m, rh.x, rh.y + h * 0.04f, rh.z, h * 0.05f, h * 0.05f, h * 0.05f, GOLD);
+            // laurel wreath in the raised hand
+            for (int i = 0; i < 10; i++) {
+                float a = 2 * PI_F * i / 10, b = 2 * PI_F * (i + 1) / 10;
+                vec3 up = v3(0, h * 0.06f, 0), sd = v3_scale(v3_sub(FP(0, 0, 1), FP(0, 0, 0)), 0.06f);
+                vec3 mid = v3_add(j.hand_r, v3(0, h * 0.07f, 0));
+                beam(m, v3_add(mid, v3_add(v3_scale(up, sinf(a)), v3_scale(sd, cosf(a)))),
+                    v3_add(mid, v3_add(v3_scale(up, sinf(b)), v3_scale(sd, cosf(b)))), h * 0.012f, gold);
+            }
+            break;
+        case POSE_ORATOR: {
+            // a scroll in the left hand
+            vec3 l = j.hand_l, d = v3_scale(ahead, 0.07f);
+            beam(m, v3_sub(l, d), v3_add(l, d), h * 0.016f, color_scale(c, 1.05f));
             break;
         }
         default:
@@ -899,8 +932,6 @@ static void torch_column(mesh *m, float x, float z, float h, color_t stone)
     float br[] = { 0.04f, 0.09f, 0.1f, 0.0f };
     float bh[] = { 0, 0.06f, 0.08f, 0.08f };
     shape_lathe(m, x, h, z, br, bh, 4, 8, color_scale(stone, 0.8f), 0);
-    mesh_cone(m, x, z, 0.08f, h + 0.07f, h + 0.26f, 6, FLAME);
-    mesh_cone(m, x + 0.02f, z, 0.04f, h + 0.07f, h + 0.32f, 5, color_scale(FLAME, 1.15f));
 }
 
 static void oracle(mesh *m, unsigned int seed)
@@ -951,19 +982,90 @@ static void oracle(mesh *m, unsigned int seed)
 // ---------------------------------------------------------------------------------------------
 // Statues
 
-/** Marble bust: shoulders and chest with a draped toga, neck and head with curly hair */
+/** Marble bust: shoulders in a folded toga cut off below the chest, a big head with curly hair */
 static void bust(mesh *m, float x, float z, float y, float s, color_t c)
 {
-    color_t shade = color_scale(c, 0.85f);
-    mesh_box_c(m, x, z, s * 0.16f, s * 0.12f, y, y + s * 0.08f, shade, c);
-    mesh_blob(m, x, y + s * 0.26f, z, s * 0.34f, s * 0.2f, s * 0.2f, c);
-    mesh_blob(m, x - s * 0.08f, y + s * 0.3f, z + s * 0.1f, s * 0.2f, s * 0.12f, s * 0.08f, shade);
-    mesh_cylinder(m, x, z, s * 0.08f, y + s * 0.38f, y + s * 0.5f, 8, c, c);
-    mesh_blob(m, x, y + s * 0.62f, z + s * 0.01f, s * 0.13f, s * 0.16f, s * 0.14f, c);
-    mesh_blob(m, x, y + s * 0.69f, z - s * 0.03f, s * 0.14f, s * 0.11f, s * 0.13f, shade);
+    // built looking along +z, in units of its height, then turned to the corner that faces the player
+    const int first = m->count;
+    const color_t hair = color_scale(c, 0.9f), dark = color_scale(c, 0.55f), cloth = color_scale(c, 0.96f);
+#define BP(px, py, pz) v3(x + (px) * s, y + (py) * s, z + (pz) * s)
+#define BALL(px, py, pz, rx, ry, rz, n, k, top, low) person_ball(m, BP(px, py, pz), (rx) * s, (ry) * s, (rz) * s, n, k, top, low)
+    float fr[] = { 0.17f, 0.17f, 0.12f, 0.12f, 0.2f };
+    float fh[] = { 0, 0.035f, 0.05f, 0.07f, 0.12f };
+    for (int i = 0; i < 5; i++) {
+        fr[i] *= s;
+        fh[i] *= s;
+    }
+    shape_lathe(m, x, y, z, fr, fh, 5, 18, c, 0);
+    // chest and shoulders
+    BALL(0, 0.24f, 0, 0.33f, 0.2f, 0.2f, 18, 9, c, color_scale(c, 0.85f));
+    for (int k = -1; k <= 1; k += 2) {
+        BALL(k * 0.235f, 0.28f, -0.01f, 0.13f, 0.12f, 0.135f, 12, 7, k < 0 ? cloth : c, color_scale(c, 0.85f));
+    }
+    const vec3 neck[3] = { BP(0, 0.34f, -0.01f), BP(0, 0.44f, 0.0f), BP(0, 0.5f, 0.01f) };
+    const float nr[3] = { 0.13f * s, 0.095f * s, 0.095f * s };
+    person_tube(m, neck, nr, 3, 12, c);
+    // the toga: a thick roll from the left shoulder across the breast, folds under it, and over the back
+    for (int back = 0; back < 2; back++) {
+        for (int k = 0; k < 6; k++) {
+            vec3 q[8];
+            float qr[8];
+            for (int i = 0; i < 8; i++) {
+                float f = i / 7.0f, px = -0.29f + 0.57f * f, py = 0.41f - 0.05f * k - (0.1f + 0.01f * k) * f - 0.07f * sinf(PI_F * f);
+                float e = 1 - 0.8f * (px / 0.33f) * (px / 0.33f) - 0.6f * ((py - 0.24f) / 0.2f) * ((py - 0.24f) / 0.2f);
+                float depth = 0.03f + 0.175f * sqrtf(fmaxf(0, e));
+                q[i] = BP(px, py, back ? -depth : depth);
+                qr[i] = s * (k == 0 ? 0.045f : 0.03f) * (0.75f + 0.5f * sinf(PI_F * f));
+            }
+            person_tube(m, q, qr, 8, 6, k & 1 ? color_scale(cloth, 0.9f) : cloth);
+        }
+    }
+    const float hy = -0.09f; // how far the head is drawn down between the shoulders
+    // the head: skull, jaw, ears
+    BALL(0, hy + 0.76f, 0.01f, 0.145f, 0.2f, 0.165f, 18, 12, c, c);
+    BALL(0, hy + 0.65f, 0.045f, 0.11f, 0.095f, 0.115f, 14, 8, c, color_scale(c, 0.9f));
     int old = mesh_set_detail(m, 1);
-    mesh_blob(m, x, y + s * 0.6f, z + s * 0.14f, s * 0.025f, s * 0.04f, s * 0.03f, c);
+    for (int k = -1; k <= 1; k += 2) {
+        BALL(k * 0.147f, hy + 0.75f, -0.005f, 0.018f, 0.045f, 0.03f, 7, 5, c, c);
+        // eyes deep under the brows
+        BALL(k * 0.058f, hy + 0.775f, 0.142f, 0.034f, 0.024f, 0.022f, 9, 5, dark, color_scale(c, 0.75f));
+        BALL(k * 0.057f, hy + 0.772f, 0.15f, 0.022f, 0.016f, 0.018f, 8, 5, c, c);
+        const vec3 brow[3] = { BP(k * 0.018f, hy + 0.803f, 0.172f), BP(k * 0.06f, hy + 0.818f, 0.165f), BP(k * 0.112f, hy + 0.798f, 0.125f) };
+        const float br[3] = { 0.012f * s, 0.017f * s, 0.009f * s };
+        person_tube(m, brow, br, 3, 6, c);
+        BALL(k * 0.068f, hy + 0.7f, 0.125f, 0.042f, 0.036f, 0.034f, 9, 5, color_scale(c, 1.04f), c);
+        BALL(k * 0.018f, hy + 0.695f, 0.19f, 0.015f, 0.013f, 0.016f, 6, 4, c, dark);
+    }
+    const vec3 nose[3] = { BP(0, hy + 0.8f, 0.168f), BP(0, hy + 0.745f, 0.192f), BP(0, hy + 0.7f, 0.208f) };
+    const float ns[3] = { 0.013f * s, 0.016f * s, 0.022f * s };
+    person_tube(m, nose, ns, 3, 7, c);
+    BALL(0, hy + 0.647f, 0.158f, 0.045f, 0.009f, 0.014f, 9, 4, dark, dark); // the mouth
+    BALL(0, hy + 0.632f, 0.158f, 0.034f, 0.011f, 0.016f, 8, 4, c, c);
+    // a short curled beard round the jaw
+    for (int i = 0; i < 26; i++) {
+        float a = PI_F * (0.02f + 0.96f * (i % 13) / 12.0f), low = i < 13 ? 0 : 0.045f;
+        float rx = 0.128f - low * 0.7f, rz = 0.155f - low * 0.5f;
+        float side = fabsf(cosf(a));
+        BALL(rx * cosf(a), hy + 0.6f + 0.1f * side * side - low, 0.01f + rz * sinf(a), 0.027f, 0.027f, 0.027f, 6, 4, hair, color_scale(c, 0.68f));
+    }
+    // curls in rows from the brow over the crown to the nape
+    BALL(0, hy + 0.8f, -0.025f, 0.158f, 0.18f, 0.172f, 16, 10, hair, color_scale(c, 0.78f));
+    for (int row = 0; row < 5; row++) {
+        float el = 0.32f + 0.27f * row;
+        int n = 18 - 3 * row;
+        for (int i = 0; i < n; i++) {
+            float a = 2 * PI_F * (i + 0.5f * (row & 1)) / n, cy = sinf(el), cr = cosf(el);
+            if (row == 0 && sinf(a) > 0.45f) {
+                continue; // the forehead
+            }
+            float jitter = 0.03f + 0.007f * ((i * 7 + row * 3) % 4) / 3;
+            BALL(0.158f * cr * cosf(a), hy + 0.8f + 0.17f * cy, -0.02f + 0.172f * cr * sinf(a), jitter, jitter, jitter, 6, 4, hair, color_scale(c, 0.7f));
+        }
+    }
     mesh_set_detail(m, old);
+#undef BALL
+#undef BP
+    mesh_rotate(m, first, PI_F / 4, x, z);
 }
 
 /** Bed raised in a stone kerb, grass inside */
@@ -977,7 +1079,7 @@ static void garden_bed(mesh *m, float x0, float z0, float x1, float z1, color_t 
 static void statue(mesh *m, int size, unsigned int seed)
 {
     float S = (float) size;
-    color_t marble = color_vary(0xd8d0bc, seed, 0.02f);
+    color_t marble = color_vary(0xece0c6, seed, 0.02f);
     color_t shade = color_scale(marble, 0.86f);
     if (size == 1) {
         // as the game draws it: a big bust on a pedestal inside a round grass bed edged in tile
@@ -986,11 +1088,11 @@ static void statue(mesh *m, int size, unsigned int seed)
         float rh[] = { 0.03f, 0.08f, 0.08f, 0.03f };
         shape_lathe(m, 0.5f, 0, 0.5f, rr, rh, 4, 20, color_vary(0xa86048, seed + 1, 0.04f), 0);
         mesh_cylinder(m, 0.5f, 0.5f, 0.36f, 0.03f, 0.06f, 20, color_vary(GRASS, seed, 0.05f), color_vary(GRASS, seed, 0.05f));
-        float top = pedestal(m, 0.5f, 0.5f, 0.03f, 0.17f, 0.17f, 0.5f, marble);
+        float top = pedestal(m, 0.5f, 0.5f, 0.03f, 0.19f, 0.19f, 0.44f, marble);
         int old = mesh_set_detail(m, 1);
         for (int k = 0; k < 3; k++) {
-            mesh_box_c(m, 0.5f, 0.5f, 0.1f, 0.174f, 0.24f + k * 0.07f, 0.26f + k * 0.07f, shade, shade);
-            mesh_box_c(m, 0.5f, 0.5f, 0.174f, 0.1f, 0.24f + k * 0.07f, 0.26f + k * 0.07f, shade, shade);
+            mesh_box_c(m, 0.5f, 0.5f, 0.11f, 0.194f, 0.21f + k * 0.07f, 0.23f + k * 0.07f, shade, shade);
+            mesh_box_c(m, 0.5f, 0.5f, 0.194f, 0.11f, 0.21f + k * 0.07f, 0.23f + k * 0.07f, shade, shade);
         }
         mesh_set_detail(m, old);
         bust(m, 0.5f, 0.5f, top, 0.7f, marble);
@@ -1680,12 +1782,11 @@ static void senate(mesh *m, unsigned int seed)
     }
     statue_fig(m, ex1 + 0.02f, zm, ry + rise, 0.18f, BRONZE, POSE_PLAIN, FACE_EAST, BRONZE);
     mesh_set_detail(m, old);
-    // bronze standards on the forecourt
+    // poles on the forecourt; the flags of the four ratings are moving parts
     for (int i = 0; i < 4; i++) {
         float z = 1.55f + 0.95f * i, x = 4.2f;
         mesh_box_c(m, x, z, 0.1f, 0.1f, 0.05f, 0.2f, shade, marble);
         beam(m, v3(x, 0.2f, z), v3(x, 1.35f, z), 0.03f, 0x8a6a3a);
-        beam(m, v3(x, 1.32f, z - 0.14f), v3(x, 1.32f, z + 0.14f), 0.025f, 0x8a6a3a);
         mesh_blob(m, x, 1.4f, z, 0.03f, 0.05f, 0.03f, GOLD);
     }
     // the cypress bed
@@ -1838,5 +1939,35 @@ int models_religion(mesh *out, const building *b)
             forum(out, seed); return MODEL_FIXED;
         default:
             return -1;
+    }
+}
+
+static void senate_moving(mesh *m, int state, float t)
+{
+    // the flags of culture, prosperity, peace and favour hang as high as the ratings
+    static const color_t FLAG[4] = { 0xe02a20, 0x2a50d0, 0xf0c820, 0x2a2628 };
+    for (int i = 0; i < 4; i++) {
+        float level = ((state >> (4 + 4 * i)) & 15) / 10.0f, y = 0.54f + 0.78f * level;
+        float x = 4.2f, z = 1.55f + 0.95f * i;
+        models_cloth(m, v3(x, y, z), v3(x, y - 0.3f, z), v3(0.46f, -0.03f, 0.08f), v3(-0.18f, 0, 1), 0.06f, t + 0.23f * i,
+            FLAG[i], color_scale(FLAG[i], 0.8f));
+        mesh_box_c(m, x, z, 0.022f, 0.022f, y - 0.31f, y + 0.012f, GOLD, GOLD);
+    }
+    // people without work sit before the stairs
+    static const float X[5] = { 2.9f, 3.25f, 3.0f, 2.6f, 3.45f }, Z[5] = { 4.2f, 4.35f, 4.6f, 4.45f, 4.0f };
+    static const float H[5] = { 0.4f, -1.2f, 2.6f, 1.4f, -0.4f };
+    static const color_t CLOTH[5] = { 0xf0ece4, 0xd8b888, 0xf4f0e8, 0xb8a080, 0xe8e0d0 };
+    for (int i = 0; i < ((state >> 1) & 7) && i < 5; i++) {
+        person_idler(m, X[i], 0.05f, Z[i], 0.42f, H[i], CLOTH[i]);
+    }
+}
+
+void models_religion_moving(mesh *out, const building *b, int state, float t)
+{
+    if (b->type == BUILDING_ORACLE) {
+        models_flames(out, 0.3f, 0.685f, 1.78f, 0.085f, 0.26f, t);
+        models_flames(out, 1.32f, 0.685f, 1.82f, 0.085f, 0.26f, t + 0.5f);
+    } else {
+        senate_moving(out, state, t);
     }
 }

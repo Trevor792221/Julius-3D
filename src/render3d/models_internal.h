@@ -117,6 +117,31 @@ int models_industry(mesh *out, const building *b);
 int models_military(mesh *out, const building *b);
 int models_services(mesh *out, const building *b);
 
+/** Builders of the moving parts of each group, see model_building_moving() */
+void models_religion_moving(mesh *out, const building *b, int state, float t);
+void models_entertainment_moving(mesh *out, const building *b, int state, float t);
+void models_industry_moving(mesh *out, const building *b, int state, float t);
+void models_military_moving(mesh *out, const building *b, int state, float t);
+void models_services_moving(mesh *out, const building *b, int state, float t);
+
+/** Up and down once in a round: 0 at t = 0, 1 halfway */
+float models_swing(float t);
+
+/** 0 before t = a, 1 after t = b, eased between them */
+float models_ease(float t, float a, float b);
+/**
+ * Cloth fixed at the edge a-b that reaches to a + along: a flag at its pole or a banner on its bar. It waves
+ * towards out by amp at its free end; t: 0 to 1, repeats. The last tenth has the colour of the hem.
+ */
+void models_cloth(mesh *m, vec3 a, vec3 b, vec3 along, vec3 out, float amp, float t, color_t color, color_t hem);
+/** Round pool at height y with rings running outwards and light playing on them */
+void models_pool(mesh *m, float cx, float y, float cz, float r, int rings, int segments, float t, color_t deep, color_t light);
+/** A fire of height h on a bed of radius r, flickering with t (0 to 1, repeats); gives its own light at night */
+void models_flames(mesh *m, float x, float y, float z, float r, float h, float t);
+
+/** Which of the game's four fountains this is (0 to 3) */
+int models_fountain_kind(const building *b);
+
 /** Quarter turns that line up a passage building (gatehouse, arch) with its road */
 int models_passage_turns(const building *b);
 

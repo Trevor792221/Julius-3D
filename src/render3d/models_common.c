@@ -1,6 +1,7 @@
 // Helpers shared by the model files
 
 #include "models_internal.h"
+#include "models_person.h"
 
 unsigned int hash(unsigned int x)
 {
@@ -159,11 +160,12 @@ void small_tree(mesh *m, float x, float z, float y, float scale, color_t leaf)
 
 void statue_figure(mesh *m, float x, float z, float y, float scale, color_t color)
 {
-    mesh_box_c(m, x, z, 0.04f * scale, 0.03f * scale, y, y + 0.14f * scale, color, color);
-    mesh_box_c(m, x, z, 0.05f * scale, 0.035f * scale, y + 0.14f * scale, y + 0.27f * scale, color, color);
-    mesh_blob(m, x, y + 0.31f * scale, z, 0.035f * scale, 0.04f * scale, 0.035f * scale, color);
-    mesh_box(m, x + 0.03f * scale, y + 0.24f * scale, z - 0.012f * scale,
-        x + 0.1f * scale, y + 0.27f * scale, z + 0.012f * scale, color, color);
+    // an orator in a toga, one hand raised
+    person p = person_statue(PERSON_TOGA, HEAD_CURLS, color);
+    p.hand_r = v3(0.22f, 0.84f, 0.2f);
+    p.look = 0.2f;
+    p.coarse = scale < 0.65f;
+    person_build(m, x, y, z, 0.355f * scale, 0, &p);
 }
 
 void colonnade_building(mesh *m, int size, float height, color_t wall, color_t roof)

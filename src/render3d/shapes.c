@@ -1,5 +1,7 @@
 #include "shapes.h"
 
+#include "models_person.h"
+
 #include <math.h>
 
 #define MAX_PROFILE 48
@@ -876,16 +878,10 @@ void shape_bush(mesh *m, float x, float z, float y, float radius, color_t color,
 
 void shape_statue_figure(mesh *m, float x, float z, float y, float height, color_t color)
 {
-    float h = height;
-    float r[] = { h * 0.16f, h * 0.15f, h * 0.11f, h * 0.12f, h * 0.13f, h * 0.06f, h * 0.05f };
-    float hh[] = { 0, h * 0.08f, h * 0.45f, h * 0.62f, h * 0.7f, h * 0.76f, h * 0.8f };
-    shape_lathe(m, x, y, z, r, hh, 7, 7, color, 1);
-    mesh_blob(m, x, y + h * 0.88f, z, h * 0.07f, h * 0.09f, h * 0.07f, color);
-    int old = mesh_set_detail(m, 1);
-    // raised right arm
-    mesh_box(m, x + h * 0.1f, y + h * 0.66f, z - h * 0.025f, x + h * 0.16f, y + h * 0.98f, z + h * 0.025f, color, color);
-    mesh_box(m, x - h * 0.15f, y + h * 0.4f, z - h * 0.025f, x - h * 0.1f, y + h * 0.66f, z + h * 0.025f, color, color);
-    mesh_set_detail(m, old);
+    person p = person_statue(PERSON_ROBE, HEAD_BUN, color);
+    p.hand_r = v3(0.12f, 0.68f, 0.16f);
+    p.coarse = height < 0.3f;
+    person_build(m, x, y, z, height, 0, &p);
 }
 
 void shape_flag(mesh *m, float x, float z, float y, float height, color_t pole, color_t cloth)

@@ -6,15 +6,20 @@
 // render3dart is built with the real image code and draws the 3D view with the game's own art.
 
 #include "building/building.h"
+#include "building/industry.h"
+#include "building/properties.h"
+#include "core/image_group.h"
 #include "core/time.h"
 #include "figure/figure.h"
 #include "game/file.h"
 #include "game/game.h"
+#include "game/resource.h"
 #include "game/settings.h"
 #include "map/bridge.h"
 #include "map/elevation.h"
 #include "map/grid.h"
 #include "render3d/camera.h"
+#include "render3d/models.h"
 #include "render3d/raster.h"
 #include "render3d/remaster.h"
 #include "render3d/scene.h"
@@ -274,6 +279,125 @@ static void check_remaster(void)
     }
     free(hd);
     free(half);
+}
+
+/** Gives a building all it needs to be at work: workers, water, raw material, a ship */
+static void put_to_work(building *b)
+{
+    b->num_workers = 200;
+    b->has_water_access = 1;
+    if (b->type == BUILDING_GRANARY) {
+        b->data.granary.resource_stored[RESOURCE_NONE] = 1000; // three quarters full
+    } else if (b->type == BUILDING_FOUNTAIN && getenv("RENDER3D_FOUNTAIN")) {
+        // one of the four designs
+        static const int GROUPS[4] = { GROUP_BUILDING_FOUNTAIN_1, GROUP_BUILDING_FOUNTAIN_2, GROUP_BUILDING_FOUNTAIN_3,
+            GROUP_BUILDING_FOUNTAIN_4 };
+        map_image_set(b->grid_offset, image_group(GROUPS[atoi(getenv("RENDER3D_FOUNTAIN")) & 3]));
+    } else if (b->type == BUILDING_DOCK) {
+        b->data.dock.num_ships = 1;
+    } else if (building_is_workshop(b->type)) {
+        b->loads_stored = 3;
+        b->data.industry.has_raw_materials = 1;
+        b->data.industry.progress = 200;
+    }
+}
+
+/** Every kind of building, idle and at work: its moving parts stay near it, repeat, and are not too many */
+static void check_moving_parts(void)
+{
+    mesh m;
+    mesh_init(&m);
+    int kinds = 0, moving = 0, outside = 0, broken = 0, uneven = 0, most = 0, most_type = 0;
+    for (int type = 1; type < BUILDING_TYPE_MAX; type++) {
+        for (int work = 0; work < 2; work++) {
+            building b;
+            memset(&b, 0, sizeof(b));
+            b.id = 1;
+            b.type = (building_type) type;
+            b.state = BUILDING_STATE_IN_USE;
+            b.size = building_properties_for_type(b.type)->size;
+            if (work) {
+                put_to_work(&b);
+            }
+            model_motion motion;
+            if (!model_building_motion(&b, &motion)) {
+                continue;
+            }
+            kinds += work;
+            moving += work && motion.frames > 1;
+            float first = 0;
+            int show = getenv("RENDER3D_TRIANGLES") && work;
+            for (int k = 0; k <= 12; k++) {
+                mesh_clear(&m);
+                model_building_moving(&m, &b, motion.state, k / 12.0f);
+                float sum = 0;
+                for (int i = 0; i < m.count; i++) {
+                    float x = m.v[i].x, y = m.v[i].y, z = m.v[i].z;
+                    if (!(isfinite(x) && isfinite(y) && isfinite(z))) {
+                        broken++;
+                    } else if (x < -0.5f || z < -0.5f || x > b.size + 0.5f || z > b.size + 0.5f || y < -1 || y > 5) {
+                        outside++;
+                    }
+                    sum += x + 2 * y + 3 * z;
+                }
+                if (show && k == 0) {
+                    int detail = 0;
+                    for (int i = 0; i < m.count / 3; i++) {
+                        detail += m.flags[i] != 0;
+                    }
+                    printf("    type %3d moves %6d triangles, %6d detail\n", type, m.count / 3, detail);
+                }
+                if (m.count > most) {
+                    most = m.count;
+                    most_type = type;
+                }
+                if (k == 0) {
+                    first = m.count ? sum / m.count : 0;
+                } else if (k == 12 && m.count && fabsf(sum / m.count - first) > 0.02f) {
+                    printf("    building type %d jumps when its movement starts again (%.3f, %.3f)\n", type, (double) first, (double) (sum / m.count));
+                    uneven++;
+                }
+            }
+        }
+    }
+    mesh_free(&m);
+    CHECK(kinds > 25 && moving > 25, "%d kinds of buildings have moving parts, %d of them move at work", kinds, moving);
+    CHECK(!broken && !outside, "moving parts stay at their building (%d broken, %d outside)", broken, outside);
+    CHECK(!uneven, "movements end where they start (%d do not)", uneven);
+    CHECK(most < 90000, "at most %d triangles move (building type %d)", most / 3, most_type);
+}
+
+/** RENDER3D_TRIANGLES=1: the triangles of the still models by type of building, the most first */
+static void list_triangles(void)
+{
+    int count[BUILDING_TYPE_MAX] = {0}, total[BUILDING_TYPE_MAX] = {0}, detail[BUILDING_TYPE_MAX] = {0};
+    mesh m;
+    mesh_init(&m);
+    for (int i = 1; i <= building_get_highest_id(); i++) {
+        const building *b = building_get(i);
+        if (b->state != BUILDING_STATE_IN_USE || b->type >= BUILDING_TYPE_MAX) {
+            continue;
+        }
+        mesh_clear(&m);
+        model_building(&m, b);
+        count[b->type]++;
+        total[b->type] += m.count / 3;
+        for (int k = 0; k < m.count / 3; k++) {
+            detail[b->type] += m.flags[k] != 0;
+        }
+    }
+    mesh_free(&m);
+    for (int n = 0; n < 24; n++) {
+        int best = 0;
+        for (int t = 1; t < BUILDING_TYPE_MAX; t++) {
+            best = total[t] > total[best] ? t : best;
+        }
+        if (total[best]) {
+            printf("    type %3d: %4d buildings, %7d triangles, %6d each (%d%% detail)\n", best, count[best], total[best],
+                total[best] / count[best], (int) (100.0 * detail[best] / total[best]));
+        }
+        total[best] = 0;
+    }
 }
 
 static void test_save(const char *file, const char *dir, int width, int height)
@@ -572,6 +696,11 @@ static void test_save(const char *file, const char *dir, int width, int height)
         (double) sqrtf((camera.street_x - before_x) * (camera.street_x - before_x) +
             (camera.street_z - before_z) * (camera.street_z - before_z)));
 
+    check_moving_parts();
+    if (getenv("RENDER3D_TRIANGLES")) {
+        list_triangles();
+    }
+
     // picking: a ray straight down hits the tile below
     int tx, ty;
     vec3 hit;
@@ -595,16 +724,11 @@ static void test_save(const char *file, const char *dir, int width, int height)
 
 #ifdef RENDER3D_ART
 #ifdef RENDER3D_ART
-#include "game/resource.h"
 #include "graphics/graphics.h"
 #include "graphics/image.h"
 #include "map/building.h"
-#include "building/industry.h"
-#include "building/properties.h"
 #include "city/view.h"
 #include "map/orientation.h"
-#include "map/image.h"
-#include "core/image_group.h"
 
 // the picture group of each house level (as building/house.c has it)
 static const int HOUSE_GROUP[20] = {
@@ -797,6 +921,97 @@ static void compare_building(const building *b, const char *dir)
     free(flat);
 }
 
+/**
+ * RENDER3D_ANIMATIONS=1: every picture with an animation in the building groups: the picture with each
+ * frame over it, side by side (anim-<group>-<picture>.ppm), and its number of frames, speed and place
+ */
+static void dump_animations(const char *dir)
+{
+    static const int ydiff[6] = {0, 30, 45, 60, 75, 90};
+    for (int group = 1; group < 250; group++) {
+        int first = image_group(group), end = image_group(group + 1);
+        if (group == GROUP_BUILDING_FARM_HOUSE + 1 || end <= first || end - first > 160) {
+            end = first + 40;
+        }
+        for (int id = first; id < end; id++) {
+            const image *img = image_get(id);
+            if (!img || img->num_animation_sprites <= 0 || img->num_animation_sprites > 60 || img->draw.type != 30) {
+                continue;
+            }
+            int size = (img->width + 2) / 60;
+            if (size < 1 || size > 5) {
+                continue;
+            }
+            int n = img->num_animation_sprites, w = img->width + 60, h = img->height + 70;
+            int xd = 30, yd = h - 40 - 15 * (size - 1);
+            printf("  group %d picture %d size %d: %d frames%s speed %d at %d,%d frame %dx%d\n", group, id - first, size,
+                n, img->animation_can_reverse ? " (back and forth)" : "", img->animation_speed_id, img->sprite_offset_x,
+                img->sprite_offset_y, image_get(id + 1)->width, image_get(id + 1)->height);
+            int shown = n > 12 ? 12 : n;
+            color_t *sheet = calloc((size_t) w * (shown + 1) * h, sizeof(color_t));
+            color_t *one = malloc((size_t) w * h * sizeof(color_t));
+            for (int f = 0; f <= shown; f++) {
+                for (int i = 0; i < w * h; i++) {
+                    one[i] = 0x5a7a3a;
+                }
+                graphics_push_canvas(one, w, h);
+                image_draw_isometric_footprint_from_draw_tile(id, xd, yd, 0);
+                image_draw_isometric_top_from_draw_tile(id, xd, yd, 0);
+                if (f) {
+                    int frame = 1 + (f - 1) * n / shown;
+                    image_draw(id + frame, xd + img->sprite_offset_x,
+                        yd + ydiff[size] + img->sprite_offset_y - img->height);
+                }
+                graphics_pop_canvas();
+                for (int y = 0; y < h; y++) {
+                    memcpy(&sheet[y * w * (shown + 1) + f * w], &one[y * w], (size_t) w * sizeof(color_t));
+                }
+            }
+            char name[64];
+            snprintf(name, sizeof(name), "anim-%03d-%02d", group, id - first);
+            write_ppm(dir, name, sheet, w * (shown + 1), h);
+            free(sheet);
+            free(one);
+        }
+    }
+}
+
+/**
+ * RENDER3D_MOVING=<yaw in degrees>[,<zoom>]: with RENDER3D_COMPARE, the building at work at eight
+ * moments of its movement (moving-<type>.ppm)
+ */
+static void show_moving(const building *b, const char *dir, const char *view)
+{
+    model_motion motion;
+    if (!model_building_motion(b, &motion)) {
+        return;
+    }
+    printf("    moves: state %x, %d poses in %d ms\n", (unsigned int) motion.state, motion.frames, motion.millis);
+    enum { W = 440, H = 400, COLUMNS = 4, ROWS = 2 };
+    float yaw = (float) atof(view) * (float) M_PI / 180;
+    const char *comma = strchr(view, ',');
+    float zoom = comma ? (float) atof(comma + 1) : 1;
+    color_t *sheet = calloc((size_t) W * COLUMNS * H * ROWS, sizeof(color_t));
+    const float distance = 120.0f;
+    camera3d_set_orbit_fov(2.0f * atanf(H / (2.0f * distance * W * zoom / (1.5f * b->size))));
+    for (int k = 0; k < COLUMNS * ROWS; k++) {
+        camera3d cam;
+        camera3d_init(&cam, b->x + b->size / 2.0f, b->y + b->size / 2.0f, (float) (-3 * M_PI / 4) + yaw);
+        cam.distance = distance;
+        cam.orbit_pitch = (float) (M_PI / 6);
+        time_set_millis((time_millis) (100000 + motion.millis * k / (COLUMNS * ROWS)));
+        for (int pass = 0; pass < 2; pass++) {
+            view3d_render(&sheet[(k / COLUMNS) * H * W * COLUMNS + (k % COLUMNS) * W], W * COLUMNS, 0, 0, W, H, &cam, 0);
+            texture3d_finish_hd();
+        }
+    }
+    camera3d_set_orbit_fov(0);
+    char name[64];
+    snprintf(name, sizeof(name), "moving-%03d", b->type);
+    write_ppm(dir, name, sheet, W * COLUMNS, H * ROWS);
+    free(sheet);
+}
+
 /** RENDER3D_FARM_GROWTH=<progress 0..200>: a farm at a chosen growth, in both pictures */
 static void farm_growth(building *b)
 {
@@ -820,6 +1035,10 @@ static int compare_buildings(const char *file, const char *dir, const char *list
     }
     scene3d_invalidate();
     scene3d_update();
+    dump_images(dir);
+    if (getenv("RENDER3D_ANIMATIONS")) {
+        dump_animations(dir);
+    }
     int wanted[BUILDING_TYPE_MAX + 1] = {0};
     int all = strcmp(list, "all") == 0;
     if (!all) {
@@ -862,11 +1081,20 @@ static int compare_buildings(const char *file, const char *dir, const char *list
                     stand_in_image = 0;
                 }
                 farm_growth(b);
+                building kept = *b;
+                if (getenv("RENDER3D_MOVING")) {
+                    put_to_work(b);
+                }
                 printf("  type %d: on building %d (type %d) at %d,%d size %d\n", t, b->id, host, b->x, b->y, b->size);
                 scene3d_set_solo_building(b->id);
                 scene3d_invalidate();
                 scene3d_update();
-                compare_building(b, dir);
+                if (getenv("RENDER3D_MOVING")) {
+                    show_moving(b, dir, getenv("RENDER3D_MOVING"));
+                    *b = kept;
+                } else {
+                    compare_building(b, dir);
+                }
                 stand_in_image = 0;
                 if (is_house) {
                     map_image_set(b->grid_offset, old_image);
@@ -889,10 +1117,17 @@ static int compare_buildings(const char *file, const char *dir, const char *list
         printf("  type %d: building %d at %d,%d size %d image %d\n", b->type, b->id, b->x, b->y, b->size,
             map_image_at(b->grid_offset) - image_group(building_properties_for_type(b->type)->image_group));
         farm_growth(b);
+        if (getenv("RENDER3D_MOVING")) {
+            put_to_work(b);
+        }
         scene3d_set_solo_building(getenv("RENDER3D_CROWD") ? 0 : b->id);
         scene3d_invalidate();
         scene3d_update();
-        compare_building(b, dir);
+        if (getenv("RENDER3D_MOVING")) {
+            show_moving(b, dir, getenv("RENDER3D_MOVING"));
+        } else {
+            compare_building(b, dir);
+        }
     }
     return 1;
 }

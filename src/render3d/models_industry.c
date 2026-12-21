@@ -1,6 +1,7 @@
 // Farms, raw materials, workshops, market, granary, warehouse, docks and shipyards
 
 #include "models_internal.h"
+#include "models_person.h"
 
 #define PI_F 3.14159265f
 
@@ -1116,28 +1117,17 @@ static void marble_quarry(mesh *m, unsigned int seed)
     {
         float cx = 1.5f, cz = 0.3f, r = 0.3f;
         vec3 axle = v3(cx, r + 0.04f, cz);
-        wheel_ring(m, axle, 0, r, r - 0.03f, 0.12f, 14, 0x9a6a46);
         for (int s = -1; s <= 1; s += 2) {
             float x = cx + s * 0.1f;
             beam(m, v3(x, 0, cz - 0.18f), v3(x, axle.y, cz), 0.03f, 0.03f, WOOD_DARK);
             beam(m, v3(x, 0, cz + 0.18f), v3(x, axle.y, cz), 0.03f, 0.03f, WOOD_DARK);
         }
-        old = mesh_set_detail(m, 1);
-        beam(m, v3(cx - 0.12f, axle.y, cz), v3(cx + 0.12f, axle.y, cz), 0.025f, 0.025f, WOOD_DARK);
-        for (int i = 0; i < 4; i++) {
-            float a = PI_F * (float) i / 4;
-            vec3 d = v3(0, sinf(a) * (r - 0.02f), cosf(a) * (r - 0.02f));
-            beam(m, v3_sub(axle, d), v3_add(axle, d), 0.014f, 0.014f, WOOD_DARK);
-        }
-        mesh_set_detail(m, old);
         vec3 tip = v3(1.18f, 0.78f, 0.98f);
         beam(m, v3(cx - 0.14f, 0, pz0 - 0.04f), tip, 0.035f, 0.035f, 0x7a5434);
         beam(m, v3(cx + 0.1f, 0, pz0 - 0.04f), tip, 0.035f, 0.035f, 0x7a5434);
         old = mesh_set_detail(m, 1);
         beam(m, tip, axle, 0.008f, 0.008f, 0x8a7a5a);
-        beam(m, tip, v3(tip.x, -0.12f, tip.z), 0.008f, 0.008f, 0x8a7a5a);
         mesh_set_detail(m, old);
-        mesh_box_c(m, tip.x, tip.z, 0.08f, 0.06f, -0.24f, -0.12f, 0xd8d2c6, 0xe8e4dc);
     }
     // cut blocks stacked in the west corner, grey rocks at the back, a block on a sledge
     static const float BX[5] = { 0.2f, 0.4f, 0.24f, 0.16f, 0.36f }, BZ[5] = { 1.5f, 1.4f, 1.74f, 1.15f, 1.85f };
@@ -1182,6 +1172,13 @@ static void iron_mine(mesh *m, unsigned int seed)
     post(m, ex + 0.15f, ez + 0.02f, 0, 0.34f, 0.02f, 0x8a6a44);
     beam(m, v3(ex - 0.22f, 0.32f, ez + 0.04f), v3(ex + 0.02f, 0.62f, ez - 0.1f), 0.07f, 0.04f, 0xd0a868);
     mesh_box(m, ex - 0.16f, 0, ez, ex + 0.16f, 0.02f, ez + 0.12f, 0x5a564e, 0x6a665e);
+    // the chute down which the ore runs
+    mesh_quad_out(m, v3(ex - 0.07f, 0.15f, ez - 0.02f), v3(ex + 0.07f, 0.15f, ez - 0.02f), v3(ex + 0.07f, 0.03f, ez + 0.3f),
+        v3(ex - 0.07f, 0.03f, ez + 0.3f), v3(ex, -1, ez), WOOD);
+    for (int k = -1; k <= 1; k += 2) {
+        beam(m, v3(ex + 0.08f * k, 0.17f, ez - 0.02f), v3(ex + 0.08f * k, 0.05f, ez + 0.3f), 0.02f, 0.05f, WOOD_DARK);
+    }
+    heap(m, ex, ez + 0.4f, 0.008f, 0.13f, 0.07f, 0x5a4a44);
     // a couple of pale boulders and the ore heap
     lump(m, 0.26f, 0, 0.98f, 0.1f, 0.12f, 0.1f, 0xd8d4c8, seed + 3);
     lump(m, 1.0f, 0, 1.62f, 0.1f, 0.1f, 0.09f, 0xd0ccc0, seed + 4);
@@ -1239,8 +1236,6 @@ static void timber_yard(mesh *m, unsigned int seed)
         beam(m, v3(x + 0.06f, 0, 1.3f), v3(x, 0.2f, 1.3f), 0.025f, 0.025f, WOOD_DARK);
     }
     log_x(m, 0.7f, 1.28f, 0.24f, 1.3f, 0.05f, 0x6a4a30);
-    mesh_quad_out(m, v3(0.96f, 0.08f, 1.36f), v3(1.12f, 0.08f, 1.36f), v3(1.12f, 0.32f, 1.36f), v3(0.96f, 0.32f, 1.36f),
-        v3(1.04f, 0.2f, 1.0f), 0xb8bcc0);
     log_x(m, 0.6f, 0.98f, 0.04f, 1.62f, 0.04f, 0x6a4a30);
     for (int i = 0; i < 3; i++) {
         log_x(m, 0.14f, 0.62f, 0.04f, 0.86f + 0.09f * i, 0.045f, 0x7a4e30);
@@ -1292,15 +1287,9 @@ static void clay_pit(mesh *m, unsigned int seed)
         }
     }
     // the well sweep: an upright pole and a long arm with a bucket
-    vec3 pivot = v3(1.06f, 0.76f, 1.4f);
     post(m, 1.06f, 1.4f, -depth, 0.8f, 0.022f, 0xd8c8b0);
     beam(m, v3(0.5f, 0.32f, 1.72f), v3(1.3f, 0.92f, 1.26f), 0.03f, 0.03f, 0xc8b490);
     mesh_box_c(m, 0.5f, 1.72f, 0.05f, 0.05f, 0.24f, 0.34f, 0x8a7a66, 0x9a8a76);
-    old = mesh_set_detail(m, 1);
-    beam(m, v3(1.3f, 0.92f, 1.26f), v3(1.3f, 0.1f, 1.26f), 0.006f, 0.006f, 0x6a5a44);
-    mesh_set_detail(m, old);
-    (void) pivot;
-    barrel(m, 1.3f, 1.26f, 0.02f, 0.05f, 0.08f, 0x4a3a2a);
     // blocks waiting on the north rim
     mesh_box_c(m, 0.28f, 0.16f, 0.07f, 0.06f, 0, 0.07f, 0xb85a52, 0xd07068);
     mesh_box_c(m, 0.42f, 0.12f, 0.06f, 0.07f, 0, 0.07f, 0xc86a60, 0xe08078);
@@ -1362,12 +1351,8 @@ static void wine_workshop(mesh *m, unsigned int seed)
         float pr[] = { 0.33f, 0.36f, 0.34f, 0.31f };
         float ph[] = { 0, 0.16f, 0.3f, 0.3f };
         shape_lathe(m, 0.59f, 0.28f, 1.45f, pr, ph, 4, 14, 0x7a4a2c, 0);
-        disc(m, 0.59f, 1.45f, 0.31f, 0.31f, 0.54f, 12, 0x6a2a6a);
+        disc(m, 0.59f, 1.45f, 0.31f, 0.31f, 0.3f, 12, 0x3a2418);
         old = mesh_set_detail(m, 1);
-        for (int i = 0; i < 14; i++) {
-            float a = 2 * PI_F * rnd(seed, 30 + i), r = 0.26f * sqrtf(rnd(seed, 50 + i));
-            gem(m, 0.59f + cosf(a) * r, 0.56f, 1.45f + sinf(a) * r, 0.045f, 0.03f, (i & 1) ? 0x8a3a8a : 0x5a1e5a);
-        }
         float hr[] = { 0.355f, 0.355f };
         float hh[] = { 0, 0.025f };
         shape_lathe(m, 0.59f, 0.36f, 1.45f, hr, hh, 2, 14, 0x3a2a1e, 0);
@@ -1376,7 +1361,7 @@ static void wine_workshop(mesh *m, unsigned int seed)
     }
     // the press: a tub with a lever and a screw post
     barrel(m, 1.16f, 1.44f, 0.008f, 0.17f, 0.24f, 0x7a4a2c);
-    disc(m, 1.16f, 1.44f, 0.15f, 0.15f, 0.235f, 10, 0x4a1a3a);
+    beam(m, v3(0.9f, 0.4f, 1.45f), v3(1.02f, 0.38f, 1.45f), 0.05f, 0.02f, 0x8a5a3a); // the spout of the vat
     post(m, 1.16f, 1.44f, 0.24f, 0.46f, 0.025f, 0x6a4a30);
     beam(m, v3(0.98f, 0.4f, 1.3f), v3(1.36f, 0.46f, 1.6f), 0.04f, 0.04f, 0xb08a5a);
     // amphorae and baskets by the door
@@ -1451,12 +1436,11 @@ static void oil_workshop(mesh *m, unsigned int seed)
     mesh_box(m, 0.1f, 0.08f, 1.36f, 0.18f, 0.82f, 1.44f, wood, wood);
     mesh_box(m, 0.1f, 0.08f, 1.8f, 0.18f, 0.82f, 1.88f, wood, wood);
     mesh_box(m, 0.06f, 0.74f, 1.34f, 0.22f, 0.84f, 1.9f, wood, color_scale(wood, 1.1f));
-    post(m, 0.3f, 1.62f, 0.24f, 0.74f, 0.03f, 0x8a6a48);
-    beam(m, v3(0.3f, 0.5f, 1.32f), v3(0.3f, 0.5f, 1.92f), 0.03f, 0.03f, 0xb08a5a);
     // a copper basin catching the oil
-    float br[] = { 0.07f, 0.14f, 0.15f };
-    float bh[] = { 0, 0.07f, 0.1f };
-    shape_lathe(m, 0.72f, 0.01f, 1.74f, br, bh, 3, 10, 0x9a5a32, 0x6a6a30);
+    float br[] = { 0.09f, 0.16f, 0.18f, 0.16f, 0.13f };
+    float bh[] = { 0, 0.08f, 0.13f, 0.12f, 0.03f };
+    shape_lathe(m, 0.74f, 0.01f, 1.68f, br, bh, 5, 14, 0xb06a38, 2);
+    beam(m, v3(0.44f, 0.2f, 1.64f), v3(0.62f, 0.17f, 1.67f), 0.05f, 0.02f, 0x8a8478); // the lip of the press
 }
 
 static void weapons_workshop(mesh *m, unsigned int seed)
@@ -1526,10 +1510,8 @@ static void furniture_workshop(mesh *m, unsigned int seed)
     for (int i = 0; i < 6; i++) {
         wquad(m, 0.18f + 0.14f * i, 0.46f, FACE_SOUTH, 0, 0.07f, 0.69f, 0.8f, 0.004f, 0x1e1a16);
     }
-    wquad(m, 0.5f, 0.46f, FACE_SOUTH, -0.2f, 0.2f, 0.05f, 0.5f, 0.004f, 0x7a3e22);
-    old = mesh_set_detail(m, 1);
-    wquad(m, 0.5f, 0.46f, FACE_SOUTH, -0.004f, 0.004f, 0.05f, 0.5f, 0.008f, 0x3a2414);
-    mesh_set_detail(m, old);
+    wquad(m, 0.5f, 0.46f, FACE_SOUTH, -0.2f, 0.2f, 0.05f, 0.5f, 0.004f, 0x1e1812); // its doors open and close
+    wbox(m, 0.5f, 0.46f, FACE_SOUTH, -0.23f, 0.23f, 0.5f, 0.54f, 0, 0.02f, 0x8a7a5a, 0x8a7a5a);
     // a lower annex to its east
     block(m, 1.0f, 0.06f, 1.5f, 0.56f, 0, 0.5f, wall, roof, SHAPE_ROOF_GABLE_X, 0.2f);
     window(m, 1.25f, 0.56f, 0.3f, 0.06f, 0.1f, FACE_SOUTH, 0);
@@ -1586,7 +1568,7 @@ static void pottery_workshop(mesh *m, unsigned int seed)
             post(m, SX[s] + ((k & 1) ? 0.1f : -0.1f), SZ[s] + ((k & 2) ? 0.1f : -0.1f), 0, SH[s], 0.015f, wood);
         }
         mesh_box(m, SX[s] - 0.13f, SH[s], SZ[s] - 0.13f, SX[s] + 0.13f, SH[s] + 0.03f, SZ[s] + 0.13f, wood, 0x7a5a40);
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; !s && i < 2; i++) {
             float x = SX[s] + (i ? 0.05f : -0.05f), z = SZ[s] + (i ? -0.04f : 0.04f);
             jar(m, x, z, SH[s] + 0.03f, 0.16f, 0.07f, 0xe8e4e0);
             float hr[] = { 0.072f, 0.072f };
@@ -1671,14 +1653,6 @@ static void market(mesh *m, unsigned int seed)
     // the stall at the side: a sheet striped in green and red over crates and a barrel
     for (int i = 0; i < 4; i++) {
         post(m, i & 1 ? 1.44f : 1.24f, i & 2 ? 0.68f : 0.16f, 0.065f, i & 1 ? 0.42f : 0.46f, 0.013f, WOOD_DARK);
-    }
-    for (int i = 0; i < 5; i++) {
-        static const color_t STRIPE[5] = { 0x4f8a36, 0x4f8a36, 0xe04428, 0x5a9a3e, 0x5a9a3e };
-        float u0 = i / 5.0f, u1 = (i + 1) / 5.0f;
-        vec3 a = v3(1.2f + 0.28f * u0, 0.47f - 0.05f * u0, 0.1f), b = v3(1.2f + 0.28f * u1, 0.47f - 0.05f * u1, 0.1f);
-        vec3 c = v3(b.x, b.y - 0.03f, 0.74f), e = v3(a.x, a.y - 0.03f, 0.74f);
-        mesh_quad_out(m, a, b, c, e, v3(1.3f, -1, 0.4f), STRIPE[i]);
-        mesh_quad_out(m, a, b, c, e, v3(1.3f, 2, 0.4f), color_scale(STRIPE[i], 0.6f));
     }
     mesh_box(m, 1.24f, 0.065f, 0.18f, 1.44f, 0.22f, 0.36f, WOOD, color_vary(WOOD, seed + 5, 0.08f));
     mesh_box(m, 1.26f, 0.065f, 0.4f, 1.42f, 0.18f, 0.54f, 0x9a7446, 0xb08a58);
@@ -1776,9 +1750,6 @@ static void granary(mesh *m, unsigned int seed)
     }
     beam(m, v3(hx + 0.12f, 2.66f, hz - 0.12f), v3(hx - 0.12f, 2.66f, hz + 0.12f), 0.03f, 0.03f, WOOD);
     beam(m, v3(hx, 2.72f, hz), v3(hx - 0.4f, 2.84f, hz - 0.4f), 0.03f, 0.03f, WOOD);
-    int old = mesh_set_detail(m, 1);
-    beam(m, v3(hx - 0.36f, 2.82f, hz - 0.36f), v3(hx - 0.36f, 2.3f, hz - 0.36f), 0.006f, 0.006f, 0x8a7a5a);
-    mesh_set_detail(m, old);
 }
 
 /**
@@ -1877,38 +1848,70 @@ static void warehouse_space(mesh *m, const building *b)
 // ---------------------------------------------------------------------------------------------
 // Docks, wharves and shipyards: modelled with the water on the north side (z = 0); the caller turns them
 
-static void treadwheel_crane(mesh *m, float x, float z, float y, float h)
+/** Big wooden wheel men walk in, its axle along x, turned by `turn` radians */
+static void treadwheel(mesh *m, vec3 c, float r, float w, float turn, color_t col)
 {
-    vec3 tip = v3(x, y + h, z - 0.57f);
-    color_t wood = WOOD;
-    mesh_box_c(m, x, z + 0.12f, 0.15f, 0.2f, y, y + 0.03f, WOOD_DARK, wood);
-    beam(m, v3(x - 0.11f, y + 0.03f, z + 0.02f), tip, 0.03f, 0.03f, wood);
-    beam(m, v3(x + 0.11f, y + 0.03f, z + 0.02f), tip, 0.03f, 0.03f, wood);
+    wheel_ring(m, c, 0, r, r * 0.88f, w * 0.22f, 18, col); // two rims joined by treads
+    wheel_ring(m, v3(c.x - w * 0.42f, c.y, c.z), 0, r, r * 0.86f, w * 0.16f, 18, col);
+    wheel_ring(m, v3(c.x + w * 0.42f, c.y, c.z), 0, r, r * 0.86f, w * 0.16f, 18, col);
     int old = mesh_set_detail(m, 1);
-    beam(m, v3(x - 0.075f, y + h * 0.35f, z - 0.18f), v3(x + 0.075f, y + h * 0.35f, z - 0.18f), 0.02f, 0.02f, WOOD_DARK);
-    beam(m, v3(x - 0.04f, y + h * 0.65f, z - 0.36f), v3(x + 0.04f, y + h * 0.65f, z - 0.36f), 0.02f, 0.02f, WOOD_DARK);
-    // stays and the lifting rope
-    beam(m, tip, v3(x - 0.13f, y + 0.03f, z + 0.3f), 0.006f, 0.006f, 0x8a7a5a);
-    beam(m, tip, v3(x + 0.13f, y + 0.03f, z + 0.3f), 0.006f, 0.006f, 0x8a7a5a);
-    beam(m, tip, v3(x, y + h * 0.45f, z - 0.57f), 0.006f, 0.006f, 0x8a7a5a);
-    beam(m, tip, v3(x, y + 0.2f, z + 0.12f), 0.006f, 0.006f, 0x8a7a5a);
-    mesh_set_detail(m, old);
-    // load: a net of amphorae
-    crate(m, x, z - 0.57f, y + h * 0.45f - 0.07f, 0.07f, 0x8a6a42);
-    // the treadwheel
-    vec3 c = v3(x, y + 0.2f, z + 0.14f);
-    wheel_ring(m, c, 0, 0.17f, 0.15f, 0.1f, 10, WOOD);
-    beam(m, v3(x - 0.08f, y + 0.03f, z + 0.14f), v3(x - 0.08f, c.y, z + 0.14f), 0.02f, 0.02f, WOOD_DARK);
-    beam(m, v3(x + 0.08f, y + 0.03f, z + 0.14f), v3(x + 0.08f, c.y, z + 0.14f), 0.02f, 0.02f, WOOD_DARK);
-    old = mesh_set_detail(m, 1);
-    beam(m, v3(x - 0.09f, c.y, c.z), v3(x + 0.09f, c.y, c.z), 0.02f, 0.02f, WOOD_DARK);
-    for (int i = 0; i < 3; i++) {
-        float a = PI_F * (float) i / 3;
-        vec3 d = v3(0, sinf(a) * 0.155f, cosf(a) * 0.155f);
-        beam(m, v3(x - 0.04f, c.y - d.y, c.z - d.z), v3(x - 0.04f, c.y + d.y, c.z + d.z), 0.012f, 0.012f, WOOD_DARK);
-        beam(m, v3(x + 0.04f, c.y - d.y, c.z - d.z), v3(x + 0.04f, c.y + d.y, c.z + d.z), 0.012f, 0.012f, WOOD_DARK);
+    beam(m, v3(c.x - w * 0.75f, c.y, c.z), v3(c.x + w * 0.75f, c.y, c.z), r * 0.12f, r * 0.12f, WOOD_DARK);
+    for (int i = 0; i < 4; i++) {
+        float a = PI_F * (float) i / 4 + turn;
+        vec3 d = v3(0, sinf(a) * r * 0.92f, cosf(a) * r * 0.92f);
+        for (int k = -1; k <= 1; k += 2) {
+            vec3 o = v3(c.x + k * w * 0.42f, c.y, c.z);
+            beam(m, v3_sub(o, d), v3_add(o, d), 0.055f * r, 0.07f * r, WOOD_DARK);
+        }
+    }
+    // the treads
+    for (int i = 0; i < 16; i++) {
+        float a = 2 * PI_F * (float) i / 16 + turn;
+        vec3 o = v3(c.x, c.y + sinf(a) * r * 0.88f, c.z + cosf(a) * r * 0.88f);
+        beam(m, v3(o.x - w * 0.48f, o.y, o.z), v3(o.x + w * 0.48f, o.y, o.z), 0.05f * r, 0.05f * r, color_scale(col, 0.7f));
     }
     mesh_set_detail(m, old);
+}
+
+/**
+ * Treadwheel crane with its jib towards -z. turn: of its wheel; lift: how far the jib is raised (0 to 1);
+ * load: height of the crate on its rope
+ */
+static void treadwheel_crane(mesh *m, float x, float z, float y, float h, float turn, float lift, float load)
+{
+    const float reach = h * (0.92f - 0.16f * lift), top = h * (0.72f + 0.2f * lift);
+    vec3 tip = v3(x, y + top, z - reach);
+    color_t wood = WOOD;
+    mesh_box_c(m, x, z + 0.12f, 0.17f, 0.28f, y, y + 0.03f, WOOD_DARK, wood);
+    beam(m, v3(x - 0.11f, y + 0.03f, z + 0.02f), tip, 0.035f, 0.035f, wood);
+    beam(m, v3(x + 0.11f, y + 0.03f, z + 0.02f), tip, 0.035f, 0.035f, wood);
+    int old = mesh_set_detail(m, 1);
+    for (int i = 1; i < 5; i++) {
+        float f = i / 5.5f;
+        beam(m, v3(x - 0.11f * (1 - f), y + 0.03f + (top - 0.03f) * f, z + 0.02f - (reach + 0.02f) * f),
+            v3(x + 0.11f * (1 - f), y + 0.03f + (top - 0.03f) * f, z + 0.02f - (reach + 0.02f) * f), 0.02f, 0.02f, WOOD_DARK);
+    }
+    // the pulley, the stays and the lifting rope
+    wheel_ring(m, v3(x, tip.y, tip.z - 0.02f), 0, 0.03f, 0.01f, 0.02f, 8, 0x6a5a4a);
+    beam(m, tip, v3(x - 0.15f, y + 0.03f, z + 0.34f), 0.007f, 0.007f, 0xb0a080);
+    beam(m, tip, v3(x + 0.15f, y + 0.03f, z + 0.34f), 0.007f, 0.007f, 0xb0a080);
+    float ly = y + load;
+    beam(m, tip, v3(x, ly + 0.14f, tip.z), 0.007f, 0.007f, 0xb0a080);
+    beam(m, tip, v3(x, y + 0.38f, z + 0.1f), 0.007f, 0.007f, 0xb0a080);
+    for (int i = 0; i < 4; i++) {
+        beam(m, v3(x, ly + 0.14f, tip.z), v3(x + ((i & 1) ? 0.05f : -0.05f), ly + 0.08f, tip.z + ((i & 2) ? 0.05f : -0.05f)),
+            0.005f, 0.005f, 0xb0a080);
+    }
+    mesh_set_detail(m, old);
+    crate(m, x, tip.z, ly, 0.1f, 0x9a7646);
+    // twin wheels at either side of the frame
+    const float r = h * 0.24f;
+    vec3 c = v3(x, y + r + 0.03f, z + 0.16f);
+    for (int k = -1; k <= 1; k += 2) {
+        treadwheel(m, v3(x + k * 0.1f, c.y, c.z), r, 0.11f, turn, WOOD);
+        beam(m, v3(x + k * 0.17f, y + 0.03f, c.z - 0.14f), v3(x + k * 0.17f, c.y, c.z), 0.025f, 0.025f, WOOD_DARK);
+        beam(m, v3(x + k * 0.17f, y + 0.03f, c.z + 0.14f), v3(x + k * 0.17f, c.y, c.z), 0.025f, 0.025f, WOOD_DARK);
+    }
 }
 
 /*
@@ -1994,10 +1997,6 @@ static void dock(mesh *m, const building *b)
     shape_window(m, 2.6f, 2.2f, 0.3f, 0.08f, 0.1f, FACE_EAST, 0, MARBLE_SHADE, 0);
     // a bush against the west wall
     mesh_blob(m, 0.16f, 0.2f, 1.78f, 0.12f, 0.16f, 0.12f, color_vary(0x3e7a2a, seed + 8, 0.06f));
-    // the big treadwheel crane at the water's edge, its jib over the quay
-    int crane = m->count;
-    treadwheel_crane(m, 2.5f, 0.55f, top, 1.15f);
-    mesh_turn(m, crane, 1, 2.5f, 0.55f);
     // cargo on the quay: a red bollard, crates, amphorae and sacks
     mesh_cylinder(m, 1.95f, 0.3f, 0.06f, top, top + 0.1f, 8, 0x8a3a22, 0xa04a2a);
     for (int i = 0; i < 4; i++) {
@@ -2125,7 +2124,7 @@ static void shipyard(mesh *m, const building *b)
     }
     mesh_set_detail(m, old);
     // the crane and its winch at the north-west corner, lifting timber to the ship
-    treadwheel_crane(m, 0.5f, 0.85f, 0.06f, 0.95f);
+    treadwheel_crane(m, 0.5f, 0.85f, 0.06f, 0.95f, 0.3f, 0.4f, 0.4f);
     // timber stacked on the floor
     color_t bark = color_vary(0x6e5236, seed + 7, 0.05f);
     log_z(m, 1.1f, 1.75f, 0.1f, 0.35f, 0.04f, bark);
@@ -2170,5 +2169,488 @@ int models_industry(mesh *out, const building *b)
         case BUILDING_POTTERY_WORKSHOP: pottery_workshop(out, seed); return MODEL_FIXED;
         default:
             return -1;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Moving parts, as in the game's animations
+
+/** The raw material that waits in the yard of a workshop, at its front corner */
+static void raw_material(mesh *m, int resource, unsigned int seed)
+{
+    const float x = 1.66f, z = 1.68f, y = 0.01f;
+    switch (resource) {
+        case RESOURCE_IRON:
+        case RESOURCE_TIMBER:
+        case RESOURCE_VINES:
+        case RESOURCE_OLIVES:
+            goods(m, resource, x, z, y, 0.62f, seed);
+            break;
+        default:
+            // blocks of clay, pink and grey
+            for (int i = 0; i < 9; i++) {
+                int layer = i < 5 ? 0 : (i < 8 ? 1 : 2), k = i < 5 ? i : (i < 8 ? i - 5 : 0);
+                float bx = x - 0.13f + 0.13f * (k % 3) + 0.05f * layer, bz = z - 0.07f + 0.14f * (k / 3) + 0.03f * layer;
+                color_t c = color_vary((i % 3) == 1 ? 0xb0a49c : 0xd08878, seed + (unsigned int) i, 0.05f);
+                mesh_box_c(m, bx, bz, 0.055f, 0.06f, y + 0.08f * layer, y + 0.08f * layer + 0.075f, color_scale(c, 0.88f), c);
+            }
+            break;
+    }
+}
+
+static void marble_quarry_moving(mesh *m, float t)
+{
+    // up out of the pit with a block, a pause, down again
+    float up = models_ease(t, 0.05f, 0.45f) - models_ease(t, 0.55f, 0.95f);
+    const float cx = 1.5f, cz = 0.3f, r = 0.3f;
+    treadwheel(m, v3(cx, r + 0.04f, cz), r, 0.12f, up * 7.0f, 0x9a6a46);
+    vec3 tip = v3(1.18f, 0.78f, 0.98f);
+    float y = -0.41f + 0.72f * up;
+    int old = mesh_set_detail(m, 1);
+    wheel_ring(m, tip, 0, 0.035f, 0.012f, 0.024f, 8, 0x6a5a4a);
+    beam(m, tip, v3(tip.x, y + 0.24f, tip.z), 0.01f, 0.01f, 0xd8ccb0);
+    for (int k = -1; k <= 1; k += 2) {
+        // the sling round the block
+        beam(m, v3(tip.x, y + 0.24f, tip.z), v3(tip.x + k * 0.07f, y + 0.15f, tip.z), 0.008f, 0.008f, 0xd8ccb0);
+        mesh_box(m, tip.x + k * 0.07f - 0.006f, y - 0.004f, tip.z - 0.075f, tip.x + k * 0.07f + 0.006f, y + 0.154f, tip.z + 0.075f, 0xb8a880, 0xc8b890);
+    }
+    mesh_set_detail(m, old);
+    mesh_box_c(m, tip.x, tip.z, 0.11f, 0.07f, y, y + 0.15f, 0xdcd6ca, 0xf0ece4);
+}
+
+static void iron_mine_moving(mesh *m, float t)
+{
+    // ore tumbles out of the mouth of the mine and down the chute
+    const float ex = 1.27f, ez = 1.46f;
+    for (int i = 0; i < 22; i++) {
+        float f = (float) i / 22 + t;
+        f -= floorf(f);
+        float x = ex + 0.1f * (rnd(7u, i) - 0.5f), z, y;
+        if (f < 0.75f) {
+            float g = f / 0.75f;
+            z = ez - 0.06f + 0.38f * g;
+            y = 0.18f - 0.13f * g + 0.02f * fabsf(sinf(PI_F * (g * 4 + rnd(9u, i))));
+        } else {
+            float g = (f - 0.75f) / 0.25f; // off the end, onto the heap
+            z = ez + 0.32f + 0.09f * g;
+            y = 0.05f + 0.03f * sinf(PI_F * g);
+        }
+        static const color_t ORE[4] = { 0x8a8e94, 0x5e6066, 0xb4b8bc, 0x74685e };
+        gem(m, x, y + 0.01f, z, 0.018f + 0.012f * rnd(11u, i), 0.016f, ORE[i & 3]);
+    }
+}
+
+static void clay_pit_moving(mesh *m, float t)
+{
+    float up = models_ease(t, 0.1f, 0.45f) - models_ease(t, 0.55f, 0.95f);
+    const float x = 1.3f, z = 1.26f;
+    float y = -0.3f + 0.72f * up, sway = 0.02f * sinf(2 * PI_F * t * 2) * up;
+    beam(m, v3(x, 0.92f, z), v3(x + sway, y + 0.2f, z), 0.01f, 0.01f, 0xf0ece0);
+    int old = mesh_set_detail(m, 1);
+    for (int k = -1; k <= 1; k += 2) {
+        beam(m, v3(x + sway, y + 0.2f, z), v3(x + sway + k * 0.06f, y + 0.1f, z), 0.007f, 0.007f, 0x3a3230);
+    }
+    mesh_set_detail(m, old);
+    float pr[] = { 0.05f, 0.075f };
+    float ph[] = { 0, 0.11f };
+    shape_lathe(m, x + sway, y, z, pr, ph, 2, 10, 0x8a6a48, 1);
+    float hr[] = { 0.068f, 0.07f };
+    float hh[] = { 0, 0.018f };
+    shape_lathe(m, x + sway, y + 0.055f, z, hr, hh, 2, 10, 0x4a3a2a, 0);
+    mesh_blob(m, x + sway, y + 0.105f, z, 0.068f, 0.035f, 0.068f, 0xc87870);
+}
+
+static void timber_yard_moving(mesh *m, float t)
+{
+    // two men draw a long saw to and fro across the log
+    const float x = 1.0f, z = 1.3f, y = 0.27f, s = 0.09f * sinf(2 * PI_F * t);
+    const float half = 0.3f;
+    vec3 a = v3(x, y, z + s - half), b = v3(x, y, z + s + half);
+    for (int side = -1; side <= 1; side += 2) {
+        vec3 in = v3(x - side, y, z);
+        mesh_quad_out(m, a, b, v3(x, y + 0.055f, b.z), v3(x, y + 0.055f, a.z), in, 0xc8ccd0);
+        int old = mesh_set_detail(m, 1);
+        for (int i = 0; i < 20; i++) {
+            float z0 = a.z + 2 * half * i / 20, z1 = a.z + 2 * half * (i + 1) / 20;
+            mesh_tri_out(m, v3(x, y, z0), v3(x, y, z1), v3(x, y - 0.018f, (z0 + z1) / 2), in, 0x9aa0a6);
+        }
+        mesh_set_detail(m, old);
+    }
+    for (int k = -1; k <= 1; k += 2) {
+        float hz = z + s + k * half;
+        beam(m, v3(x, y - 0.02f, hz), v3(x, y + 0.12f, hz), 0.022f, 0.022f, 0xa86a3a);
+        // the man at this end leans back as he pulls
+        float pull = k * s / 0.09f;
+        const float h = 0.42f, mz = z + k * 0.52f, reach = fabsf(mz - hz) / h;
+        person p = person_living(PERSON_LOIN, HEAD_CURLS, k > 0 ? 0xe0d4b8 : 0xb8543a);
+        p.hand_r = v3(reach, (y + 0.09f - 0.01f) / h, 0.02f);
+        p.hand_l = v3(reach, (y + 0.03f - 0.01f) / h, -0.02f);
+        p.bend = 0.34f - 0.22f * pull;
+        p.foot_l = v3(0.13f, 0, -0.07f);
+        p.foot_r = v3(-0.1f, 0, 0.08f);
+        person_build(m, x, 0.01f, mz, h, k > 0 ? PI_F : 0, &p);
+    }
+    // sawdust falls
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 10; i++) {
+        float f = i / 10.0f + 2 * t;
+        f -= floorf(f);
+        gem(m, x + 0.05f * (rnd(3u, i) - 0.5f), 0.19f * (1 - f * f) + 0.01f, z + 0.1f * (rnd(5u, i) - 0.5f), 0.007f, 0.006f, 0xe8cc98);
+    }
+    mesh_set_detail(m, old);
+}
+
+static void wine_workshop_moving(mesh *m, int state, float t)
+{
+    if (state & 2) {
+        raw_material(m, RESOURCE_VINES, 5u);
+    }
+    if (!(state & MODEL_WORKING)) {
+        return;
+    }
+    // stage 0-2: the vat is filled with grapes; 3-7: the must bubbles; 8-11: it is drained into the tub
+    const int stage = (state >> 2) & 15;
+    const float vx = 0.59f, vz = 1.45f;
+    float full = stage < 3 ? (stage + 1) / 3.0f : (stage < 8 ? 1 : 1 - (stage - 7) / 4.0f);
+    float level = 0.31f + 0.23f * full;
+    disc(m, vx, vz, 0.315f, 0.315f, level, 16, 0x7a2458);
+    int old = mesh_set_detail(m, 1);
+    if (stage < 3) {
+        for (int i = 0; i < 26; i++) {
+            float a = 2 * PI_F * rnd(30u, i), r = 0.27f * sqrtf(rnd(50u, i));
+            gem(m, vx + cosf(a) * r, level + 0.012f, vz + sinf(a) * r, 0.04f, 0.028f, (i & 1) ? 0x8a3a8a : 0x5a1e5a);
+        }
+    } else {
+        for (int i = 0; i < 18; i++) {
+            float f = t + rnd(61u, i);
+            f -= floorf(f);
+            float a = 2 * PI_F * rnd(62u, i), r = 0.26f * sqrtf(rnd(63u, i)), b = 0.035f * sinf(PI_F * f);
+            mesh_blob(m, vx + cosf(a) * r, level + b * 0.3f, vz + sinf(a) * r, b, b * 0.8f, b, (i % 3) ? 0xa8487a : 0xe0a8c0);
+        }
+    }
+    if (stage >= 3 && stage < 8) {
+        for (int i = 0; i < 6; i++) {
+            // flies
+            float a = 2 * PI_F * ((i & 1 ? t : -t) + i / 6.0f), r = 0.12f + 0.03f * i;
+            gem(m, vx + cosf(a) * r, level + 0.14f + 0.05f * sinf(3 * a + i), vz + sinf(a) * r, 0.009f, 0.007f, 0x1a1614);
+        }
+    }
+    mesh_set_detail(m, old);
+    float tub = stage < 8 ? 0 : (stage - 7) / 4.0f;
+    if (stage >= 8) {
+        // red wine from the spout
+        const vec3 jet[4] = { v3(1.0f, 0.395f, 1.45f), v3(1.05f, 0.38f, 1.45f), v3(1.085f, 0.3f, 1.45f), v3(1.1f, 0.06f, 1.45f) };
+        const float w = 0.013f + 0.003f * sinf(2 * PI_F * t), jr[4] = { w, w, w, w * 1.2f };
+        person_tube(m, jet, jr, 4, 6, 0x9a1c3a);
+    }
+    disc(m, 1.16f, 1.44f, 0.15f, 0.15f, 0.06f + 0.17f * tub, 12, tub > 0 ? 0x8a1a34 : 0x3a2418);
+}
+
+static void oil_workshop_moving(mesh *m, int state, float t)
+{
+    if (state & 2) {
+        raw_material(m, RESOURCE_OLIVES, 7u);
+    }
+    // the screw turns down on the olives and up again
+    const float x = 0.3f, z = 1.62f;
+    float down = models_swing(t), turn = down * 2 * PI_F * 1.5f, y = 0.44f - 0.14f * down;
+    if (!(state & MODEL_WORKING)) {
+        down = 0;
+        turn = 0.4f;
+        y = 0.44f;
+    }
+    int first = m->count;
+    post(m, x, z, y, 0.98f - 0.14f * down, 0.032f, 0x8a6a48);
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 28; i++) {
+        // the thread of the screw
+        float a = 2 * PI_F * i / 8, a1 = 2 * PI_F * (i + 1) / 8, b = y + 0.12f + 0.013f * i;
+        beam(m, v3(x + 0.036f * cosf(a), b, z + 0.036f * sinf(a)), v3(x + 0.036f * cosf(a1), b + 0.013f, z + 0.036f * sinf(a1)), 0.012f, 0.008f, 0x5a3e28);
+    }
+    mesh_set_detail(m, old);
+    for (int i = 0; i < 2; i++) {
+        vec3 d = i ? v3(0.25f, 0, 0) : v3(0, 0, 0.25f);
+        vec3 c = v3(x, y + 0.08f, z);
+        beam(m, v3_sub(c, d), v3_add(c, d), 0.03f, 0.03f, 0xe0c040);
+    }
+    mesh_rotate(m, first, turn, x, z);
+    // the press board
+    float pr[] = { 0.155f, 0.155f };
+    float ph[] = { 0, 0.03f };
+    shape_lathe(m, x, y - 0.03f, z, pr, ph, 2, 12, 0x7a5434, 3);
+    if (!(state & MODEL_WORKING)) {
+        return;
+    }
+    const float w = 0.006f + 0.01f * down;
+    const vec3 jet[3] = { v3(0.62f, 0.185f, 1.67f), v3(0.67f, 0.17f, 1.675f), v3(0.69f, 0.05f, 1.68f) };
+    const float jr[3] = { w, w, w };
+    person_tube(m, jet, jr, 3, 6, 0xd8b830);
+    // the basin fills, then it is emptied while the screw goes up for the last time
+    float full = t < 0.92f ? t / 0.92f : 1 - (t - 0.92f) / 0.08f;
+    disc(m, 0.74f, 1.68f, 0.13f + 0.03f * full, 0.13f + 0.03f * full, 0.05f + 0.075f * full, 14, 0xc8a828);
+}
+
+static void weapons_workshop_moving(mesh *m, int state, float t)
+{
+    if (state & 2) {
+        raw_material(m, RESOURCE_IRON, 9u);
+    }
+    if (!(state & MODEL_WORKING)) {
+        return;
+    }
+    // the fire of the forge
+    models_flames(m, 1.14f, 0.18f, 1.38f, 0.09f, 0.26f, t);
+    models_flames(m, 1.32f, 0.18f, 1.37f, 0.07f, 0.19f, t + 0.4f);
+}
+
+static void furniture_workshop_moving(mesh *m, int state, float t)
+{
+    if (state & 2) {
+        raw_material(m, RESOURCE_TIMBER, 11u);
+    }
+    const int working = state & MODEL_WORKING;
+    // the great doors open, the finished piece shows, they close
+    float open = working ? models_ease(t, 0.5f, 0.62f) - models_ease(t, 0.88f, 1.0f) : 0;
+    const float dx = 0.5f, dz = 0.468f;
+    for (int k = -1; k <= 1; k += 2) {
+        int first = m->count;
+        float x0 = k > 0 ? dx : dx - 0.2f;
+        mesh_box(m, x0, 0.05f, dz, x0 + 0.2f, 0.5f, dz + 0.016f, 0x8a4626, 0x8a4626);
+        int old = mesh_set_detail(m, 1);
+        for (int i = 0; i < 2; i++) {
+            mesh_box(m, x0 + 0.01f, 0.13f + 0.24f * i, dz + 0.016f, x0 + 0.19f, 0.16f + 0.24f * i, dz + 0.024f, 0x4a2a18, 0x5a3420);
+        }
+        for (int i = 1; i < 5; i++) {
+            mesh_box(m, x0 + 0.04f * i - 0.002f, 0.05f, dz + 0.016f, x0 + 0.04f * i + 0.002f, 0.5f, dz + 0.018f, 0x5a2c18, 0x5a2c18);
+        }
+        mesh_set_detail(m, old);
+        // hinged at the jamb, swinging outwards
+        mesh_rotate(m, first, -k * open * 1.9f, dx + k * 0.2f, dz);
+    }
+    if (!working) {
+        return;
+    }
+    if (open > 0.02f) {
+        // a table with a chair on it comes to the doorway
+        float out = models_ease(t, 0.58f, 0.7f) - models_ease(t, 0.8f, 0.9f);
+        float z = dz - 0.06f + 0.17f * out;
+        color_t w = 0xa8622e;
+        mesh_box(m, dx - 0.13f, 0.15f, z - 0.07f, dx + 0.13f, 0.175f, z + 0.07f, w, 0xc07a3c);
+        for (int i = 0; i < 4; i++) {
+            post(m, dx + ((i & 1) ? 0.11f : -0.11f), z + ((i & 2) ? 0.05f : -0.05f), 0.01f, 0.15f, 0.012f, w);
+        }
+        mesh_box(m, dx - 0.05f, 0.24f, z - 0.04f, dx + 0.05f, 0.255f, z + 0.04f, w, 0xd08a48);
+        mesh_box(m, dx - 0.05f, 0.255f, z - 0.045f, dx + 0.05f, 0.4f, z - 0.03f, w, w);
+        for (int i = 0; i < 4; i++) {
+            post(m, dx + ((i & 1) ? 0.04f : -0.04f), z + ((i & 2) ? 0.03f : -0.03f), 0.175f, 0.24f, 0.008f, w);
+        }
+    }
+    // the bow saw on the boards of the trestle
+    float s = t < 0.56f ? 0.07f * sinf(2 * PI_F * t / 0.14f) : 0;
+    const float y = 0.31f - (t < 0.56f ? 0.05f * t / 0.56f : 0.05f * (1 - models_ease(t, 0.7f, 0.95f))), z = 0.86f, x = 1.53f + s;
+    beam(m, v3(x - 0.17f, y, z), v3(x + 0.17f, y, z), 0.008f, 0.03f, 0xd0d4d8);
+    beam(m, v3(x - 0.17f, y - 0.02f, z), v3(x - 0.19f, y + 0.2f, z), 0.02f, 0.02f, 0xa8622e);
+    beam(m, v3(x + 0.17f, y - 0.02f, z), v3(x + 0.19f, y + 0.2f, z), 0.02f, 0.02f, 0xa8622e);
+    beam(m, v3(x - 0.18f, y + 0.1f, z), v3(x + 0.18f, y + 0.1f, z), 0.018f, 0.018f, 0xc07a3c);
+    beam(m, v3(x - 0.19f, y + 0.19f, z), v3(x + 0.19f, y + 0.19f, z), 0.008f, 0.008f, 0xe0d4b0);
+}
+
+static void pottery_workshop_moving(mesh *m, int state, float t)
+{
+    if (state & 2) {
+        raw_material(m, RESOURCE_CLAY, 13u);
+    }
+    // a painted pot on the wheel
+    const float x = 1.3f, z = 0.36f, y = 0.45f;
+    static const float R[7] = { 0.065f, 0.105f, 0.125f, 0.115f, 0.08f, 0.07f, 0.115f };
+    static const float Y[7] = { 0, 0.05f, 0.11f, 0.17f, 0.22f, 0.26f, 0.32f };
+    float dr[] = { 0.13f, 0.13f };
+    float dh[] = { 0, 0.02f };
+    shape_lathe(m, x, y, z, dr, dh, 2, 16, 0x6a5a4a, 3);
+    int working = state & MODEL_WORKING, first = m->count;
+    const int n = 16;
+    for (int k = 0; k < 6; k++) {
+        for (int i = 0; i < n; i++) {
+            float a0 = 2 * PI_F * i / n, a1 = 2 * PI_F * (i + 1) / n;
+            // zigzags in red and blue on white
+            color_t c = k == 1 || k == 3 ? (i % 4 ? 0xc0302a : 0xf0ece4) : (k == 2 && (i & 3) < 2 ? 0x2a50b0 : (k == 4 && (i & 1) ? 0x4a78d0 : 0xf6f4f0));
+            vec3 p00 = v3(x + R[k] * cosf(a0), y + 0.02f + Y[k], z + R[k] * sinf(a0));
+            vec3 p01 = v3(x + R[k] * cosf(a1), y + 0.02f + Y[k], z + R[k] * sinf(a1));
+            vec3 p10 = v3(x + R[k + 1] * cosf(a0), y + 0.02f + Y[k + 1], z + R[k + 1] * sinf(a0));
+            vec3 p11 = v3(x + R[k + 1] * cosf(a1), y + 0.02f + Y[k + 1], z + R[k + 1] * sinf(a1));
+            float dy = (R[k] - R[k + 1]) / (Y[k + 1] - Y[k]);
+            vec3 n0 = v3_normalize(v3(cosf(a0), dy, sinf(a0))), n1 = v3_normalize(v3(cosf(a1), dy, sinf(a1)));
+            mesh_quad_smooth(m, p00, p01, p11, p10, n0, n1, n1, n0, c);
+        }
+    }
+    mesh_rotate(m, first, working ? 2 * PI_F * t : 0, x, z);
+    disc(m, x, z, 0.1f, 0.1f, y + 0.325f, 12, 0xd8d0c8);
+    disc(m, x, z, 0.06f, 0.06f, y + 0.327f, 12, 0x3a2a22);
+    if (working) {
+        // the fire in the mouth of the kiln
+        models_flames(m, 0.72f, 0.035f, 0.6f, 0.07f, 0.2f, t);
+    }
+}
+
+static void market_moving(mesh *m, int state, float t)
+{
+    // the sheet over the stall, striped in green and red, ripples in the wind
+    static const color_t STRIPE[5] = { 0x4f8a36, 0x4f8a36, 0xe04428, 0x5a9a3e, 0x5a9a3e };
+    const int rows = 8;
+    const float amp = state & MODEL_WORKING ? 0.02f : 0.006f;
+    for (int i = 0; i < 5; i++) {
+        for (int k = 0; k < rows; k++) {
+            vec3 p[4];
+            for (int q = 0; q < 4; q++) {
+                float u = (i + (q == 1 || q == 2)) / 5.0f, v = (k + (q > 1)) / (float) rows;
+                float lift = amp * sinf(2 * PI_F * (v * 1.6f - t + 0.25f * u)) * (0.35f + u);
+                p[q] = v3(1.2f + 0.28f * u, 0.47f - 0.05f * u - 0.03f * v + lift, 0.1f + 0.64f * v);
+            }
+            mesh_quad_out(m, p[0], p[1], p[2], p[3], v3(1.3f, -1, 0.4f), PATTERN_COLOR(PATTERN_CLOTH, STRIPE[i]));
+            mesh_quad_out(m, p[0], p[1], p[2], p[3], v3(1.3f, 2, 0.4f), color_scale(STRIPE[i], 0.6f));
+        }
+    }
+    // its hanging edge
+    for (int k = 0; k < rows; k++) {
+        float v0 = k / (float) rows, v1 = (k + 1) / (float) rows;
+        float y0 = 0.42f - 0.03f * v0 + 1.35f * amp * sinf(2 * PI_F * (v0 * 1.6f - t + 0.25f));
+        float y1 = 0.42f - 0.03f * v1 + 1.35f * amp * sinf(2 * PI_F * (v1 * 1.6f - t + 0.25f));
+        vec3 a = v3(1.48f, y0, 0.1f + 0.64f * v0), b = v3(1.48f, y1, 0.1f + 0.64f * v1);
+        color_t c = k & 1 ? 0xe04428 : 0x4f8a36;
+        mesh_quad_out(m, a, b, v3(1.485f, y1 - 0.05f, b.z), v3(1.485f, y0 - 0.05f, a.z), v3(0, 0.4f, 0.4f), c);
+        mesh_quad_out(m, a, b, v3(1.485f, y1 - 0.05f, b.z), v3(1.485f, y0 - 0.05f, a.z), v3(3, 0.4f, 0.4f), color_scale(c, 0.6f));
+    }
+}
+
+/** What is stored behind a bay of the granary's drum: sacks and loaves heaped up to the top */
+static void granary_bay(mesh *m, float r, float a, float half, float y0, float y1, unsigned int seed)
+{
+    const float cx = 1.5f, cz = 1.5f;
+    for (int i = 0; i < 4; i++) {
+        float a0 = a - half + half * i / 2, a1 = a - half + half * (i + 1) / 2;
+        mesh_quad_out(m, v3(cx + r * cosf(a0), y0, cz + r * sinf(a0)), v3(cx + r * cosf(a1), y0, cz + r * sinf(a1)),
+            v3(cx + r * cosf(a1), y1, cz + r * sinf(a1)), v3(cx + r * cosf(a0), y1, cz + r * sinf(a0)), v3(cx, (y0 + y1) / 2, cz), 0x6a4c22);
+    }
+    static const color_t GRAIN[5] = { 0xc8a058, 0xb08040, 0xdcbc78, 0x946830, 0xc09048 };
+    int columns = (int) (2 * half * r / 0.115f), rows = (int) ((y1 - y0) / 0.09f);
+    for (int k = 0; k < rows; k++) {
+        for (int i = 0; i < columns; i++) {
+            unsigned int n = seed + (unsigned int) (k * 31 + i);
+            float b = a - half + 2 * half * (i + 0.5f + 0.5f * (k & 1) - 0.25f) / columns;
+            person_ball(m, v3(cx + r * cosf(b), y0 + (k + 0.5f) * (y1 - y0) / rows, cz + r * sinf(b)), 0.064f, 0.046f, 0.064f, 6, 4, GRAIN[(int) (rnd(n, 3) * 4.99f)], 0x6a4c22);
+        }
+    }
+}
+
+static void granary_moving(mesh *m, int state, float t)
+{
+    const int full = state >> 1;
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 4; i++) {
+        if (i >= full) {
+            break;
+        }
+        // from the left of the picture to the right, and the same behind
+        for (int back = 0; back < 2; back++) {
+            granary_bay(m, 1.355f, PI_F * (99 - 36 * i + 180 * back) / 180, 0.205f, 1.27f, 1.76f, 40u + (unsigned int) i);
+            granary_bay(m, 0.975f, PI_F * (112.5f - 45 * i + 180 * back) / 180, 0.27f, 1.98f, 2.34f, 80u + (unsigned int) i);
+        }
+    }
+    if (full == 4) {
+        granary_bay(m, 1.355f, PI_F * 0.75f, 0.205f, 1.27f, 1.76f, 60u);
+        granary_bay(m, 1.355f, -PI_F * 0.25f, 0.205f, 1.27f, 1.76f, 61u);
+    }
+    mesh_set_detail(m, old);
+    // the hoist: a basket of grain goes up and down at the pole
+    const float hx = 2.71f, hz = 2.71f;
+    float up = state & MODEL_WORKING ? models_swing(t) : 0;
+    float y = 0.1f + 0.78f * up;
+    const float bx = hx + 0.1f, bz = hz - 0.32f; // clear of the pier
+    beam(m, v3(hx, 2.6f, hz), v3(bx, 2.72f, bz), 0.03f, 0.03f, WOOD);
+    beam(m, v3(bx, 2.72f, bz), v3(bx, y + 0.24f, bz), 0.016f, 0.016f, 0xd8ccb0);
+    for (int k = -1; k <= 1; k += 2) {
+        beam(m, v3(bx, y + 0.24f, bz), v3(bx, y + 0.12f, bz + k * 0.09f), 0.007f, 0.007f, 0xd8ccb0);
+    }
+    basket(m, bx, bz, y, 0.1f, 0.14f, 0xd8b050);
+    if (state & MODEL_WORKING) {
+        models_cloth(m, v3(hx, 2.74f, hz), v3(hx, 2.6f, hz), v3(0.17f, 0, -0.12f), v3(0.57f, 0, 0.82f), 0.03f, t * 4, 0x9a5a34, 0x7a4226);
+    }
+}
+
+static void warehouse_moving(mesh *m, int state, float t)
+{
+    if (state & MODEL_WORKING) {
+        // two buckets on pulleys under the eaves; one goes up as the other goes down
+        for (int k = 0; k < 2; k++) {
+            float f = models_swing(k ? t + 0.5f : t), y = 0.06f + 0.62f * f;
+            float x = k ? 1.03f : 0.5f, z = k ? 0.5f : 1.03f;
+            wheel_ring(m, v3(x, 0.94f, z), k ? 0 : 1, 0.05f, 0.02f, 0.025f, 10, 0x6a4a30);
+            beam(m, v3(x, 0.93f, z), v3(x, y + 0.2f, z), 0.009f, 0.009f, 0xd8ccb0);
+            int old = mesh_set_detail(m, 1);
+            for (int s = -1; s <= 1; s += 2) {
+                beam(m, v3(x, y + 0.2f, z), v3(x + (k ? 0 : s * 0.055f), y + 0.11f, z + (k ? s * 0.055f : 0)), 0.007f, 0.007f, 0x3a3230);
+            }
+            mesh_set_detail(m, old);
+            barrel(m, x, z, y, 0.065f, 0.12f, k ? 0xa8622e : 0x8a5230);
+            mesh_blob(m, x, y + 0.115f, z, 0.05f, 0.03f, 0.05f, k ? 0xd8b050 : 0xb04a30);
+        }
+    }
+    if (state & 2) {
+        // the trade centre flies a purple flag with golden scales
+        const float y = 1.34f, w = 0.36f;
+        post(m, 0.5f, 0.5f, y, y + 0.56f, 0.014f, GOLD);
+        mesh_blob(m, 0.5f, y + 0.58f, 0.5f, 0.024f, 0.024f, 0.024f, GOLD);
+        float s = 0.02f * sinf(2 * PI_F * t);
+        const float q = 0.7071f; // it faces the corner that looks at the player
+        vec3 a = v3(0.5f - w / 2 * q, y + 0.54f, 0.5f + w / 2 * q), b = v3(0.5f + w / 2 * q, y + 0.54f, 0.5f - w / 2 * q);
+        vec3 c = v3(a.x + s, y + 0.24f, a.z + s), d = v3(b.x + s, y + 0.24f, b.z + s), out = v3(q, 0, q);
+        beam(m, a, b, 0.02f, 0.02f, GOLD);
+        person_drape(m, a, b, c, d, 4, out, 0.012f, 0x5a1a8a, GOLD);
+        for (int side = -1; side <= 1; side += 2) {
+#define FP(u, v) v3(0.5f + (u) * q + side * 0.026f * q + s * 0.5f, y + (v), 0.5f - (u) * q + side * 0.026f * q + s * 0.5f)
+            beam(m, FP(0, 0.3f), FP(0, 0.48f), 0.012f, 0.012f, GOLD);
+            beam(m, FP(-0.1f, 0.46f), FP(0.1f, 0.46f), 0.012f, 0.012f, GOLD);
+            beam(m, FP(-0.05f, 0.3f), FP(0.05f, 0.3f), 0.012f, 0.012f, GOLD);
+            for (int k = -1; k <= 1; k += 2) {
+                beam(m, FP(k * 0.1f, 0.46f), FP(k * 0.13f, 0.37f), 0.006f, 0.006f, GOLD);
+                beam(m, FP(k * 0.1f, 0.46f), FP(k * 0.07f, 0.37f), 0.006f, 0.006f, GOLD);
+                beam(m, FP(k * 0.14f, 0.365f), FP(k * 0.06f, 0.365f), 0.014f, 0.014f, GOLD);
+            }
+#undef FP
+        }
+    }
+}
+
+static void dock_moving(mesh *m, int state, float t)
+{
+    const float top = 0.12f;
+    float up = state & MODEL_WORKING ? models_swing(t) : 0.35f;
+    int crane = m->count;
+    treadwheel_crane(m, 2.42f, 0.5f, top, 1.25f, up * 5.0f, up, 0.06f + 0.62f * up);
+    mesh_turn(m, crane, 1, 2.42f, 0.5f);
+    // dockers without work sit on the quay
+    static const float X[3] = { 2.02f, 2.3f, 2.52f }, Z[3] = { 1.08f, 1.24f, 1.06f }, H[3] = { 1.1f, -2.6f, -1.2f };
+    for (int i = 0; i < (state >> 1) && i < 3; i++) {
+        person_idler(m, X[i], top, Z[i], 0.42f, H[i], 0xf4f0e8);
+    }
+}
+
+void models_industry_moving(mesh *out, const building *b, int state, float t)
+{
+    switch (b->type) {
+        case BUILDING_MARBLE_QUARRY: marble_quarry_moving(out, t); break;
+        case BUILDING_IRON_MINE: if (state & MODEL_WORKING) iron_mine_moving(out, t); break;
+        case BUILDING_CLAY_PIT: if (state & MODEL_WORKING) clay_pit_moving(out, t); break;
+        case BUILDING_TIMBER_YARD: if (state & MODEL_WORKING) timber_yard_moving(out, t); break;
+        case BUILDING_WINE_WORKSHOP: wine_workshop_moving(out, state, t); break;
+        case BUILDING_OIL_WORKSHOP: oil_workshop_moving(out, state, t); break;
+        case BUILDING_WEAPONS_WORKSHOP: weapons_workshop_moving(out, state, t); break;
+        case BUILDING_FURNITURE_WORKSHOP: furniture_workshop_moving(out, state, t); break;
+        case BUILDING_POTTERY_WORKSHOP: pottery_workshop_moving(out, state, t); break;
+        case BUILDING_MARKET: market_moving(out, state, t); break;
+        case BUILDING_GRANARY: granary_moving(out, state, t); break;
+        case BUILDING_WAREHOUSE: warehouse_moving(out, state, t); break;
+        case BUILDING_DOCK: dock_moving(out, state, t); break;
+        default: break;
     }
 }

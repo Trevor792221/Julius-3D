@@ -1,7 +1,9 @@
 ### New in this beta
-- **Small temples** rebuilt after their original pictures: each faces its own way and has its own sign (Ceres' sprig, Neptune's ship, Mercury's coin, the tall statues of Mars and Venus).
-- **Market, theatre, barber, library, gladiator school and colosseum** rebuilt the same way, with the goods, hangings, statues, training pit and arena of the 2D art.
-- **Aqueducts** are as tall as in the original and carry visible water; **city walls** have one consistent stone colour. The ground under both is now clean road or grass.
-- From the previous beta: gardens, plazas and sloping bridges after the original art, and people no longer float above bridges.
+- **Buildings move in 3D as they do in 2D.** 29 kinds of buildings now have their original movement when they are at work:
+  - *Industry:* quarry crane, iron ore chute, clay bucket, timber saw, wine vat, oil press, forge fire, furniture workshop, potter's wheel and kiln.
+  - *Trade:* market awning, granary hoist and stock, warehouse buckets, the trade centre's flag, dock crane.
+  - *Entertainment:* theatre actors, amphitheatre juggler, gladiators in the colosseum, hippodrome crowd, training post, lion, masks, chariot wheels.
+  - *City:* all four fountains, bathhouse and reservoir water, oracle flames, senate rating flags and its unemployed, fort standards, prefecture and engineers' flags.
+- **Finer ornaments:** the three statues, the colosseum's outer wall and the statues on buildings now have the figures, folds and faces of the 2D art.
 
-This is a beta: small ornaments are simplified compared with the 2D pictures.
+Close views of a large city can be a little slower than in the previous beta.

@@ -36,6 +36,21 @@ enum {
 /** Builds the model of a building, see the MODEL_* return values */
 int model_building(mesh *out, const building *b);
 
+/** What moves on a building (awnings, cranes, players, fire, water) and how it looks at the moment */
+typedef struct {
+    int state;      // MODEL_WORKING and bits of each type's own: what else changes the moving parts
+    int frames;     // poses in one round; 1 = it stands still
+    int millis;     // length of a round
+} model_motion;
+
+#define MODEL_WORKING 1
+
+/** Whether the building has moving parts; fills in their state */
+int model_building_motion(const building *b, model_motion *motion);
+
+/** Builds the moving parts at the time t (0 to 1) of a round, to be turned as model_building() says */
+void model_building_moving(mesh *out, const building *b, int state, float t);
+
 /** Whether the model of this type of building was coloured from the game's picture by hand */
 int model_has_picture_colors(building_type type);
 

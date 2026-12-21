@@ -184,7 +184,6 @@ static void hcyl(mesh *m, int axis, float a0, float a1, float cy, float cw, floa
 // Military parts
 
 #define LEGION_RED 0xa82e2a
-#define JAVELIN_BLUE 0x3e5a9a
 #define MOUNTED_GREEN 0x4a7a3a
 
 enum {
@@ -251,17 +250,14 @@ static void arch_bridge(mesh *m, float a0, float a1, float w0, float w1, float y
 }
 
 /** Legion standard: aquila, signum with discs and a hand, or draco */
-static void standard(mesh *m, float x, float z, float h, int kind, color_t cloth)
+static void standard(mesh *m, float x, float z, float h, int kind, color_t cloth, float t)
 {
-    beam(m, v3(x, 0, z), v3(x, h, z), 0.008f, WOOD_DARK);
+    beam(m, v3(x, 0.6f, z), v3(x, h, z), 0.014f, WOOD_DARK);
     // vexillum on a crossbar
     float vy = h - 0.12f;
-    beam(m, v3(x - 0.07f, vy, z), v3(x + 0.07f, vy, z), 0.006f, GOLD);
-    mesh_box(m, x - 0.06f, vy - 0.2f, z - 0.004f, x + 0.06f, vy - 0.006f, z + 0.004f, color_scale(cloth, 0.85f), cloth);
-    int old = mesh_set_detail(m, 1);
-    mesh_box(m, x - 0.062f, vy - 0.215f, z - 0.005f, x + 0.062f, vy - 0.2f, z + 0.005f, GOLD, GOLD);
-    mesh_box(m, x - 0.02f, vy - 0.13f, z - 0.006f, x + 0.02f, vy - 0.07f, z + 0.006f, GOLD, GOLD);
-    mesh_set_detail(m, old);
+    beam(m, v3(x - 0.1f, vy, z), v3(x + 0.1f, vy, z), 0.01f, GOLD);
+    models_cloth(m, v3(x - 0.085f, vy, z + 0.012f), v3(x + 0.085f, vy, z + 0.012f), v3(0, -0.25f, 0), v3(0.1f, 0, 1), 0.03f, t, cloth, GOLD);
+    int old;
     if (kind == FORT_LEGION) {
         // golden eagle with raised wings on a wreath
         mesh_blob(m, x, h + 0.03f, z, 0.022f, 0.028f, 0.018f, GOLD);
@@ -289,9 +285,9 @@ static void standard(mesh *m, float x, float z, float h, int kind, color_t cloth
         mesh_cone(m, x + 0.05f, z, 0.012f, h + 0.02f, h + 0.05f, 4, 0xb03a2e);
         float tx = x + 0.04f;
         for (int i = 0; i < 3; i++) {
-            float w = 0.024f - 0.006f * i;
+            float w = 0.024f - 0.006f * i, wave = 0.02f * sinf(2 * PI_F * (0.3f * i - t));
             color_t c = i & 1 ? 0xb03a2e : MOUNTED_GREEN;
-            beam(m, v3(tx + 0.06f * i, h + 0.025f - 0.02f * i, z), v3(tx + 0.06f * (i + 1), h + 0.01f - 0.025f * i, z),
+            beam(m, v3(tx + 0.06f * i, h + 0.025f - 0.02f * i, z), v3(tx + 0.06f * (i + 1), h + 0.01f - 0.025f * i, z + wave),
                 w, c);
         }
     }
@@ -320,12 +316,10 @@ static int fort_kind(const building *b)
 static void fort_main(mesh *m, const building *b)
 {
     unsigned int seed = (unsigned int) b->id * 2654435761u;
-    int kind = fort_kind(b);
     color_t stone = color_vary(0xd4c8a4, seed, 0.03f);
     color_t course = color_scale(stone, 0.82f);
     color_t roof = color_vary(0xa83a28, seed + 2, 0.05f);
     color_t timber = color_vary(0x5a3a22, seed + 3, 0.05f);
-    color_t cloth = kind == FORT_JAVELIN ? JAVELIN_BLUE : (kind == FORT_MOUNTED ? MOUNTED_GREEN : LEGION_RED);
     mesh_flat(m, INSET, INSET, 3 - INSET, 3 - INSET, 0.006f, color_vary(0x6e8a3a, seed + 4, 0.04f));
     const float a = 0.2f, b1 = 2.8f, t = 0.3f, h = 1.0f;
     // the four walls, the yard inside dark
@@ -366,9 +360,8 @@ static void fort_main(mesh *m, const building *b)
         mesh_tri_out(m, r0, r3, r5, v3(x1 + 1, h, zr), color_scale(roof, 0.8f));
         mesh_tri_out(m, r1, r2, r4, v3(x0 - 1, h, zr), color_scale(roof, 0.8f));
     }
-    // stairs up to the walk, the standard in the yard
+    // stairs up to the walk
     shape_stairs(m, 1.25f, a + t, 1.55f, 1.0f, 0.62f, h, FACE_SOUTH, 4, course);
-    standard(m, 1.9f, 1.5f, 0.62f + 0.6f, kind, cloth);
 }
 
 /** Parade ground of a fort as the game draws it: worn earth in the grass, a dashed white border */
@@ -710,4 +703,11 @@ int models_military(mesh *out, const building *b)
 int models_passage_turns(const building *b)
 {
     return passage_turns(b);
+}
+
+void models_military_moving(mesh *out, const building *b, int state, float t)
+{
+    (void) state;
+    // the standard of the troops in the yard
+    standard(out, 1.9f, 1.5f, 1.42f, fort_kind(b), LEGION_RED, t);
 }
