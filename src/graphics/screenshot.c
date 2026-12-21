@@ -244,6 +244,9 @@ static void create_full_city_screenshot(void)
         return;
     }
 
+    // the full city screenshot is always taken at 100% zoom
+    int original_scale = city_view_get_scale();
+    city_view_set_scale_raw(100);
     int canvas_width = city_width_pixels + (city_view_is_sidebar_collapsed() ? 40 : 160);
     screen_set_resolution(canvas_width, TOP_MENU_HEIGHT + IMAGE_HEIGHT_CHUNK);
     graphics_set_clip_rectangle(0, TOP_MENU_HEIGHT, city_width_pixels, IMAGE_HEIGHT_CHUNK);
@@ -268,6 +271,7 @@ static void create_full_city_screenshot(void)
     }
     graphics_reset_clip_rectangle();
     screen_set_resolution(width, height);
+    city_view_set_scale_raw(original_scale);
     city_view_set_camera_from_pixel_position(original_camera_pixels.x, original_camera_pixels.y);
     if (!error) {
         image_finish();

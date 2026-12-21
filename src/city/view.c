@@ -35,7 +35,16 @@ static struct {
         int x_pixels;
         int y_pixels;
     } selected_tile;
-} data;
+    // zoom: the viewport above is in "logical" (unzoomed map) pixels; this is the
+    // area it occupies on the screen. At 100% both are the same.
+    int scale;
+    struct {
+        int x;
+        int y;
+        int width;
+        int height;
+    } screen_viewport;
+} data = { .scale = CITY_VIEW_SCALE_DEFAULT };
 
 static int view_to_grid_offset_lookup[VIEW_X_MAX][VIEW_Y_MAX];
 
@@ -395,12 +404,19 @@ void city_view_rotate_right(void)
 
 static void set_viewport(int x_offset, int y_offset, int width, int height)
 {
+    data.screen_viewport.x = x_offset;
+    data.screen_viewport.y = y_offset;
+    data.screen_viewport.width = width - 2;
+    data.screen_viewport.height = height;
+
+    int logical_width = width * 100 / data.scale;
+    int logical_height = height * 100 / data.scale;
     data.viewport.x = x_offset;
     data.viewport.y = y_offset;
-    data.viewport.width_pixels = width - 2;
-    data.viewport.height_pixels = height;
-    data.viewport.width_tiles = width / TILE_WIDTH_PIXELS;
-    data.viewport.height_tiles = height / HALF_TILE_HEIGHT_PIXELS;
+    data.viewport.width_pixels = (width - 2) * 100 / data.scale;
+    data.viewport.height_pixels = logical_height;
+    data.viewport.width_tiles = logical_width / TILE_WIDTH_PIXELS;
+    data.viewport.height_tiles = logical_height / HALF_TILE_HEIGHT_PIXELS;
 }
 
 static void set_viewport_with_sidebar(void)
@@ -427,10 +443,79 @@ void city_view_set_viewport(int screen_width, int screen_height)
 
 void city_view_get_viewport(int *x, int *y, int *width, int *height)
 {
+    *x = data.screen_viewport.x;
+    *y = data.screen_viewport.y;
+    *width = data.screen_viewport.width;
+    *height = data.screen_viewport.height;
+}
+
+void city_view_get_drawing_viewport(int *x, int *y, int *width, int *height)
+{
     *x = data.viewport.x;
     *y = data.viewport.y;
     *width = data.viewport.width_pixels;
     *height = data.viewport.height_pixels;
+}
+
+static void update_viewport(void)
+{
+    if (data.sidebar_collapsed) {
+        set_viewport_without_sidebar();
+    } else {
+        set_viewport_with_sidebar();
+    }
+}
+
+int city_view_get_scale(void)
+{
+    return data.scale;
+}
+
+void city_view_set_scale_raw(int scale)
+{
+    if (scale < CITY_VIEW_SCALE_MIN) {
+        scale = CITY_VIEW_SCALE_MIN;
+    } else if (scale > CITY_VIEW_SCALE_MAX) {
+        scale = CITY_VIEW_SCALE_MAX;
+    }
+    data.scale = scale;
+    update_viewport();
+    check_camera_boundaries();
+}
+
+void city_view_set_scale(int scale, int anchor_x, int anchor_y)
+{
+    int old_scale = data.scale;
+    // logical offset of the anchor point from the viewport origin, before zooming
+    int old_dx = (anchor_x - data.screen_viewport.x) * 100 / old_scale;
+    int old_dy = (anchor_y - data.screen_viewport.y) * 100 / old_scale;
+    city_view_set_scale_raw(scale);
+    if (data.scale == old_scale) {
+        return;
+    }
+    int new_dx = (anchor_x - data.screen_viewport.x) * 100 / data.scale;
+    int new_dy = (anchor_y - data.screen_viewport.y) * 100 / data.scale;
+    // keep the map point under the anchor in the same place on the screen
+    city_view_scroll(old_dx - new_dx, old_dy - new_dy);
+    widget_minimap_invalidate();
+}
+
+void city_view_screen_to_logical(int *x, int *y)
+{
+    if (data.scale == 100) {
+        return;
+    }
+    *x = data.screen_viewport.x + (*x - data.screen_viewport.x) * 100 / data.scale;
+    *y = data.screen_viewport.y + (*y - data.screen_viewport.y) * 100 / data.scale;
+}
+
+void city_view_logical_to_screen(int *x, int *y)
+{
+    if (data.scale == 100) {
+        return;
+    }
+    *x = data.screen_viewport.x + (*x - data.viewport.x) * data.scale / 100;
+    *y = data.screen_viewport.y + (*y - data.viewport.y) * data.scale / 100;
 }
 
 void city_view_get_viewport_size_tiles(int *width, int *height)

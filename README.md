@@ -31,6 +31,15 @@ Notes:
 - Saved games stay compatible with normal Julius and Caesar III.
 - Money added by the trainer is also counted in the game's internal "cheated money" counter, as the original cheat did.
 
+## Map zoom
+
+- **Touch:** pinch with two fingers on the map to zoom (50% to 200%); move both fingers together to pan.
+  Zooming snaps to exactly 100% when you let go close to it. A two-finger tap still cancels construction.
+- **Desktop:** use the mouse wheel over the map; it zooms around the cursor.
+
+Building, clicking buildings and dragging the map all work at any zoom level. The map editor always
+stays at 100%.
+
 ## Getting the builds
 
 Every push runs the **Build Julius Trainer** workflow (GitHub **Actions** tab). The finished
@@ -55,6 +64,8 @@ Caesar III folder.
 - `src/game/trainer.c`: trainer logic (actions and per-tick toggles)
 - `src/window/trainer.c`: the trainer window
 - `test/trainer/trainer_test.c`: automated checks that load real saves and verify every action/toggle (`ctest`)
+- Map zoom: `src/city/view.c` (zoom level and coordinate conversion), `src/widget/city.c` (zoomed drawing,
+  pinch and mouse-wheel input), `src/graphics/graphics.c` (off-screen canvas and scaled copy), tested by `test/zoom/zoom_test.c`
 
 The original Julius README follows.
 

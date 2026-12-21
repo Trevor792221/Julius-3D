@@ -89,6 +89,31 @@ add_executable(trainertest
     ${EDITOR_FILES}
 )
 
+add_executable(zoomtest
+    zoom/zoom_test.c
+    stub/image.c
+    stub/input.c
+    stub/lang.c
+    stub/log.c
+    stub/model.c
+    stub/sound_device.c
+    stub/ui.c
+    stub/video.c
+    ${PROJECT_SOURCE_DIR}/src/graphics/graphics.c
+    ${PROJECT_SOURCE_DIR}/src/platform/file_manager.c
+    ${TEST_CORE_FILES}
+    ${TEST_BUILDING_FILES}
+    ${CITY_FILES}
+    ${EMPIRE_FILES}
+    ${FIGURE_FILES}
+    ${FIGURETYPE_FILES}
+    ${GAME_FILES}
+    ${MAP_FILES}
+    ${SCENARIO_FILES}
+    ${SOUND_FILES}
+    ${EDITOR_FILES}
+)
+
 file(COPY data/c3.emp DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 file(COPY data/c32.emp DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 
@@ -157,3 +182,6 @@ add_integration_test(sav_palace1 brugle-palacepeaks.sav brugle-palacepeaks-2.sav
 
 # Trainer / mod menu
 add_test(NAME trainer COMMAND trainertest)
+
+# Map zoom
+add_test(NAME zoom COMMAND zoomtest)

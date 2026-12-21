@@ -3,14 +3,19 @@
 #include "game/system.h"
 #include "graphics/screen.h"
 
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-static struct {
+typedef struct {
     color_t *pixels;
     int width;
     int height;
-} canvas;
+} canvas_t;
+
+static canvas_t canvas;
+static canvas_t screen_canvas;
+static int canvas_redirected;
 
 static struct {
     int x_start;
@@ -38,7 +43,58 @@ void graphics_init_canvas(int width, int height)
 
 const void *graphics_canvas(void)
 {
-    return canvas.pixels;
+    return canvas_redirected ? screen_canvas.pixels : canvas.pixels;
+}
+
+void graphics_set_canvas(color_t *pixels, int width, int height)
+{
+    if (!canvas_redirected) {
+        screen_canvas = canvas;
+        canvas_redirected = 1;
+    }
+    canvas.pixels = pixels;
+    canvas.width = width;
+    canvas.height = height;
+    graphics_reset_clip_rectangle();
+}
+
+void graphics_restore_canvas(void)
+{
+    if (canvas_redirected) {
+        canvas = screen_canvas;
+        canvas_redirected = 0;
+    }
+    graphics_reset_clip_rectangle();
+}
+
+void graphics_draw_scaled_from_buffer(const color_t *src, int src_stride, int src_x, int src_y,
+    int src_width, int src_height, int dst_x, int dst_y, int dst_width, int dst_height)
+{
+    if (src_width <= 0 || src_height <= 0 || dst_width <= 0 || dst_height <= 0) {
+        return;
+    }
+    const clip_info *current_clip = graphics_get_clip_info(dst_x, dst_y, dst_width, dst_height);
+    if (!current_clip->is_visible) {
+        return;
+    }
+    int x_start = current_clip->clipped_pixels_left;
+    int x_end = dst_width - current_clip->clipped_pixels_right;
+    int y_start = current_clip->clipped_pixels_top;
+    int y_end = dst_height - current_clip->clipped_pixels_bottom;
+
+    // 16.16 fixed point steps through the source
+    int64_t x_step = ((int64_t) src_width << 16) / dst_width;
+    int64_t y_step = ((int64_t) src_height << 16) / dst_height;
+    for (int dy = y_start; dy < y_end; dy++) {
+        int sy = src_y + (int) ((dy * y_step) >> 16);
+        const color_t *src_row = &src[sy * src_stride + src_x];
+        color_t *dst = graphics_get_pixel(dst_x + x_start, dst_y + dy);
+        int64_t sx_fixed = x_start * x_step;
+        for (int dx = x_start; dx < x_end; dx++) {
+            *dst++ = src_row[sx_fixed >> 16];
+            sx_fixed += x_step;
+        }
+    }
 }
 
 static void translate_clip(int dx, int dy)

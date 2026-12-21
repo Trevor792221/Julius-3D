@@ -50,7 +50,33 @@ void city_view_rotate_right(void);
 
 void city_view_set_viewport(int screen_width, int screen_height);
 
+/**
+ * Area of the screen the city map occupies (screen pixels)
+ */
 void city_view_get_viewport(int *x, int *y, int *width, int *height);
+
+/**
+ * Viewport in map drawing ("logical") pixels: equal to city_view_get_viewport() at 100% zoom.
+ * The city is drawn at this size and then scaled to the screen viewport.
+ */
+void city_view_get_drawing_viewport(int *x, int *y, int *width, int *height);
+
+#define CITY_VIEW_SCALE_MIN 50
+#define CITY_VIEW_SCALE_MAX 200
+#define CITY_VIEW_SCALE_DEFAULT 100
+
+/** Zoom level in percent (100 = original size, 200 = everything twice as big) */
+int city_view_get_scale(void);
+
+/** Sets the zoom level, keeping the map point under (anchor_x, anchor_y) (screen pixels) in place */
+void city_view_set_scale(int scale, int anchor_x, int anchor_y);
+
+/** Sets the zoom level without moving the camera */
+void city_view_set_scale_raw(int scale);
+
+/** Converts between screen pixels and map drawing pixels */
+void city_view_screen_to_logical(int *x, int *y);
+void city_view_logical_to_screen(int *x, int *y);
 void city_view_get_viewport_size_tiles(int *width, int *height);
 
 int city_view_is_sidebar_collapsed(void);

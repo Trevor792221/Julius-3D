@@ -30,12 +30,31 @@
 #include "window/building_info.h"
 #include "window/city.h"
 
+#include <math.h>
+#include <stdlib.h>
+
 static struct {
     map_tile current_tile;
     map_tile selected_tile;
     int new_start_grid_offset;
     int capture_input;
 } data;
+
+#define PINCH_START_DISTANCE 12
+
+static struct {
+    color_t *buffer;
+    size_t buffer_size;
+    // pinch-to-zoom state
+    int pinch_active;     // two fingers are zooming/panning the map
+    int pinch_lock;       // ignore other touch input until all fingers are lifted
+    int start_distance;
+    int start_scale;
+    int last_mid_x;
+    int last_mid_y;
+    int scroll_remainder_x;
+    int scroll_remainder_y;
+} zoom;
 
 static void set_city_clip_rectangle(void)
 {
@@ -44,26 +63,85 @@ static void set_city_clip_rectangle(void)
     graphics_set_clip_rectangle(x, y, width, height);
 }
 
-void widget_city_draw(void)
+static void set_city_drawing_clip_rectangle(void)
 {
-    set_city_clip_rectangle();
+    int x, y, width, height;
+    city_view_get_drawing_viewport(&x, &y, &width, &height);
+    graphics_set_clip_rectangle(x, y, width, height);
+}
 
+static void draw_city(void)
+{
+    set_city_drawing_clip_rectangle();
     if (game_state_overlay()) {
         city_with_overlay_draw(&data.current_tile);
     } else {
         city_without_overlay_draw(0, 0, &data.current_tile);
     }
+    graphics_reset_clip_rectangle();
+}
 
+static color_t *get_zoom_buffer(int width, int height)
+{
+    size_t needed = (size_t) width * height;
+    if (needed > zoom.buffer_size) {
+        color_t *buffer = realloc(zoom.buffer, needed * sizeof(color_t));
+        if (!buffer) {
+            return 0;
+        }
+        zoom.buffer = buffer;
+        zoom.buffer_size = needed;
+    }
+    return zoom.buffer;
+}
+
+void widget_city_draw(void)
+{
+    if (city_view_get_scale() == 100) {
+        draw_city();
+        return;
+    }
+    // Zoomed: draw the map at its normal size into an off-screen buffer,
+    // then scale that to the area the map takes up on the screen.
+    int x, y, width, height;
+    city_view_get_drawing_viewport(&x, &y, &width, &height);
+    int buffer_width = x + width;
+    int buffer_height = y + height;
+    color_t *buffer = get_zoom_buffer(buffer_width, buffer_height);
+    if (!buffer) {
+        // out of memory: fall back to unzoomed drawing
+        city_view_set_scale_raw(100);
+        draw_city();
+        return;
+    }
+    graphics_set_canvas(buffer, buffer_width, buffer_height);
+    graphics_fill_rect(x, y, width, height, COLOR_BLACK);
+    draw_city();
+    graphics_restore_canvas();
+
+    int screen_x, screen_y, screen_width, screen_height;
+    city_view_get_viewport(&screen_x, &screen_y, &screen_width, &screen_height);
+    set_city_clip_rectangle();
+    graphics_draw_scaled_from_buffer(buffer, buffer_width, x, y, width, height,
+        screen_x, screen_y, screen_width, screen_height);
     graphics_reset_clip_rectangle();
 }
 
 void widget_city_draw_for_figure(int figure_id, pixel_coordinate *coord)
 {
+    // figure portraits are always taken at normal size
+    int scale = city_view_get_scale();
+    if (scale != 100) {
+        city_view_set_scale_raw(100);
+    }
     set_city_clip_rectangle();
 
     city_without_overlay_draw(figure_id, coord, &data.current_tile);
 
     graphics_reset_clip_rectangle();
+    if (scale != 100) {
+        city_view_set_scale_raw(scale);
+    }
 }
 
 void widget_city_draw_construction_cost_and_size(void)
@@ -78,8 +156,14 @@ void widget_city_draw_construction_cost_and_size(void)
         return;
     }
     set_city_clip_rectangle();
-    int x, y;
-    city_view_get_selected_tile_pixels(&x, &y);
+    int tile_x, tile_y;
+    city_view_get_selected_tile_pixels(&tile_x, &tile_y);
+    // the text is drawn unzoomed on top of the (possibly zoomed) map
+    int scale = city_view_get_scale();
+    int x = tile_x;
+    int y = tile_y;
+    city_view_logical_to_screen(&x, &y);
+    x += (58 * scale / 100) - 58;
     if (cost) {
         color_t color;
         if (cost <= city_finance_treasury()) {
@@ -93,6 +177,11 @@ void widget_city_draw_construction_cost_and_size(void)
     }
     if (has_size) {
         int width = -text_get_width(string_from_ascii("  "), FONT_SMALL_PLAIN);
+        x = tile_x;
+        y = tile_y;
+        city_view_logical_to_screen(&x, &y);
+        x += 15 - (15 * scale / 100);
+        y += (25 * scale / 100) - 25;
         width += text_draw_number_colored(size_x, '@', "x", x - 15 + 1, y + 25 + 1, FONT_SMALL_PLAIN, COLOR_BLACK);
         text_draw_number_colored(size_x, '@', "x", x - 15, y + 25, FONT_SMALL_PLAIN, COLOR_FONT_YELLOW);
         text_draw_number_colored(size_y, '@', " ", x - 15 + width + 1, y + 25 + 1, FONT_SMALL_PLAIN, COLOR_BLACK);
@@ -173,6 +262,7 @@ static int is_cancel_construction_button(int x, int y)
 static void update_city_view_coords(int x, int y, map_tile *tile)
 {
     view_tile view;
+    city_view_screen_to_logical(&x, &y);
     if (city_view_pixels_to_view_tile(x, y, &view)) {
         tile->grid_offset = city_view_tile_to_grid_offset(&view);
         city_view_set_selected_view_tile(&view);
@@ -239,13 +329,135 @@ static void build_end(void)
     }
 }
 
+static int scale_to_logical(int screen_delta, int *remainder)
+{
+    int scale = city_view_get_scale();
+    if (scale == 100) {
+        *remainder = 0;
+        return screen_delta;
+    }
+    int total = screen_delta * 100 + *remainder;
+    int logical = total / scale;
+    *remainder = total - logical * scale;
+    return logical;
+}
+
 static void scroll_map(const mouse *m)
 {
+    static int remainder_x, remainder_y;
     pixel_offset delta;
     if (scroll_get_delta(m, &delta, SCROLL_TYPE_CITY)) {
-        city_view_scroll(delta.x, delta.y);
+        // scrolling speed and dragging are in screen pixels: convert to map pixels
+        city_view_scroll(scale_to_logical(delta.x, &remainder_x), scale_to_logical(delta.y, &remainder_y));
         sound_city_decay_views();
     }
+}
+
+static int input_coords_in_city(int x, int y);
+
+static int touch_distance(const touch *a, const touch *b)
+{
+    double dx = a->current_point.x - b->current_point.x;
+    double dy = a->current_point.y - b->current_point.y;
+    return (int) sqrt(dx * dx + dy * dy);
+}
+
+static void finish_pinch(void)
+{
+    // snap to exactly 100% when close, for a pixel-perfect map
+    int scale = city_view_get_scale();
+    if (zoom.pinch_active && scale != 100 && abs(scale - 100) <= 7) {
+        city_view_set_scale(100, zoom.last_mid_x, zoom.last_mid_y);
+    }
+    zoom.pinch_active = 0;
+    zoom.pinch_lock = 0;
+}
+
+/**
+ * Two fingers on the map: pinch to zoom, move both to pan.
+ * @return 1 if the touch input was used for zooming and must not be handled further
+ */
+static int handle_pinch_zoom(void)
+{
+    const touch *first = touch_get_earliest();
+    const touch *last = touch_get_latest();
+    if (!first->in_use) {
+        if (zoom.pinch_lock) {
+            finish_pinch();
+        }
+        return 0;
+    }
+    int two_fingers = last->in_use && last != first && !first->has_ended && !last->has_ended;
+    if (two_fingers) {
+        int mid_x = (first->current_point.x + last->current_point.x) / 2;
+        int mid_y = (first->current_point.y + last->current_point.y) / 2;
+        int distance = touch_distance(first, last);
+        if (!zoom.pinch_lock) {
+            if (!input_coords_in_city(mid_x, mid_y)) {
+                return 0;
+            }
+            // second finger just went down: stop any one-finger dragging
+            zoom.pinch_lock = 1;
+            zoom.pinch_active = 0;
+            zoom.start_distance = distance;
+            zoom.start_scale = city_view_get_scale();
+            zoom.last_mid_x = mid_x;
+            zoom.last_mid_y = mid_y;
+            zoom.scroll_remainder_x = zoom.scroll_remainder_y = 0;
+            scroll_stop();
+            return 1;
+        }
+        if (!zoom.pinch_active) {
+            if (abs(distance - zoom.start_distance) < PINCH_START_DISTANCE &&
+                abs(mid_x - zoom.last_mid_x) < PINCH_START_DISTANCE &&
+                abs(mid_y - zoom.last_mid_y) < PINCH_START_DISTANCE) {
+                return 1; // fingers haven't moved enough yet: could still be a two-finger tap
+            }
+            zoom.pinch_active = 1;
+            zoom.start_distance = distance;
+            zoom.start_scale = city_view_get_scale();
+            zoom.last_mid_x = mid_x;
+            zoom.last_mid_y = mid_y;
+            building_construction_cancel();
+        }
+        // pan: the map follows the midpoint between the fingers
+        int pan_x = scale_to_logical(zoom.last_mid_x - mid_x, &zoom.scroll_remainder_x);
+        int pan_y = scale_to_logical(zoom.last_mid_y - mid_y, &zoom.scroll_remainder_y);
+        if (pan_x || pan_y) {
+            city_view_scroll(pan_x, pan_y);
+        }
+        // zoom around the midpoint
+        if (zoom.start_distance > 0) {
+            int scale = zoom.start_scale * distance / zoom.start_distance;
+            city_view_set_scale(scale, mid_x, mid_y);
+        }
+        zoom.last_mid_x = mid_x;
+        zoom.last_mid_y = mid_y;
+        window_invalidate();
+        return 1;
+    }
+    if (zoom.pinch_lock) {
+        // one of the fingers was lifted. Two-finger tap without zooming: cancel construction, as before
+        if (!zoom.pinch_active && last->in_use && touch_was_click(last)) {
+            building_construction_cancel();
+            window_request_refresh();
+        }
+        // wait until all fingers are lifted before handling touches normally again
+        return 1;
+    }
+    return 0;
+}
+
+static void handle_mouse_wheel_zoom(const mouse *m)
+{
+    if (m->scrolled == SCROLL_NONE || !input_coords_in_city(m->x, m->y)) {
+        return;
+    }
+    int scale = city_view_get_scale();
+    int step = scale >= 100 ? 20 : 10;
+    scale += m->scrolled == SCROLL_UP ? step : -step;
+    city_view_set_scale(scale, m->x, m->y);
+    window_invalidate();
 }
 
 static int adjust_offset_for_orientation(int grid_offset, int size)
@@ -429,6 +641,10 @@ static void handle_first_touch(map_tile *tile)
 
 static void handle_touch(void)
 {
+    if (handle_pinch_zoom()) {
+        building_construction_reset_draw_as_constructing();
+        return;
+    }
     const touch *first = touch_get_earliest();
     if (!first->in_use) {
         scroll_restore_margins();
@@ -463,6 +679,7 @@ int widget_city_has_input(void)
 static void handle_mouse(const mouse *m)
 {
     map_tile *tile = &data.current_tile;
+    handle_mouse_wheel_zoom(m);
     update_city_view_coords(m->x, m->y, tile);
     building_construction_reset_draw_as_constructing();
     if (m->left.went_down) {
@@ -541,7 +758,12 @@ void widget_city_handle_input_military(const mouse *m, const hotkeys *h, int leg
     if (!city_view_is_sidebar_collapsed() && widget_minimap_handle_mouse(m)) {
         return;
     }
-    if (m->is_touch) {
+    if (!m->is_touch) {
+        handle_mouse_wheel_zoom(m);
+    } else {
+        if (handle_pinch_zoom()) {
+            return;
+        }
         const touch *t = touch_get_earliest();
         if (!t->in_use) {
             return;

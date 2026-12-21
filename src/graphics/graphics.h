@@ -28,6 +28,20 @@ typedef struct {
 void graphics_init_canvas(int width, int height);
 const void *graphics_canvas(void);
 
+/**
+ * Redirects all drawing to an off-screen pixel buffer (used to draw the zoomed city map).
+ * graphics_restore_canvas() switches back to the screen.
+ */
+void graphics_set_canvas(color_t *pixels, int width, int height);
+void graphics_restore_canvas(void);
+
+/**
+ * Copies a rectangle of a pixel buffer to the current canvas, scaling it to the destination
+ * size (nearest neighbour). Respects the current clip rectangle.
+ */
+void graphics_draw_scaled_from_buffer(const color_t *src, int src_stride, int src_x, int src_y,
+    int src_width, int src_height, int dst_x, int dst_y, int dst_width, int dst_height);
+
 void graphics_in_dialog(void);
 void graphics_reset_dialog(void);
 

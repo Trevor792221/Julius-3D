@@ -1,5 +1,7 @@
 #include "editor/editor.h"
 
+#include "city/view.h"
+
 #include "core/file.h"
 
 #define MAX_EDITOR_FILES 9
@@ -31,6 +33,10 @@ int editor_is_present(void)
 void editor_set_active(int active)
 {
     is_active = active;
+    if (active) {
+        // map zoom is only supported in the game, not in the editor
+        city_view_set_scale_raw(100);
+    }
 }
 
 int editor_is_active(void)
