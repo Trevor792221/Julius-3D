@@ -7,11 +7,6 @@
 // ---------------------------------------------------------------------------------------------
 // Small helpers
 
-static float clampf(float v, float lo, float hi)
-{
-    return v < lo ? lo : (v > hi ? hi : v);
-}
-
 static vec3 face_n(shape_face face)
 {
     static const float NX[4] = { 0, 1, 0, -1 };
@@ -359,27 +354,6 @@ static void log_z(mesh *m, float z0, float z1, float y, float x, float r, color_
     tube(m, v3(x, y, z0), v3(x, y, z1), r, r, 6, bark, 0xc8a46e, 0xc8a46e);
 }
 
-/** Wooden fence with posts and two rails */
-static void fence(mesh *m, float x0, float z0, float x1, float z1, float h, color_t c)
-{
-    float len = sqrtf((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0));
-    int n = (int) (len / 0.32f) + 1;
-    if (n < 2) {
-        n = 2;
-    }
-    color_t dark = color_scale(c, 0.82f);
-    for (int i = 0; i < n; i++) {
-        float t = (float) i / (n - 1);
-        post(m, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, 0, h, 0.009f, dark);
-    }
-    float hx = fabsf(x1 - x0) > fabsf(z1 - z0) ? 0 : 0.005f, hz = hx > 0 ? 0 : 0.005f;
-    for (int r = 0; r < 2; r++) {
-        float y = h * (r ? 0.82f : 0.42f);
-        mesh_box(m, fminf(x0, x1) - hx, y - 0.007f, fminf(z0, z1) - hz, fmaxf(x0, x1) + hx, y + 0.007f, fmaxf(z0, z1) + hz,
-            c, c);
-    }
-}
-
 /**
  * Lean-to roof on posts: high along one side, low on the `low` side, where the posts stand.
  */
@@ -636,177 +610,6 @@ static void row_prism(mesh *m, int ax, float u0, float u1, float w, float y0, fl
     mesh_quad_out(m, a1, b1, b2, a2, in, color_scale(side, 0.9f));
 }
 
-static void wheat_field(mesh *m, int ax, float u0, float u1, float w0, float w1, float g, unsigned int seed)
-{
-    const int rows = 7;
-    float h = 0.03f + 0.13f * g;
-    color_t foot = color_mix(0x4e6e2a, 0x8a6a2a, g);
-    color_t stalk = color_mix(0x74a040, 0xd0aa48, g);
-    color_t top = color_mix(0x86ac48, 0xe2c25e, g);
-    color_t head = color_mix(0x9cb050, 0xf0d470, g);
-    float pitch = (w1 - w0) / rows;
-    float bw = pitch * 0.3f, tw = pitch * 0.42f;
-    for (int r = 0; r < rows; r++) {
-        float w = w0 + pitch * (r + 0.5f);
-        float y1 = 0.012f + h * (0.92f + 0.14f * rnd(seed, r));
-        float ua = u0 + 0.025f, ub = u1 - 0.025f;
-        color_t st = color_vary(stalk, seed + r, 0.04f);
-        vec3 in = fp(ax, (ua + ub) / 2, y1 * 0.5f, w);
-        for (int side = 0; side < 2; side++) {
-            float sb = side ? bw : -bw, st_w = side ? tw : -tw;
-            quad_grad(m, fp(ax, ua, 0.012f, w + sb), fp(ax, ub, 0.012f, w + sb), fp(ax, ub, y1, w + st_w),
-                fp(ax, ua, y1, w + st_w), in, foot, foot, st, st);
-        }
-        mesh_quad_out(m, fp(ax, ua, y1, w - tw), fp(ax, ub, y1, w - tw), fp(ax, ub, y1, w + tw), fp(ax, ua, y1, w + tw),
-            in, color_vary(top, seed + r + 9, 0.03f));
-        for (int e = 0; e < 2; e++) {
-            float u = e ? ub : ua;
-            quad_grad(m, fp(ax, u, 0.012f, w - bw), fp(ax, u, 0.012f, w + bw), fp(ax, u, y1, w + tw), fp(ax, u, y1, w - tw),
-                in, foot, foot, st, st);
-        }
-        if (g < 0.35f) {
-            continue;
-        }
-        // ears of wheat bristling along both edges
-        int old = mesh_set_detail(m, 1);
-        const int n = 8;
-        float len = ub - ua;
-        for (int side = 0; side < 2; side++) {
-            float sw = side ? tw : -tw;
-            for (int i = 0; i < n; i++) {
-                float ta = ua + len * i / n, tb = ua + len * (i + 1) / n;
-                float um = (ta + tb) / 2 + (rnd(seed, r * 20 + i + side * 9) - 0.5f) * 0.02f;
-                float yt = y1 + (0.03f + 0.025f * rnd(seed, r * 31 + i + side * 5)) * g;
-                mesh_tri_out(m, fp(ax, ta, y1 - 0.02f, w + sw), fp(ax, tb, y1 - 0.02f, w + sw),
-                    fp(ax, um, yt, w + sw * 1.25f), fp(ax, um, y1 - 0.02f, w), (i & 1) ? head : color_scale(head, 0.88f));
-            }
-        }
-        mesh_set_detail(m, old);
-    }
-    if (g > 0.5f) {
-        // a few poppies
-        int old = mesh_set_detail(m, 1);
-        for (int i = 0; i < 2; i++) {
-            float u = u0 + 0.1f + (u1 - u0 - 0.2f) * rnd(seed, 70 + i);
-            float w = w0 + pitch * (1.0f + 2 * i + 2 * (int) (rnd(seed, 80 + i) * 2));
-            vec3 p = fp(ax, u, h + 0.03f, w);
-            gem(m, p.x, p.y, p.z, 0.014f, 0.009f, FLOWER_RED);
-        }
-        mesh_set_detail(m, old);
-    }
-}
-
-static void vegetable_field(mesh *m, int ax, float u0, float u1, float w0, float w1, float g, unsigned int seed)
-{
-    const int beds = 4, plants = 6;
-    float s = 0.35f + 0.65f * g;
-    for (int r = 0; r < beds; r++) {
-        float w = w0 + (w1 - w0) * (r + 0.5f) / beds;
-        row_prism(m, ax, u0 + 0.03f, u1 - 0.03f, w, 0.012f, 0.034f, 0.08f, 0.066f, 0x584028, 0x5e4630);
-        int kind = (int) ((hash(seed + r * 7) >> 4) % 4);
-        for (int i = 0; i < plants; i++) {
-            float u = u0 + 0.03f + (u1 - u0 - 0.06f) * (i + 0.5f) / plants;
-            float jw = (rnd(seed, r * 10 + i) - 0.5f) * 0.02f;
-            vec3 p = fp(ax, u, 0.034f, w + jw);
-            unsigned int ps = seed + (unsigned int) (r * 10 + i);
-            switch (kind) {
-                case 0: // cabbages
-                    gem(m, p.x, p.y + 0.03f * s, p.z, 0.058f * s, 0.036f * s, color_vary(0x7aae5a, ps, 0.07f));
-                    break;
-                case 1: // lettuce
-                    gem(m, p.x, p.y + 0.024f * s, p.z, 0.05f * s, 0.03f * s, color_vary(0xa2cc62, ps, 0.07f));
-                    break;
-                case 2: // leeks
-                    mesh_cone(m, p.x, p.z, 0.034f * s, p.y, p.y + 0.12f * s, 5, color_vary(0x5f9a3a, ps, 0.07f));
-                    break;
-                default: // red cabbage
-                    gem(m, p.x, p.y + 0.028f * s, p.z, 0.054f * s, 0.034f * s, color_vary(0x7a3e62, ps, 0.07f));
-                    break;
-            }
-        }
-    }
-    // bean poles
-    if (g > 0.3f) {
-        int old = mesh_set_detail(m, 1);
-        float u = u0 + (u1 - u0) * (0.3f + 0.4f * rnd(seed, 5));
-        float w = w0 + (w1 - w0) * (((hash(seed) >> 3) & 1) ? 0.375f : 0.625f);
-        vec3 top = fp(ax, u, 0.2f * s + 0.06f, w);
-        for (int i = 0; i < 3; i++) {
-            float a = 2 * PI_F * (float) i / 3;
-            vec3 f = fp(ax, u + 0.06f * cosf(a), 0.03f, w + 0.06f * sinf(a));
-            beam(m, f, top, 0.008f, 0.008f, WOOD);
-        }
-        gem(m, top.x, top.y - 0.08f * s, top.z, 0.055f * s, 0.08f * s, 0x4f8a36);
-        mesh_set_detail(m, old);
-    }
-}
-
-static void fruit_tree(mesh *m, float x, float z, float s, color_t leaf, color_t fruit, int fruits, unsigned int seed)
-{
-    tube(m, v3(x, 0.01f, z), v3(x + (rnd(seed, 1) - 0.5f) * 0.03f, 0.1f * s, z), 0.02f * s, 0.014f * s, 4,
-        WOOD_DARK, 0, 0);
-    float pr[] = { 0, 0.12f * s, 0.145f * s, 0.105f * s, 0 };
-    float ph[] = { 0, 0.05f * s, 0.12f * s, 0.2f * s, 0.25f * s };
-    shape_lathe(m, x, 0.08f * s, z, pr, ph, 5, 5, leaf, 0);
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < fruits; i++) {
-        float a = 2 * PI_F * ((float) i + 0.6f * rnd(seed, i + 5)) / fruits + 0.4f;
-        float y = 0.08f * s + (0.1f + 0.08f * rnd(seed, i + 9)) * s;
-        gem(m, x + cosf(a) * 0.135f * s, y, z + sinf(a) * 0.135f * s, 0.024f, 0.022f, fruit);
-    }
-    mesh_set_detail(m, old);
-}
-
-static void olive_tree(mesh *m, float x, float z, float s, color_t leaf, int fruits, unsigned int seed)
-{
-    float lx = (rnd(seed, 1) - 0.5f) * 0.06f, lz = (rnd(seed, 2) - 0.5f) * 0.06f;
-    vec3 knee = v3(x + lx, 0.06f * s, z + lz);
-    tube(m, v3(x, 0.01f, z), knee, 0.024f * s, 0.018f * s, 4, 0x6a5a48, 0, 0);
-    tube(m, knee, v3(x - lx * 0.5f, 0.12f * s, z - lz * 0.5f), 0.018f * s, 0.012f * s, 4, 0x6a5a48, 0, 0);
-    float pr[] = { 0, 0.14f * s, 0.16f * s, 0.1f * s, 0 };
-    float ph[] = { 0, 0.035f * s, 0.08f * s, 0.14f * s, 0.17f * s };
-    shape_lathe(m, x - lx * 0.3f, 0.1f * s, z - lz * 0.3f, pr, ph, 5, 5, leaf, 0);
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < fruits; i++) {
-        float a = 2 * PI_F * ((float) i + rnd(seed, i + 5)) / fruits;
-        gem(m, x + cosf(a) * 0.155f * s, 0.15f * s, z + sinf(a) * 0.155f * s, 0.012f, 0.014f, 0x3a3a2a);
-    }
-    mesh_set_detail(m, old);
-}
-
-static void vines_field(mesh *m, int ax, float u0, float u1, float w0, float w1, float g, unsigned int seed)
-{
-    const int rows = 3;
-    float top = 0.09f + 0.12f * (0.25f + 0.75f * g);
-    for (int r = 0; r < rows; r++) {
-        float w = w0 + (w1 - w0) * (r + 0.5f) / rows;
-        float ua = u0 + 0.05f, ub = u1 - 0.05f;
-        for (int i = 0; i < 3; i++) {
-            vec3 p = fp(ax, ua + (ub - ua) * i / 2, 0, w);
-            post(m, p.x, p.z, 0, 0.25f, 0.011f, WOOD);
-        }
-        int old = mesh_set_detail(m, 1);
-        beam(m, fp(ax, ua, 0.24f, w), fp(ax, ub, 0.24f, w), 0.006f, 0.006f, 0x5a4a3a);
-        mesh_set_detail(m, old);
-        // leafy canopy in two bays between the posts
-        for (int b = 0; b < 2; b++) {
-            float a = ua + (ub - ua) * b / 2 + 0.018f, e = ua + (ub - ua) * (b + 1) / 2 - 0.018f;
-            row_prism(m, ax, a, e, w, 0.06f, top, 0.028f, 0.05f, color_vary(0x4a7a2e, seed + r * 2 + b, 0.07f),
-                color_vary(0x5e9038, seed + r * 2 + b + 3, 0.07f));
-        }
-        if (g > 0.45f) {
-            old = mesh_set_detail(m, 1);
-            for (int i = 0; i < 5; i++) {
-                float u = ua + (ub - ua) * (i + 0.5f) / 5 + (rnd(seed, r * 9 + i) - 0.5f) * 0.03f;
-                float side = (i & 1) ? 0.036f : -0.036f;
-                vec3 p = fp(ax, u, 0.065f, w + side);
-                mesh_cone(m, p.x, p.z, 0.03f, p.y + 0.01f, p.y - 0.05f, 5, color_mix(0x6a8a3a, 0x6a2a70, g));
-            }
-            mesh_set_detail(m, old);
-        }
-    }
-}
-
 static void pig(mesh *m, float x, float z, int along_z, int dir, float s, color_t c)
 {
     float dx = along_z ? 0 : (float) dir, dz = along_z ? (float) dir : 0;
@@ -831,178 +634,400 @@ static void pig(mesh *m, float x, float z, int along_z, int dir, float s, color_
     mesh_set_detail(m, old);
 }
 
-static void pig_sty(mesh *m, float x0, float z0, float x1, float z1, float g, unsigned int seed, int index)
+// The farm as in the game's pictures: a cream two-storey farmhouse with a lean-to porch and a sandy
+// yard on the north-west 2x2, and five crop tiles south and east of it, each with its own growth
+// stage (0 to 4) like the crop pictures.
+
+#define FARM_PLASTER 0xe8dcbc
+#define FARM_SAND 0xd89a4c
+#define FARM_SOIL 0x5e4430
+#define FARM_TIMBER 0x4c4034
+
+static float stalk_height(int stage)
 {
-    mesh_flat(m, x0, z0, x1, z1, 0.012f, 0x6a4c30);
-    float cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-    disc(m, cx + (rnd(seed, 1) - 0.5f) * 0.3f, cz + (rnd(seed, 2) - 0.5f) * 0.3f, 0.14f, 0.1f, 0.015f, 7, 0x4e3a26);
-    // low stone wall
-    shape_low_wall(m, x0, z0, x1, z1, 0, 0.07f, 0.03f, color_vary(STONE, seed, 0.05f));
-    // shelter in a corner
-    int corner = (int) (hash(seed + 3) & 3);
-    float sx0 = (corner & 1) ? x1 - 0.36f : x0 + 0.03f, sz0 = (corner & 2) ? z1 - 0.32f : z0 + 0.03f;
-    float sx1 = sx0 + 0.33f, sz1 = sz0 + 0.29f;
-    shape_face low = (corner & 2) ? FACE_NORTH : FACE_SOUTH;
-    mesh_box(m, sx0, 0, (corner & 2) ? sz1 - 0.025f : sz0, sx1, 0.2f, (corner & 2) ? sz1 : sz0 + 0.025f,
-        color_vary(WOOD, seed + 5, 0.06f), WOOD);
-    lean_to(m, sx0 - 0.01f, sz0 - 0.01f, sx1 + 0.01f, sz1 + 0.01f, 0.21f, 0.15f, low,
-        color_vary(THATCH, seed + 4, 0.06f), WOOD_DARK, 2);
-    // trough
-    float tx = (corner & 1) ? x0 + 0.2f : x1 - 0.2f;
-    float tz = (corner & 2) ? z0 + 0.1f : z1 - 0.1f;
-    mesh_box_c(m, tx, tz, 0.11f, 0.03f, 0, 0.05f, WOOD_DARK, 0x7a6a4a);
-    // pigs
-    int count = g < 0.2f ? 0 : (g < 0.6f ? 1 : 1 + (int) ((hash(seed + 11) >> 5) & 1));
-    for (int i = 0; i < count; i++) {
-        float px = cx + (i ? 0.16f : -0.06f) + (rnd(seed, 20 + i) - 0.5f) * 0.1f;
-        float pz = cz + (i ? -0.12f : 0.12f) + (rnd(seed, 30 + i) - 0.5f) * 0.08f;
-        color_t c = ((hash(seed + 17 + i) & 7) == 0) ? 0x7a5446 : color_vary(0xe0a8a0, seed + i, 0.05f);
-        pig(m, px, pz, (int) ((hash(seed + i) >> 2) & 1), ((index + i) & 1) ? 1 : -1, 0.7f + 0.35f * g, c);
+    static const float H[5] = { 0, 0.1f, 0.24f, 0.42f, 0.52f };
+    return H[stage];
+}
+
+/** Ploughed soil: brown ground with furrows along x */
+static void ploughed(mesh *m, float x0, float z0, float x1, float z1, unsigned int seed)
+{
+    mesh_flat(m, x0, z0, x1, z1, 0.01f, color_vary(FARM_SOIL, seed, 0.04f));
+    const int rows = 8;
+    for (int r = 0; r < rows; r++) {
+        float z = z0 + (z1 - z0) * (r + 0.5f) / rows;
+        row_prism(m, 1, x0 + 0.02f, x1 - 0.02f, z, 0.01f, 0.028f, 0.04f, 0.018f, color_vary(0x6a4e36, seed + r, 0.05f),
+            color_vary(0x76583c, seed + r + 7, 0.05f));
+    }
+    // pale stones in the furrows
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 5; i++) {
+        gem(m, x0 + (x1 - x0) * rnd(seed, 20 + i), 0.014f, z0 + (z1 - z0) * rnd(seed, 30 + i), 0.012f, 0.006f, 0xb0a490);
+    }
+    mesh_set_detail(m, old);
+}
+
+static void wheat_tile(mesh *m, float x0, float z0, float x1, float z1, int stage, unsigned int seed)
+{
+    if (stage == 0) {
+        ploughed(m, x0, z0, x1, z1, seed);
+        return;
+    }
+    mesh_flat(m, x0, z0, x1, z1, 0.01f, color_mix(0x3e5a26, 0x4a4a26, stage / 4.0f));
+    float g = stage / 4.0f, h = stalk_height(stage);
+    const int rows = 8;
+    float pitch = (x1 - x0) / rows;
+    color_t foot = 0x2e6a2a;
+    color_t stalk = stage < 3 ? 0x4e9a3a : color_mix(0x8a9a3a, 0xb89a3a, (stage - 3.0f));
+    color_t top = stage < 3 ? 0x62aa44 : color_mix(0xa8a446, 0xd0b04e, (stage - 3.0f));
+    color_t head = color_mix(0x9cb850, 0xe0c060, g);
+    float bw = pitch * 0.3f, tw = pitch * 0.46f;
+    const int clumps = 8;
+    for (int r = 0; r < rows; r++) {
+        float w = x0 + pitch * (r + 0.5f) + (rnd(seed, r + 50) - 0.5f) * pitch * 0.2f;
+        // clumps of stalks along the row, each its own height, with ears or blades on top
+        for (int k = 0; k < clumps; k++) {
+            float ua = z0 + 0.02f + (z1 - z0 - 0.04f) * k / clumps, ub = z0 + 0.02f + (z1 - z0 - 0.04f) * (k + 1) / clumps;
+            unsigned int cs = seed + (unsigned int) (r * 17 + k);
+            float y1 = 0.01f + h * (0.82f + 0.3f * rnd(cs, 1));
+            color_t st = color_vary(stalk, cs, 0.07f);
+            vec3 in = fp(0, (ua + ub) / 2, y1 * 0.5f, w);
+            for (int side = 0; side < 2; side++) {
+                float sb = side ? bw : -bw, st_w = side ? tw : -tw;
+                quad_grad(m, fp(0, ua, 0.01f, w + sb), fp(0, ub, 0.01f, w + sb), fp(0, ub, y1, w + st_w),
+                    fp(0, ua, y1, w + st_w), in, foot, foot, st, st);
+            }
+            mesh_quad_out(m, fp(0, ua, y1, w - tw), fp(0, ub, y1, w - tw), fp(0, ub, y1, w + tw), fp(0, ua, y1, w + tw),
+                in, color_vary(top, cs + 9, 0.06f));
+            for (int e = 0; e < 2; e++) {
+                float u = e ? ub : ua;
+                quad_grad(m, fp(0, u, 0.01f, w - bw), fp(0, u, 0.01f, w + bw), fp(0, u, y1, w + tw), fp(0, u, y1, w - tw),
+                    in, foot, foot, color_scale(st, 0.85f), color_scale(st, 0.85f));
+            }
+            int old = mesh_set_detail(m, 1);
+            float um = (ua + ub) / 2;
+            float yt = y1 + (0.04f + 0.04f * rnd(cs, 2)) * (0.4f + g);
+            for (int side = 0; side < 2; side++) {
+                float sw = side ? tw : -tw;
+                mesh_tri_out(m, fp(0, ua, y1 - 0.03f, w + sw), fp(0, ub, y1 - 0.03f, w + sw),
+                    fp(0, um, yt, w + sw * 0.6f), fp(0, um, y1 - 0.03f, w), side ? head : color_scale(head, 0.85f));
+            }
+            mesh_set_detail(m, old);
+        }
     }
 }
 
-static void farmstead(mesh *m, int type, unsigned int seed)
+/** Squash plant: a mound of big leaves with yellow fruit lying around it as it ripens */
+static void squash_plant(mesh *m, float x, float z, int stage, unsigned int seed)
 {
-    color_t wall = color_vary(PLASTER_WARM, seed, 0.05f);
-    color_t roof = color_vary(TERRACOTTA, seed + 1, 0.07f);
-    color_t shutter = color_vary(0x6a5a34, seed + 2, 0.08f);
-    mesh_flat(m, 0.05f, 0.05f, 1.95f, 1.95f, 0.008f, DIRT);
-    // farmhouse
-    block(m, 0.14f, 0.14f, 1.16f, 0.76f, 0, 0.32f, wall, roof, SHAPE_ROOF_GABLE_X, 0.24f);
-    entry(m, 0.4f, 0.76f, 0.09f, 0.16f, FACE_SOUTH, 0, WOOD_DARK);
-    windows_on(m, 0.6f, 0.76f, 1.16f, 0.76f, FACE_SOUTH, 0.14f, 2, 0.065f, 0.09f, shutter);
-    window(m, 0.65f, 0.14f, 0.14f, 0.065f, 0.09f, FACE_NORTH, 0);
-    window(m, 0.14f, 0.45f, 0.14f, 0.065f, 0.09f, FACE_WEST, shutter);
-    mesh_box(m, 0.88f, 0.3f, 0.32f, 0.97f, 0.68f, 0.41f, STONE, STONE_DARK);
+    static const float R[5] = { 0, 0.07f, 0.12f, 0.17f, 0.19f };
+    float r = R[stage];
+    color_t leaf = color_vary(stage < 2 ? 0x6ab83e : 0x3e7a2a, seed, 0.06f);
+    mesh_blob(m, x, 0.01f + r * 0.35f, z, r, r * 0.8f, r, leaf);
     int old = mesh_set_detail(m, 1);
-    mesh_box(m, 0.87f, 0.68f, 0.31f, 0.98f, 0.70f, 0.42f, STONE_DARK, 0x3a3430);
+    for (int i = 0; i < 4; i++) {
+        float a = 2 * PI_F * ((float) i + rnd(seed, i)) / 4;
+        mesh_blob(m, x + cosf(a) * r * 0.85f, 0.01f + r * 0.3f, z + sinf(a) * r * 0.85f, r * 0.5f, r * 0.42f, r * 0.5f,
+            color_vary(stage < 2 ? 0x7cc848 : 0x4a8a30, seed + i + 3, 0.07f));
+    }
+    if (stage >= 2) {
+        // curling vine stems on stakes
+        for (int i = 0; i < 2; i++) {
+            float a = PI_F * (0.25f + i) + rnd(seed, 9 + i);
+            vec3 f = v3(x + cosf(a) * r * 0.9f, 0.01f, z + sinf(a) * r * 0.9f);
+            vec3 t = v3(x + cosf(a) * r * 0.6f, r * 1.7f, z + sinf(a) * r * 0.6f);
+            beam(m, f, t, 0.008f, 0.008f, 0x8ab040);
+            gem(m, t.x, t.y, t.z, 0.035f, 0.02f, 0x5a9a36);
+        }
+    }
     mesh_set_detail(m, old);
-    // vine pergola in front of the door
-    lean_to(m, 0.2f, 0.77f, 0.98f, 1.0f, 0.27f, 0.22f, FACE_SOUTH, color_vary(0x5e8a3a, seed + 6, 0.06f), WOOD, 3);
-    // barn
-    color_t barn_wall = color_vary(WOOD, seed + 3, 0.06f);
-    block(m, 1.32f, 0.14f, 1.86f, 1.18f, 0, 0.28f, barn_wall, color_vary(THATCH, seed + 4, 0.06f),
-        SHAPE_ROOF_GABLE_Z, 0.22f);
-    wquad(m, 1.32f, 0.64f, FACE_WEST, -0.13f, 0.13f, 0.05f, 0.25f, 0.004f, 0x2a2018);
-    old = mesh_set_detail(m, 1);
-    wbox(m, 1.32f, 0.64f, FACE_WEST, -0.26f, -0.135f, 0.05f, 0.25f, 0, 0.012f, WOOD_DARK, WOOD_DARK);
-    wbox(m, 1.32f, 0.64f, FACE_WEST, 0.135f, 0.26f, 0.05f, 0.25f, 0, 0.012f, WOOD_DARK, WOOD_DARK);
-    mesh_set_detail(m, old);
-    wquad(m, 1.59f, 1.18f, FACE_SOUTH, -0.05f, 0.05f, 0.31f, 0.39f, 0.004f, 0x2a2018);
-    // hay bales by the barn door
-    mesh_box(m, 1.16f, 0, 0.98f, 1.28f, 0.07f, 1.08f, 0xb89a58, THATCH);
-    old = mesh_set_detail(m, 1);
-    mesh_box(m, 1.18f, 0.07f, 1.0f, 1.28f, 0.13f, 1.07f, 0xb89a58, THATCH);
-    mesh_set_detail(m, old);
-    // well with a little roof
-    {
-        float pr[] = { 0.09f, 0.09f, 0.072f, 0.072f };
-        float ph[] = { 0, 0.1f, 0.1f, 0.07f };
-        shape_lathe(m, 0.42f, 0, 1.42f, pr, ph, 4, 7, color_vary(STONE, seed + 7, 0.04f), 0);
-        disc(m, 0.42f, 1.42f, 0.072f, 0.072f, 0.07f, 7, WATER);
-        old = mesh_set_detail(m, 1);
-        post(m, 0.33f, 1.42f, 0.1f, 0.28f, 0.01f, WOOD_DARK);
-        post(m, 0.51f, 1.42f, 0.1f, 0.28f, 0.01f, WOOD_DARK);
-        mesh_box(m, 0.32f, 0.23f, 1.41f, 0.52f, 0.25f, 1.43f, WOOD, WOOD);
-        mesh_gable_roof(m, 0.3f, 1.33f, 0.54f, 1.51f, 0.28f, 0.07f, 0, roof, WOOD_DARK);
+    if (stage >= 3) {
+        int n = stage == 3 ? 2 : 4;
+        float fs = stage == 3 ? 0.04f : 0.075f;
+        for (int i = 0; i < n; i++) {
+            float a = 2 * PI_F * ((float) i + 0.5f + 0.5f * rnd(seed, 15 + i)) / n;
+            float fx = x + cosf(a) * r * 0.95f, fz = z + sinf(a) * r * 0.95f;
+            int along_x = (hash(seed + i) >> 3) & 1;
+            mesh_blob(m, fx, 0.01f + fs * 0.6f, fz, along_x ? fs * 1.5f : fs, fs * 0.75f, along_x ? fs : fs * 1.5f,
+                color_vary(0xe8d23c, seed + i + 20, 0.05f));
+        }
+    }
+}
+
+static void vegetable_tile(mesh *m, float x0, float z0, float x1, float z1, int stage, unsigned int seed)
+{
+    if (stage == 0) {
+        ploughed(m, x0, z0, x1, z1, seed);
+        return;
+    }
+    mesh_flat(m, x0, z0, x1, z1, 0.01f, color_vary(0x34521e, seed, 0.04f));
+    for (int i = 0; i < 4; i++) {
+        float x = x0 + (x1 - x0) * (0.27f + 0.46f * (i & 1)) + (rnd(seed, i) - 0.5f) * 0.06f;
+        float z = z0 + (z1 - z0) * (0.27f + 0.46f * (i >> 1)) + (rnd(seed, i + 4) - 0.5f) * 0.06f;
+        squash_plant(m, x, z, stage, seed + (unsigned int) i * 17);
+    }
+}
+
+/** Branching tree: bare at stage 0, then leafing out; ripe fruit at stage 4 */
+static void orchard_tree(mesh *m, float x, float z, int stage, int olive, unsigned int seed)
+{
+    color_t bark = olive ? 0x5e5244 : 0x54402e;
+    vec3 base = v3(x, 0.01f, z), fork = v3(x + (rnd(seed, 1) - 0.5f) * 0.05f, 0.3f, z + (rnd(seed, 2) - 0.5f) * 0.05f);
+    tube(m, base, fork, 0.045f, 0.032f, 5, bark, 0, 0);
+    // limbs spreading up and out, each with two twigs
+    const int limbs = 5;
+    vec3 tips[10];
+    int tip_count = 0;
+    for (int i = 0; i < limbs; i++) {
+        float a = 2 * PI_F * ((float) i + 0.4f * rnd(seed, 3 + i)) / limbs;
+        float out = 0.2f + 0.06f * rnd(seed, 10 + i);
+        vec3 end = v3(fork.x + cosf(a) * out, 0.62f + 0.14f * rnd(seed, 20 + i), fork.z + sinf(a) * out);
+        tube(m, fork, end, 0.022f, 0.012f, 4, bark, 0, 0);
+        int old = mesh_set_detail(m, 1);
+        for (int t = 0; t < 2; t++) {
+            float b = a + (t ? 0.5f : -0.5f);
+            vec3 twig = v3(end.x + cosf(b) * 0.1f, end.y + 0.12f + 0.06f * rnd(seed, 30 + i * 2 + t), end.z + sinf(b) * 0.1f);
+            beam(m, end, twig, 0.01f, 0.01f, bark);
+            tips[tip_count++] = twig;
+        }
         mesh_set_detail(m, old);
     }
-    // trough and haystacks
-    mesh_box(m, 0.6f, 0, 1.1f, 0.84f, 0.06f, 1.17f, STONE, STONE);
-    old = mesh_set_detail(m, 1);
-    mesh_flat(m, 0.615f, 1.112f, 0.825f, 1.158f, 0.062f, WATER);
+    if (stage == 0) {
+        return;
+    }
+    // the crown fills out with the stage
+    static const float FULL[5] = { 0, 0.55f, 0.8f, 0.95f, 1.0f };
+    float f = FULL[stage];
+    color_t leaf = olive ? (stage < 3 ? 0x6e9a44 : 0x5a8a3a) : (stage < 2 ? 0x4e8a34 : 0x2e6a26);
+    float cy = 0.7f;
+    mesh_blob(m, fork.x, cy, fork.z, 0.38f * f, 0.3f * f, 0.38f * f, color_vary(leaf, seed + 40, 0.05f));
+    for (int i = 0; i < tip_count; i += 2) {
+        vec3 p = v3_lerp(tips[i], tips[i + 1], 0.5f);
+        p = v3_lerp(v3(fork.x, cy, fork.z), p, 0.85f);
+        mesh_blob(m, p.x, p.y, p.z, 0.21f * f, 0.18f * f, 0.21f * f, color_vary(leaf, seed + 41 + i, 0.08f));
+    }
+    if (stage == 4) {
+        int old = mesh_set_detail(m, 1);
+        for (int i = 0; i < 14; i++) {
+            float a = 2 * PI_F * ((float) i + rnd(seed, 50 + i)) / 14;
+            float rr = 0.3f + 0.12f * rnd(seed, 70 + i);
+            float y = cy - 0.12f + 0.3f * rnd(seed, 90 + i);
+            float s = olive ? 0.016f : 0.026f;
+            gem(m, fork.x + cosf(a) * rr, y, fork.z + sinf(a) * rr, s, s, olive ? 0x2e2e24 : color_vary(0xc0281e, seed + i, 0.08f));
+        }
+        mesh_set_detail(m, old);
+    }
+}
+
+static void orchard_tile(mesh *m, float x0, float z0, float x1, float z1, int stage, int olive, unsigned int seed)
+{
+    mesh_flat(m, x0, z0, x1, z1, 0.008f, color_vary(olive ? 0x56722e : 0x4e6e2c, seed, 0.04f));
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 6; i++) {
+        float x = x0 + (x1 - x0) * (0.1f + 0.8f * rnd(seed, 60 + i)), z = z0 + (z1 - z0) * (0.1f + 0.8f * rnd(seed, 66 + i));
+        gem(m, x, 0.02f, z, 0.04f, 0.015f, 0x3e5e26);
+    }
     mesh_set_detail(m, old);
-    {
-        float pr[] = { 0.15f, 0.16f, 0.11f, 0 };
-        float ph[] = { 0, 0.08f, 0.2f, 0.27f };
-        shape_lathe(m, 1.05f, 0, 1.58f, pr, ph, 4, 7, color_vary(THATCH, seed + 8, 0.05f), 0);
-        float pr2[] = { 0.1f, 0.07f, 0 };
-        float ph2[] = { 0, 0.12f, 0.17f };
-        shape_lathe(m, 1.34f, 0, 1.75f, pr2, ph2, 3, 6, color_vary(THATCH, seed + 9, 0.05f), 0);
+    orchard_tree(m, (x0 + x1) / 2 + (rnd(seed, 80) - 0.5f) * 0.08f, (z0 + z1) / 2 + (rnd(seed, 81) - 0.5f) * 0.08f,
+        stage, olive, seed);
+}
+
+/** Vine pergola: four stout posts with beams and cross-pieces on top; the vines climb as they grow */
+static void vines_tile(mesh *m, float x0, float z0, float x1, float z1, int stage, unsigned int seed)
+{
+    mesh_flat(m, x0, z0, x1, z1, 0.008f, color_vary(0xc4a862, seed, 0.04f));
+    const float top = 0.6f, pw = 0.05f;
+    float px[2] = { x0 + 0.24f, x1 - 0.24f }, pz[2] = { z0 + 0.24f, z1 - 0.24f };
+    color_t wood = color_vary(FARM_TIMBER, seed, 0.05f);
+    for (int i = 0; i < 4; i++) {
+        mesh_box_c(m, px[i & 1], pz[i >> 1], pw, pw, 0, top, wood, wood);
     }
-    // cart by the barn, loaded by the kind of farm
-    switch (type) {
-        case BUILDING_WHEAT_FARM:
-            cart(m, 1.66f, 1.5f, 0, 1, 0xcdb27a, 2);
-            break;
-        case BUILDING_PIG_FARM:
-            cart(m, 1.66f, 1.5f, 0, 1, THATCH, 1);
-            break;
-        default:
-            cart(m, 1.66f, 1.5f, 0, 1, 0, 0);
-            {
-                int res = type == BUILDING_VEGETABLE_FARM ? RESOURCE_VEGETABLES : type == BUILDING_FRUIT_FARM ? RESOURCE_FRUIT :
-                    type == BUILDING_OLIVE_FARM ? RESOURCE_OLIVES : RESOURCE_VINES;
-                old = mesh_set_detail(m, 1);
-                basket(m, 1.66f, 1.45f, 0.1f, 0.04f, 0.035f, resource_color(res));
-                basket(m, 1.66f, 1.56f, 0.1f, 0.04f, 0.035f, resource_color(res));
-                mesh_set_detail(m, old);
+    // beams along x over the posts, cross-pieces along z on them
+    for (int j = 0; j < 2; j++) {
+        mesh_box(m, x0 + 0.08f, top, pz[j] - 0.045f, x1 - 0.08f, top + 0.08f, pz[j] + 0.045f, color_scale(wood, 0.92f), wood);
+    }
+    for (int i = 0; i < 3; i++) {
+        float x = x0 + 0.16f + (x1 - x0 - 0.32f) * i / 2;
+        mesh_box(m, x - 0.035f, top + 0.08f, z0 + 0.1f, x + 0.035f, top + 0.13f, z1 - 0.1f, color_scale(wood, 0.92f), wood);
+    }
+    if (stage == 0) {
+        // an empty pergola: a few tendrils at the foot of the posts
+        return;
+    }
+    color_t leaf = stage < 3 ? 0x4e9a36 : 0x2e7a2a;
+    int old = mesh_set_detail(m, 1);
+    // leaves climbing the posts
+    for (int i = 0; i < 4; i++) {
+        if (stage == 1 && i != 0) {
+            continue;
+        }
+        float climb = stage == 1 ? 0.35f : top;
+        for (int k = 0; k < 4; k++) {
+            float y = 0.08f + (climb - 0.08f) * k / 3;
+            float a = rnd(seed, i * 8 + k) * 2 * PI_F;
+            gem(m, px[i & 1] + cosf(a) * pw * 1.6f, y, pz[i >> 1] + sinf(a) * pw * 1.6f, 0.06f, 0.05f,
+                color_vary(leaf, seed + (unsigned int) (i * 8 + k), 0.08f));
+        }
+    }
+    mesh_set_detail(m, old);
+    if (stage >= 3) {
+        // the canopy over the beams, hanging down the sides
+        int n = stage == 3 ? 3 : 6;
+        for (int i = 0; i < n; i++) {
+            float x = x0 + 0.2f + (x1 - x0 - 0.4f) * (float) (i % 3) / 2;
+            float z = pz[i / 3 % 2];
+            mesh_blob(m, x, top + 0.06f, z, 0.17f, 0.1f, 0.15f, color_vary(leaf, seed + 30 + i, 0.07f));
+        }
+        if (stage == 4) {
+            old = mesh_set_detail(m, 1);
+            for (int i = 0; i < 16; i++) {
+                float x = x0 + 0.12f + (x1 - x0 - 0.24f) * rnd(seed, 40 + i);
+                float z = pz[i & 1] + ((i >> 1) & 1 ? 0.15f : -0.15f);
+                mesh_cone(m, x, z, 0.045f, top, top - 0.18f, 5, color_vary(0x5a2a78, seed + i, 0.08f));
             }
-            break;
+            mesh_set_detail(m, old);
+        }
     }
-    // chickens and fences
+}
+
+/** Stout pen fence: posts with three rails */
+static void pen_fence(mesh *m, float x0, float z0, float x1, float z1, float h, color_t c)
+{
+    float len = fabsf(x1 - x0) + fabsf(z1 - z0);
+    int n = (int) (len / 0.24f) + 1;
+    color_t dark = color_scale(c, 0.8f);
+    for (int i = 0; i <= n; i++) {
+        float t = (float) i / n;
+        post(m, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, 0, h + 0.03f, 0.014f, dark);
+    }
+    float hx = fabsf(x1 - x0) > fabsf(z1 - z0) ? 0 : 0.008f, hz = hx > 0 ? 0 : 0.008f;
+    for (int r = 0; r < 3; r++) {
+        float y = h * (0.3f + 0.35f * r);
+        mesh_box(m, fminf(x0, x1) - hx, y - 0.012f, fminf(z0, z1) - hz, fmaxf(x0, x1) + hx, y + 0.012f,
+            fmaxf(z0, z1) + hz, c, c);
+    }
+}
+
+static void pig_tile(mesh *m, float x0, float z0, float x1, float z1, int stage, int index, unsigned int seed)
+{
+    mesh_flat(m, x0, z0, x1, z1, 0.008f, color_vary(0x4a4a2a, seed, 0.05f));
+    disc(m, (x0 + x1) / 2 + (rnd(seed, 1) - 0.5f) * 0.3f, (z0 + z1) / 2 + (rnd(seed, 2) - 0.5f) * 0.3f, 0.18f, 0.12f,
+        0.011f, 7, 0x3e3020);
+    color_t wood = color_vary(0x7a5034, seed + 3, 0.05f);
+    pen_fence(m, x0 + 0.02f, z1 - 0.02f, x1 - 0.02f, z1 - 0.02f, 0.2f, wood);
+    pen_fence(m, x1 - 0.02f, z0 + 0.02f, x1 - 0.02f, z1 - 0.02f, 0.2f, wood);
+    pen_fence(m, x0 + 0.02f, z0 + 0.02f, x1 - 0.02f, z0 + 0.02f, 0.2f, wood);
+    pen_fence(m, x0 + 0.02f, z0 + 0.02f, x0 + 0.02f, z1 - 0.02f, 0.2f, wood);
+    // water trough along the back and a barrel in the corner
+    mesh_box(m, x0 + 0.2f, 0, z0 + 0.06f, x1 - 0.22f, 0.07f, z0 + 0.14f, WOOD_DARK, WOOD_DARK);
+    int old = mesh_set_detail(m, 1);
+    mesh_flat(m, x0 + 0.215f, z0 + 0.075f, x1 - 0.235f, z0 + 0.125f, 0.072f, WATER);
+    mesh_set_detail(m, old);
+    barrel(m, x1 - 0.12f, z0 + 0.12f, 0, 0.06f, 0.14f, 0x6a4628);
+    // pigs grow in number and size: at the end a big grey sow, a white pig and a piglet
+    static const float SIZE[3] = { 2.7f, 2.0f, 1.2f };
+    static const color_t COLOR[3] = { 0x9a9690, 0xe6e2dc, 0xece6e0 };
+    static const float PX[3] = { 0.35f, 0.62f, 0.5f }, PZ[3] = { 0.4f, 0.55f, 0.8f };
+    static const int SHOWN[5] = { 0, 1, 2, 2, 3 };
+    for (int i = 0; i < SHOWN[stage]; i++) {
+        int kind = stage == 1 || (stage == 2 && i == 0) ? 1 : i;
+        float s = stage <= 2 ? SIZE[kind] * 0.75f : SIZE[kind];
+        pig(m, x0 + PX[i] * (x1 - x0), z0 + PZ[i] * (z1 - z0), 0, ((index + i) & 1) ? 1 : -1, s,
+            color_vary(COLOR[kind], seed + (unsigned int) i, 0.03f));
+    }
+}
+
+static void farmhouse(mesh *m, unsigned int seed)
+{
+    color_t wall = color_vary(FARM_PLASTER, seed, 0.03f);
+    color_t roof = color_vary(TERRACOTTA, seed + 1, 0.05f);
+    // ground: earth behind, the sandy yard in front
+    mesh_flat(m, 0.01f, 0.01f, 1.99f, 1.99f, 0.006f, 0x8a7e4a);
+    mesh_flat(m, 0.12f, 0.9f, 1.99f, 1.99f, 0.009f, color_vary(FARM_SAND, seed + 2, 0.03f));
+    int old = mesh_set_detail(m, 1);
+    mesh_flat(m, 0.9f, 1.15f, 1.6f, 1.65f, 0.011f, color_vary(0xe8b070, seed + 3, 0.03f));
+    mesh_flat(m, 1.8f, 0.95f, 1.99f, 1.35f, 0.011f, 0x6a8a3a);
+    mesh_set_detail(m, old);
+    // the house: two storeys on a dark stone plinth, hipped roof
+    const float hx0 = 0.42f, hz0 = 0.2f, hx1 = 1.96f, hz1 = 0.92f, wall_h = 0.84f;
+    mesh_box(m, hx0 - 0.02f, 0, hz0 - 0.02f, hx1 + 0.03f, 0.08f, hz1 + 0.02f, 0x5a564e, 0x6e6a60);
+    walls(m, hx0, hz0, hx1, hz1, 0.08f, wall_h, wall);
+    shape_roof(m, hx0, hz0, hx1, hz1, wall_h, 0.24f, SHAPE_ROOF_HIP, 0.05f, roof, wall);
+    // windows: two upstairs, one down, and one on the east end
+    window(m, 0.64f, hz1, 0.5f, 0.06f, 0.11f, FACE_SOUTH, 0);
+    window(m, 1.25f, hz1, 0.5f, 0.06f, 0.11f, FACE_SOUTH, 0);
+    window(m, 1.12f, hz1, 0.22f, 0.06f, 0.1f, FACE_SOUTH, 0);
+    window(m, hx1, 0.55f, 0.5f, 0.06f, 0.1f, FACE_EAST, 0);
+    // and on the back, seen from the other side
+    window(m, 0.85f, hz0, 0.5f, 0.06f, 0.11f, FACE_NORTH, 0);
+    window(m, 1.5f, hz0, 0.5f, 0.06f, 0.11f, FACE_NORTH, 0);
+    window(m, 1.2f, hz0, 0.22f, 0.06f, 0.1f, FACE_NORTH, 0);
+    window(m, hx0, 0.45f, 0.5f, 0.06f, 0.1f, FACE_WEST, 0);
+    entry(m, 1.75f, hz0, 0.13f, 0.26f, FACE_NORTH, 0, 0x5a4630);
+    // arched door with a tiled hood
+    entry(m, 1.73f, hz1, 0.15f, 0.3f, FACE_SOUTH, 1, 0x6a6e66);
+    old = mesh_set_detail(m, 1);
+    mesh_box(m, 1.62f, 0.33f, hz1, 1.84f, 0.36f, hz1 + 0.06f, TERRACOTTA_DARK, roof);
+    mesh_set_detail(m, old);
+    // the lean-to porch on the west: a closed back wall, open to the yard on posts
+    const float px0 = 0.12f, pz0 = 0.74f, px1 = 0.66f, pz1 = 1.97f;
+    mesh_box(m, px0 + 0.03f, 0, pz0, px0 + 0.07f, 0.52f, pz1 - 0.03f, wall, wall);
+    mesh_box(m, px0 + 0.03f, 0, pz1 - 0.07f, px0 + 0.3f, 0.44f, pz1 - 0.03f, wall, wall);
+    mesh_flat(m, px0 + 0.07f, pz0, px1 - 0.03f, pz1 - 0.07f, 0.012f, 0x8a7458);
+    window(m, px0 + 0.03f, 1.45f, 0.24f, 0.05f, 0.08f, FACE_WEST, 0);
+    lean_to(m, px0, pz0, px1, pz1, 0.56f, 0.34f, FACE_EAST, color_vary(TERRACOTTA, seed + 4, 0.05f), WOOD_DARK, 4);
+    // tools and a sack under the porch
+    old = mesh_set_detail(m, 1);
+    sack(m, px0 + 0.18f, pz1 - 0.3f, 0.012f, 0.07f, 0xc8b48a);
+    beam(m, v3(px0 + 0.1f, 0.02f, 1.2f), v3(px0 + 0.1f, 0.34f, 1.24f), 0.012f, 0.012f, WOOD);
+    mesh_set_detail(m, old);
+    // a big storage jar by the house corner, a loaded cart and a cypress by the door
+    jar(m, 0.8f, 1.06f, 0.009f, 0.24f, 0.13f, color_vary(0x8a4a26, seed + 5, 0.04f));
+    cart(m, 1.4f, 1.32f, 0.009f, 0, 0xd08a3a, 1);
+    {
+        float pr[] = { 0.03f, 0.055f, 0.05f, 0.03f, 0 };
+        float ph[] = { 0, 0.1f, 0.3f, 0.42f, 0.5f };
+        post(m, 1.43f, 1.0f, 0, 0.06f, 0.012f, WOOD_DARK);
+        shape_lathe(m, 1.43f, 0.04f, 1.0f, pr, ph, 5, 6, color_vary(0x2e5a26, seed + 6, 0.05f), 0);
+    }
     old = mesh_set_detail(m, 1);
     for (int i = 0; i < 2; i++) {
-        float x = 0.7f + 0.25f * rnd(seed, 40 + i), z = 1.35f + 0.3f * rnd(seed, 50 + i);
+        float x = 1.0f + 0.4f * rnd(seed, 40 + i), z = 1.55f + 0.3f * rnd(seed, 50 + i);
         gem(m, x, 0.035f, z, 0.024f, 0.024f, i ? 0x9a5a2a : 0xece4d4);
     }
-    fence(m, 1.93f, 1.28f, 1.93f, 1.93f, 0.11f, WOOD);
-    fence(m, 0.07f, 1.93f, 0.82f, 1.93f, 0.11f, WOOD);
-    fence(m, 1.14f, 1.93f, 1.93f, 1.93f, 0.11f, WOOD);
-    fence(m, 0.07f, 1.0f, 0.07f, 1.93f, 0.11f, WOOD);
     mesh_set_detail(m, old);
 }
 
 static void farm(mesh *m, const building *b)
 {
-    float g = clampf(b->data.industry.progress / 200.0f, 0, 1);
+    // crop tiles in the order they ripen, as the game sets them
+    static const int CX[5] = { 0, 1, 2, 2, 2 }, CY[5] = { 2, 2, 2, 1, 0 };
     unsigned int seed = (unsigned int) b->id;
-    // the farmstead fills the 2x2 corner, as in the game; fields on the other five tiles
-    farmstead(m, b->type, seed);
-    for (int ty = 0; ty < 3; ty++) {
-        for (int tx = 0; tx < 3; tx++) {
-            if (tx < 2 && ty < 2) {
-                continue;
-            }
-            unsigned int ts = seed * 7u + (unsigned int) (tx * 3 + ty) * 131u;
-            float x0 = tx + 0.04f, z0 = ty + 0.04f, x1 = tx + 0.96f, z1 = ty + 0.96f;
-            int ax = (tx + ty) & 1;
-            float u0 = ax ? x0 : z0, u1 = ax ? x1 : z1, w0 = ax ? z0 : x0, w1 = ax ? z1 : x1;
-            switch (b->type) {
-                case BUILDING_WHEAT_FARM:
-                    mesh_flat(m, x0, z0, x1, z1, 0.012f, SOIL);
-                    wheat_field(m, ax, u0, u1, w0, w1, g, ts);
-                    break;
-                case BUILDING_VEGETABLE_FARM:
-                    mesh_flat(m, x0, z0, x1, z1, 0.012f, 0x7a6040);
-                    vegetable_field(m, ax, u0, u1, w0, w1, g, ts);
-                    break;
-                case BUILDING_FRUIT_FARM:
-                case BUILDING_OLIVE_FARM: {
-                    int olive = b->type == BUILDING_OLIVE_FARM;
-                    mesh_flat(m, x0, z0, x1, z1, 0.012f, olive ? 0x8e8a5a : 0x6e9443);
-                    for (int i = 0; i < 4; i++) {
-                        float x = x0 + (x1 - x0) * (0.25f + 0.5f * (i & 1)) + (rnd(ts, i) - 0.5f) * 0.05f;
-                        float z = z0 + (z1 - z0) * (0.25f + 0.5f * (i >> 1)) + (rnd(ts, i + 4) - 0.5f) * 0.05f;
-                        float s = 0.55f + 0.45f * g + 0.1f * rnd(ts, i + 8);
-                        if (olive) {
-                            olive_tree(m, x, z, s, color_vary(0x7f8f5f, ts + i, 0.06f), g > 0.6f ? 2 : 0, ts + i);
-                        } else {
-                            fruit_tree(m, x, z, s, color_vary(0x4f8a36, ts + i, 0.07f),
-                                (i & 1) ? 0xd8602a : 0xe0a030, g > 0.55f ? 3 : 0, ts + i);
-                        }
-                    }
-                    break;
-                }
-                case BUILDING_VINES_FARM:
-                    mesh_flat(m, x0, z0, x1, z1, 0.012f, 0x8a7048);
-                    vines_field(m, ax, u0, u1, w0, w1, g, ts);
-                    break;
-                case BUILDING_PIG_FARM:
-                default:
-                    pig_sty(m, x0, z0, x1, z1, g, ts, tx + ty);
-                    break;
-            }
+    farmhouse(m, seed);
+    int growth = b->data.industry.progress / 10;
+    for (int i = 0; i < 5; i++) {
+        int stage = growth - 4 * i;
+        stage = stage < 0 ? 0 : (stage > 4 ? 4 : stage);
+        unsigned int ts = seed * 7u + (unsigned int) i * 131u;
+        float x0 = (float) CX[i], z0 = (float) CY[i], x1 = x0 + 1, z1 = z0 + 1;
+        switch (b->type) {
+            case BUILDING_WHEAT_FARM:
+                wheat_tile(m, x0, z0, x1, z1, stage, ts);
+                break;
+            case BUILDING_VEGETABLE_FARM:
+                vegetable_tile(m, x0, z0, x1, z1, stage, ts);
+                break;
+            case BUILDING_FRUIT_FARM:
+            case BUILDING_OLIVE_FARM:
+                orchard_tile(m, x0, z0, x1, z1, stage, b->type == BUILDING_OLIVE_FARM, ts);
+                break;
+            case BUILDING_VINES_FARM:
+                vines_tile(m, x0, z0, x1, z1, stage, ts);
+                break;
+            case BUILDING_PIG_FARM:
+            default:
+                pig_tile(m, x0, z0, x1, z1, stage, i, ts);
+                break;
         }
     }
 }

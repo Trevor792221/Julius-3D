@@ -35,6 +35,12 @@ int model_has_picture_colors(building_type type)
     // matched to the picture
     switch (type) {
         case BUILDING_GRANARY:
+        case BUILDING_WHEAT_FARM:
+        case BUILDING_VEGETABLE_FARM:
+        case BUILDING_FRUIT_FARM:
+        case BUILDING_OLIVE_FARM:
+        case BUILDING_VINES_FARM:
+        case BUILDING_PIG_FARM:
         case BUILDING_SHIPYARD:
         case BUILDING_DOCK:
         case BUILDING_WHARF:

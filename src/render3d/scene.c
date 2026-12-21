@@ -1658,7 +1658,9 @@ static unsigned int compute_chunk_hash(int cx, int cy)
                     h = hash_combine(h, (unsigned int) b->subtype.house_level);
                     h = hash_combine(h, (unsigned int) (b->house_population > 0));
                     h = hash_combine(h, (unsigned int) b->loads_stored);
-                    h = hash_combine(h, (unsigned int) (b->data.industry.progress / 25));
+                    // a farm's crop pictures change every 10 points of growth
+                    h = hash_combine(h, (unsigned int) (b->data.industry.progress /
+                        (b->type >= BUILDING_WHEAT_FARM && b->type <= BUILDING_PIG_FARM ? 10 : 25)));
                 }
             }
         }

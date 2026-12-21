@@ -560,6 +560,7 @@ static void test_save(const char *file, const char *dir, int width, int height)
 #include "graphics/graphics.h"
 #include "graphics/image.h"
 #include "map/building.h"
+#include "building/industry.h"
 #include "building/properties.h"
 #include "city/view.h"
 #include "map/orientation.h"
@@ -597,6 +598,18 @@ static void compose_2d(const building *b, color_t *pixels, int w, int h, int xd,
         static const int ydiff[6] = {0, 30, 45, 60, 75, 90};
         int size = b->size > 5 ? 5 : b->size;
         image_draw(image_id + 1, xd + img->sprite_offset_x, yd + ydiff[size] + img->sprite_offset_y - img->height);
+    }
+    graphics_pop_canvas();
+}
+
+/** A plain picture (a farm's crop tile) at its draw tile */
+static void compose_plain(int image_id, color_t *pixels, int w, int h, int xd, int yd, int pass)
+{
+    graphics_push_canvas(pixels, w, h);
+    if (pass == 0) {
+        image_draw_isometric_footprint_from_draw_tile(image_id, xd, yd, 0);
+    } else {
+        image_draw_isometric_top_from_draw_tile(image_id, xd, yd, 0);
     }
     graphics_pop_canvas();
 }
@@ -641,6 +654,29 @@ static void compare_building(const building *b, const char *dir)
         wx1 = fmaxf(wx1, (float) (p->x + bs));
         wz1 = fmaxf(wz1, (float) (p->y + bs));
     }
+    // a farm's crops are tiles of their own south and east of the farmhouse
+    int crops = 0, crop_image[5], crop_u[5], crop_v[5];
+    if (building_is_farm(b->type)) {
+        static const int CX[5] = { 0, 1, 2, 2, 2 }, CY[5] = { 2, 2, 2, 1, 0 };
+        for (int i = 0; i < 5; i++) {
+            int tx = b->x + CX[i], ty = b->y + CY[i];
+            // the crop picture by the farm's own type and growth (a stand-in farm shows its own crop)
+            int growth = b->data.industry.progress / 10 - 4 * i;
+            growth = growth < 0 ? 0 : (growth > 4 ? 4 : growth);
+            crop_image[crops] = image_group(GROUP_BUILDING_FARM_CROPS) + 5 * (b->type - BUILDING_WHEAT_FARM) + growth;
+            crop_u[crops] = tx - ty;
+            crop_v[crops] = tx + ty;
+            u_min = crop_u[crops] < u_min ? crop_u[crops] : u_min;
+            u_max = crop_u[crops] + 2 > u_max ? crop_u[crops] + 2 : u_max;
+            v_min = crop_v[crops] < v_min ? crop_v[crops] : v_min;
+            v_max = crop_v[crops] > v_max ? crop_v[crops] : v_max;
+            crops++;
+        }
+        wx0 = (float) b->x;
+        wz0 = (float) b->y;
+        wx1 = (float) (b->x + 3);
+        wz1 = (float) (b->y + 3);
+    }
     const int pad = 12;
     int w = (u_max - u_min) * 30 + 2 * pad;
     int h = (v_max - v_min) * 15 + top + 2 * pad + 60 + 15 * sizes[0];
@@ -650,6 +686,9 @@ static void compare_building(const building *b, const char *dir)
     }
     int x_origin = pad - u_min * 30, y_origin = pad + top + 40 - v_min * 15;
     for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < crops; i++) {
+            compose_plain(crop_image[i], flat, w, h, x_origin + crop_u[i] * 30, y_origin + crop_v[i] * 15, pass);
+        }
         for (int i = 0; i < count; i++) {
             compose_2d(parts[i], flat, w, h, x_origin + us[i] * 30, y_origin + vs[i] * 15, pass);
         }
@@ -707,6 +746,14 @@ static void compare_building(const building *b, const char *dir)
     free(flat);
 }
 
+/** RENDER3D_FARM_GROWTH=<progress 0..200>: a farm at a chosen growth, in both pictures */
+static void farm_growth(building *b)
+{
+    if (building_is_farm(b->type) && getenv("RENDER3D_FARM_GROWTH")) {
+        b->data.industry.progress = (short) atoi(getenv("RENDER3D_FARM_GROWTH"));
+    }
+}
+
 static int compare_buildings(const char *file, const char *dir, const char *list)
 {
     time_set_millis(0);
@@ -748,6 +795,10 @@ static int compare_buildings(const char *file, const char *dir, const char *list
                 building_type old = b->type;
                 b->type = t;
                 stand_in_image = image_group(props->image_group) + props->image_offset;
+                if (building_is_farm(t) && building_is_farm(old)) {
+                    stand_in_image = 0; // the same farmhouse; the crops follow the type
+                }
+                farm_growth(b);
                 printf("  type %d: on building %d (type %d) at %d,%d size %d\n", t, b->id, host, b->x, b->y, b->size);
                 scene3d_set_solo_building(b->id);
                 scene3d_invalidate();
@@ -769,6 +820,7 @@ static int compare_buildings(const char *file, const char *dir, const char *list
         done[b->type] = 1;
         printf("  type %d: building %d at %d,%d size %d image %d\n", b->type, b->id, b->x, b->y, b->size,
             map_image_at(b->grid_offset) - image_group(building_properties_for_type(b->type)->image_group));
+        farm_growth(b);
         scene3d_set_solo_building(getenv("RENDER3D_CROWD") ? 0 : b->id);
         scene3d_invalidate();
         scene3d_update();
