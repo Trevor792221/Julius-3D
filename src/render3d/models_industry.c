@@ -388,53 +388,6 @@ static void lean_to(mesh *m, float x0, float z0, float x1, float z1, float y_hig
     mesh_set_detail(m, old);
 }
 
-/** Two-wheeled cart, along x or z, optionally loaded */
-static void cart_at(mesh *m, float x, float z, int along_z, color_t load, int load_kind)
-{
-    float hl = 0.12f, hw = 0.065f;
-    float lx = along_z ? hw : hl, lz = along_z ? hl : hw;
-    mesh_box(m, x - lx, 0.075f, z - lz, x + lx, 0.1f, z + lz, WOOD_DARK, WOOD);
-    int old = mesh_set_detail(m, 1);
-    // side boards
-    if (along_z) {
-        mesh_box(m, x - lx, 0.1f, z - lz, x - lx + 0.012f, 0.14f, z + lz, WOOD, WOOD);
-        mesh_box(m, x + lx - 0.012f, 0.1f, z - lz, x + lx, 0.14f, z + lz, WOOD, WOOD);
-        beam(m, v3(x - 0.04f, 0.085f, z + lz), v3(x - 0.04f, 0.05f, z + lz + 0.14f), 0.012f, 0.012f, WOOD_DARK);
-        beam(m, v3(x + 0.04f, 0.085f, z + lz), v3(x + 0.04f, 0.05f, z + lz + 0.14f), 0.012f, 0.012f, WOOD_DARK);
-    } else {
-        mesh_box(m, x - lx, 0.1f, z - lz, x + lx, 0.14f, z - lz + 0.012f, WOOD, WOOD);
-        mesh_box(m, x - lx, 0.1f, z + lz - 0.012f, x + lx, 0.14f, z + lz, WOOD, WOOD);
-        beam(m, v3(x + lx, 0.085f, z - 0.04f), v3(x + lx + 0.14f, 0.05f, z - 0.04f), 0.012f, 0.012f, WOOD_DARK);
-        beam(m, v3(x + lx, 0.085f, z + 0.04f), v3(x + lx + 0.14f, 0.05f, z + 0.04f), 0.012f, 0.012f, WOOD_DARK);
-    }
-    mesh_set_detail(m, old);
-    // wheels
-    for (int s = -1; s <= 1; s += 2) {
-        vec3 c = along_z ? v3(x + s * (hw + 0.018f), 0.065f, z) : v3(x, 0.065f, z + s * (hw + 0.018f));
-        wheel(m, c, !along_z, 0.065f, 0.018f, WOOD_DARK);
-    }
-    if (load_kind == 1) {
-        lump(m, x, 0.1f, z, lx * 0.95f, 0.09f, lz * 0.95f, load, (unsigned int) (x * 100 + z * 10));
-    } else if (load_kind == 2) {
-        sack(m, x - (along_z ? 0 : 0.05f), z - (along_z ? 0.05f : 0), 0.1f, 0.08f, load);
-        sack(m, x + (along_z ? 0 : 0.05f), z + (along_z ? 0.05f : 0), 0.1f, 0.08f, load);
-    }
-}
-
-/** Cheap column: plain shaft with a square base and capital */
-static void cart(mesh *m, float x, float z, float y, int along_z, color_t load, int load_kind)
-{
-    if (y == 0) {
-        cart_at(m, x, z, along_z, load, load_kind);
-        return;
-    }
-    mesh tmp;
-    mesh_init(&tmp);
-    cart_at(&tmp, x, z, along_z, load, load_kind);
-    mesh_append(m, &tmp, 0, y, 0);
-    mesh_free(&tmp);
-}
-
 /**
  * Striped cloth awning from a wall line (x0, z0)-(x1, z1) at height y, sloping out `depth` towards
  * `face` and down `drop`, with a valance.
@@ -630,8 +583,6 @@ static void pig(mesh *m, float x, float z, int along_z, int dir, float s, color_
 // yard on the north-west 2x2, and five crop tiles south and east of it, each with its own growth
 // stage (0 to 4) like the crop pictures.
 
-#define FARM_PLASTER 0xe8dcbc
-#define FARM_SAND 0xd89a4c
 #define FARM_SOIL 0x5e4430
 #define FARM_TIMBER 0x4c4034
 
@@ -760,68 +711,143 @@ static void vegetable_tile(mesh *m, float x0, float z0, float x1, float z1, int 
     }
 }
 
-/** Branching tree: bare at stage 0, then leafing out; ripe fruit at stage 4 */
+/** Crooked limb from a to b in a few pieces that wander off the straight line */
+static vec3 crooked_limb(mesh *m, vec3 a, vec3 b, float ra, float rb, int pieces, color_t c, unsigned int seed)
+{
+    vec3 last = a;
+    float wander = v3_length(v3_sub(b, a)) * 0.16f;
+    for (int i = 1; i <= pieces; i++) {
+        float t = (float) i / pieces, r0 = ra + (rb - ra) * (i - 1) / pieces, r1 = ra + (rb - ra) * t;
+        vec3 p = v3_lerp(a, b, t);
+        if (i < pieces) {
+            p.x += wander * (rnd(seed, i * 3) - 0.5f);
+            p.y += wander * 0.6f * (rnd(seed, i * 3 + 1) - 0.5f);
+            p.z += wander * (rnd(seed, i * 3 + 2) - 0.5f);
+        }
+        tube(m, last, p, r0, r1, 5, color_vary(c, seed + (unsigned int) i, 0.05f), 0, 0);
+        last = p;
+    }
+    return b;
+}
+
+/** Single leaves over a crown (centre c, radii rx and ry), and through its outer part */
+static void crown_leaves(mesh *m, vec3 c, float rx, float ry, int count, float size, color_t leaf, unsigned int seed)
+{
+    for (int i = 0; i < count; i++) {
+        // evenly spread directions, then some disorder
+        float up = 1 - 2 * (i + 0.5f) / count, a = 2.39996f * i + 0.6f * rnd(seed, i), across = sqrtf(1 - up * up);
+        float r = 0.76f + 0.28f * rnd(seed + 1, i);
+        vec3 n = v3(cosf(a) * across, up, sinf(a) * across);
+        vec3 p = v3(c.x + n.x * rx * r, c.y + n.y * ry * r, c.z + n.z * rx * r);
+        // hanging outwards and down, each at its own slant
+        vec3 along = v3_normalize(v3(n.x * 0.6f + rnd(seed + 2, i) - 0.5f, -0.35f + 0.9f * (rnd(seed + 3, i) - 0.5f), n.z * 0.6f + rnd(seed + 4, i) - 0.5f));
+        vec3 side = v3_cross(along, v3_add(n, v3(0.3f * (rnd(seed + 5, i) - 0.5f), 0.2f, 0.3f * (rnd(seed + 6, i) - 0.5f))));
+        float s = size * (0.75f + 0.5f * rnd(seed + 7, i));
+        side = v3_scale(v3_normalize(side), s * 0.45f);
+        along = v3_scale(along, s);
+        color_t col = color_scale(leaf, 0.72f + 0.2f * up + 0.45f * rnd(seed + 8, i));
+        mesh_quad_out(m, v3_sub(p, along), v3_add(p, side), v3_add(p, along), v3_sub(p, side), v3_sub(p, n), col);
+    }
+}
+
+/**
+ * Fruit or olive tree as the game draws it: bare at stage 0, then leafing out until the crown reaches almost to
+ * the ground. The fruit tree has a short gnarled grey trunk that forks low, green fruit at stage 3 and red fruit at
+ * stage 4; the olive tree a straight brown trunk with looser leaves, light green olives at stage 4.
+ */
 static void orchard_tree(mesh *m, float x, float z, int stage, int olive, unsigned int seed)
 {
-    color_t bark = olive ? 0x5e5244 : 0x54402e;
-    vec3 base = v3(x, 0.01f, z), fork = v3(x + (rnd(seed, 1) - 0.5f) * 0.05f, 0.3f, z + (rnd(seed, 2) - 0.5f) * 0.05f);
-    tube(m, base, fork, 0.045f, 0.032f, 5, bark, 0, 0);
-    // limbs spreading up and out, each with two twigs
-    const int limbs = 5;
-    vec3 tips[10];
-    int tip_count = 0;
-    for (int i = 0; i < limbs; i++) {
-        float a = 2 * PI_F * ((float) i + 0.4f * rnd(seed, 3 + i)) / limbs;
-        float out = 0.2f + 0.06f * rnd(seed, 10 + i);
-        vec3 end = v3(fork.x + cosf(a) * out, 0.62f + 0.14f * rnd(seed, 20 + i), fork.z + sinf(a) * out);
-        tube(m, fork, end, 0.022f, 0.012f, 4, bark, 0, 0);
-        int old = mesh_set_detail(m, 1);
-        for (int t = 0; t < 2; t++) {
-            float b = a + (t ? 0.5f : -0.5f);
-            vec3 twig = v3(end.x + cosf(b) * 0.1f, end.y + 0.12f + 0.06f * rnd(seed, 30 + i * 2 + t), end.z + sinf(b) * 0.1f);
-            beam(m, end, twig, 0.01f, 0.01f, bark);
-            tips[tip_count++] = twig;
-        }
-        mesh_set_detail(m, old);
+    static const float WIDE[2][5] = { { 0.3f, 0.35f, 0.43f, 0.43f, 0.43f }, { 0.3f, 0.34f, 0.35f, 0.43f, 0.43f } };
+    static const float TOP[2][5] = { { 0.8f, 1.16f, 1.26f, 1.26f, 1.26f }, { 0.95f, 1.1f, 1.14f, 1.26f, 1.26f } };
+    static const int LEAVES[2][5] = { { 0, 420, 620, 600, 600 }, { 0, 320, 440, 480, 480 } };
+    color_t bark = PATTERN_COLOR(PATTERN_WOOD, color_vary(olive ? 0x6a4c40 : 0x9c9282, seed, 0.05f));
+    const float rx = WIDE[olive][stage], top = TOP[olive][stage], foot = olive ? 0.24f : 0.14f;
+    vec3 c = v3(x, (top + foot) / 2, z);
+    const float ry = (top - foot) / 2;
+    // trunk with roots, and three or four limbs that fork again
+    float turn = 2 * PI_F * rnd(seed, 1), fork_y = olive ? 0.3f : 0.19f;
+    vec3 fork = v3(x + 0.03f * cosf(turn), fork_y, z + 0.03f * sinf(turn));
+    crooked_limb(m, v3(x, 0, z), fork, olive ? 0.045f : 0.065f, olive ? 0.036f : 0.045f, 2, bark, seed + 2);
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 4 && !olive; i++) {
+        float a = turn + PI_F / 2 * i + 0.4f * rnd(seed + 3, i);
+        tube(m, v3(x + 0.035f * cosf(a), 0.06f, z + 0.035f * sinf(a)), v3(x + 0.12f * cosf(a), -0.005f, z + 0.12f * sinf(a)), 0.026f, 0.01f, 4, bark, 0, 0);
     }
+    mesh_set_detail(m, old);
+    const int limbs = olive ? 4 : 3;
+    for (int i = 0; i < limbs; i++) {
+        float a = turn + 2 * PI_F * (i + 0.35f * rnd(seed + 4, i)) / limbs, out = rx * (0.4f + 0.12f * rnd(seed + 5, i));
+        vec3 from = olive && i & 1 ? v3(x, 0.22f, z) : fork;
+        vec3 knee = v3(x + out * cosf(a), fork_y + (olive ? 0.32f : 0.24f) + 0.08f * rnd(seed + 6, i), z + out * sinf(a));
+        crooked_limb(m, from, knee, olive ? 0.026f : 0.034f, 0.02f, 3, bark, seed + 10 + (unsigned int) i);
+        for (int k = 0; k < 3; k++) {
+            float b = a + (k - 1) * 0.85f + 0.4f * (rnd(seed + 7, i * 3 + k) - 0.5f), r = k == 1 ? rx * 0.35f : rx * 0.75f;
+            vec3 end = v3(x + r * cosf(b), knee.y + 0.18f + 0.16f * rnd(seed + 8, i * 3 + k) + (k == 1 ? 0.12f : 0), z + r * sinf(b));
+            mesh_set_detail(m, k != 1);
+            crooked_limb(m, knee, end, 0.017f, 0.008f, 2, bark, seed + 20 + (unsigned int) (i * 3 + k));
+            if (stage == 0) {
+                // bare twigs
+                mesh_set_detail(m, 1);
+                for (int t = 0; t < 2; t++) {
+                    float w = b + (t ? 0.9f : -0.9f);
+                    beam(m, end, v3(end.x + 0.09f * cosf(w), end.y + 0.05f + 0.06f * rnd(seed + 9, i * 6 + k * 2 + t), end.z + 0.09f * sinf(w)), 0.008f, 0.008f, bark);
+                }
+            }
+        }
+    }
+    mesh_set_detail(m, old);
     if (stage == 0) {
         return;
     }
-    // the crown fills out with the stage
-    static const float FULL[5] = { 0, 0.55f, 0.8f, 0.95f, 1.0f };
-    float f = FULL[stage];
-    color_t leaf = olive ? (stage < 3 ? 0x6e9a44 : 0x5a8a3a) : (stage < 2 ? 0x4e8a34 : 0x2e6a26);
-    float cy = 0.7f;
-    mesh_blob(m, fork.x, cy, fork.z, 0.38f * f, 0.3f * f, 0.38f * f, color_vary(leaf, seed + 40, 0.05f));
-    for (int i = 0; i < tip_count; i += 2) {
-        vec3 p = v3_lerp(tips[i], tips[i + 1], 0.5f);
-        p = v3_lerp(v3(fork.x, cy, fork.z), p, 0.85f);
-        mesh_blob(m, p.x, p.y, p.z, 0.21f * f, 0.18f * f, 0.21f * f, color_vary(leaf, seed + 41 + i, 0.08f));
-    }
-    if (stage == 4) {
-        int old = mesh_set_detail(m, 1);
-        for (int i = 0; i < 14; i++) {
-            float a = 2 * PI_F * ((float) i + rnd(seed, 50 + i)) / 14;
-            float rr = 0.3f + 0.12f * rnd(seed, 70 + i);
-            float y = cy - 0.12f + 0.3f * rnd(seed, 90 + i);
-            float s = olive ? 0.016f : 0.026f;
-            gem(m, fork.x + cosf(a) * rr, y, fork.z + sinf(a) * rr, s, s, olive ? 0x2e2e24 : color_vary(0xc0281e, seed + i, 0.08f));
+    // the dark inside of the crown, then the leaves
+    color_t leaf = olive ? (stage == 1 ? 0x4f9a44 : 0x3a7a34) : (stage == 1 ? 0x3c8a30 : 0x2f7a2a);
+    if (stage > 1 || !olive) {
+        const float in = olive ? 0.66f : 0.8f;
+        color_t inside = PATTERN_COLOR(PATTERN_FOLIAGE, color_scale(leaf, 0.6f));
+        mesh_blob(m, x, c.y, z, rx * in * 0.8f, ry * in, rx * in * 0.8f, color_scale(inside, 0.85f));
+        for (int i = 0; i < 13; i++) {
+            // clumps all round, so that the outline is uneven
+            float up = 0.8f - 1.5f * (i + 0.5f) / 13, a = 2.39996f * i + turn, across = sqrtf(1 - up * up), w = 0.36f + 0.12f * rnd(seed + 30, i);
+            float r = in * (0.92f - 0.75f * w);
+            mesh_blob(m, x + rx * r * across * cosf(a), c.y + ry * r * up, z + rx * r * across * sinf(a), rx * w, rx * w * 0.95f, rx * w,
+                color_vary(color_scale(inside, 0.85f + 0.25f * up), seed + (unsigned int) i, 0.08f));
         }
-        mesh_set_detail(m, old);
     }
+    mesh_set_detail(m, 1);
+    crown_leaves(m, c, rx, ry, LEAVES[olive][stage], olive ? 0.034f : 0.041f, leaf, seed + 31);
+    if (stage > (olive ? 3 : 2)) {
+        const int count = olive ? 46 : (stage == 3 ? 26 : 34);
+        for (int i = 0; i < count; i++) {
+            float up = 0.85f - 1.6f * (i + 0.5f) / count, a = 2.39996f * i + 0.5f * rnd(seed + 40, i), across = sqrtf(1 - up * up);
+            float s = olive ? 0.014f : (stage == 3 ? 0.02f : 0.03f);
+            color_t f = olive ? 0x9ad24a : (stage == 3 ? 0x8ab82c : 0xd81e18);
+            mesh_blob(m, x + rx * 0.93f * across * cosf(a), c.y + ry * 0.93f * up, z + rx * 0.93f * across * sinf(a), s, s * 1.05f, s, color_vary(f, seed + (unsigned int) i, 0.1f));
+        }
+    }
+    mesh_set_detail(m, old);
 }
 
 static void orchard_tile(mesh *m, float x0, float z0, float x1, float z1, int stage, int olive, unsigned int seed)
 {
-    mesh_flat(m, x0, z0, x1, z1, 0.008f, color_vary(olive ? 0x56722e : 0x4e6e2c, seed, 0.04f));
+    // grass in patches, trodden and shaded under the tree
+    for (int i = 0; i < 16; i++) {
+        float ax = x0 + (x1 - x0) * (i % 4) / 4, az = z0 + (z1 - z0) * (i / 4) / 4;
+        mesh_flat(m, ax, az, ax + (x1 - x0) / 4, az + (z1 - z0) / 4, 0.008f, PATTERN_COLOR(PATTERN_GRASS, color_vary(0x5c7a2e, seed + (unsigned int) i, 0.035f)));
+    }
+    float x = x0 + 0.56f + 0.06f * rnd(seed, 80), z = z0 + 0.56f + 0.06f * rnd(seed, 81);
     int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 6; i++) {
-        float x = x0 + (x1 - x0) * (0.1f + 0.8f * rnd(seed, 60 + i)), z = z0 + (z1 - z0) * (0.1f + 0.8f * rnd(seed, 66 + i));
-        gem(m, x, 0.02f, z, 0.04f, 0.015f, 0x3e5e26);
+    disc(m, x, z, 0.24f, 0.22f, 0.0095f, 10, PATTERN_COLOR(PATTERN_GRASS, 0x55702b));
+    for (int i = 0; i < 10 && stage > 1; i++) {
+        // leaves, and at last a fruit or two, on the ground
+        float a = 2.4f * i, r = 0.12f + 0.28f * rnd(seed + 60, i);
+        disc(m, x + r * cosf(a), z + r * sinf(a), 0.022f, 0.014f, 0.0105f, 4, 0x2c5c20);
+    }
+    if (stage == 4 && !olive) {
+        gem(m, x + 0.27f, 0.028f, z + 0.12f, 0.024f, 0.024f, 0xc8241c);
+        gem(m, x - 0.1f, 0.028f, z + 0.29f, 0.024f, 0.024f, 0xd0301e);
     }
     mesh_set_detail(m, old);
-    orchard_tree(m, (x0 + x1) / 2 + (rnd(seed, 80) - 0.5f) * 0.08f, (z0 + z1) / 2 + (rnd(seed, 81) - 0.5f) * 0.08f,
-        stage, olive, seed);
+    orchard_tree(m, x, z, stage, olive, seed);
 }
 
 /** Vine pergola: four stout posts with beams and cross-pieces on top; the vines climb as they grow */
@@ -929,65 +955,159 @@ static void pig_tile(mesh *m, float x0, float z0, float x1, float z1, int stage,
     }
 }
 
+/** Dry stone wall along z from z0 to z1, with rough stones on top */
+static void dry_stone_wall(mesh *m, float x, float z0, float z1, float h, unsigned int seed)
+{
+    color_t stone = color_vary(0x7c776c, seed, 0.04f);
+    mesh_box(m, x - 0.045f, 0, z0, x + 0.045f, h, z1, PATTERN_COLOR(PATTERN_ROCK, stone), PATTERN_COLOR(PATTERN_ROCK, stone));
+    int old = mesh_set_detail(m, 1), count = (int) ((z1 - z0) / 0.075f);
+    for (int i = 0; i < count; i++) {
+        float z = z0 + (z1 - z0) * (i + 0.5f) / count;
+        lump(m, x, h - 0.012f, z, 0.05f, 0.03f + 0.018f * rnd(seed + 1, i), 0.043f, color_vary(stone, seed + (unsigned int) i, 0.1f), seed + (unsigned int) i);
+        for (int side = 0; side < 2; side++) {
+            for (int k = 0; k < 3; k++) {
+                // the joints between the stones
+                float s = (side ? -1 : 1) * (z - (z0 + z1) / 2) + 0.03f * (rnd(seed + 2, i * 6 + side * 3 + k) - 0.5f), y = h * (0.12f + 0.29f * k);
+                wquad(m, x + (side ? 0.045f : -0.045f), (z0 + z1) / 2, side ? FACE_EAST : FACE_WEST, s - 0.026f, s + 0.026f, y, y + h * 0.2f, 0.003f,
+                    PATTERN_COLOR(PATTERN_ROCK, color_vary(stone, seed + (unsigned int) (i * 6 + side * 3 + k), 0.16f)));
+            }
+        }
+    }
+    mesh_set_detail(m, old);
+}
+
+/**
+ * Farmhouse as the game draws it: a cream house of two storeys under a hipped roof, its plaster stained and off the
+ * stones in places; a long tiled porch on white posts, a sandy yard with a great round vat, a cart and a cypress by the arched
+ * door, a dry stone wall on the east side. The buildings stand a little turned on their plot.
+ */
 static void farmhouse(mesh *m, unsigned int seed)
 {
-    color_t wall = color_vary(FARM_PLASTER, seed, 0.03f);
-    color_t roof = color_vary(TERRACOTTA, seed + 1, 0.05f);
-    // ground: earth behind, the sandy yard in front
-    mesh_flat(m, 0.01f, 0.01f, 1.99f, 1.99f, 0.006f, 0x8a7e4a);
-    mesh_flat(m, 0.12f, 0.9f, 1.99f, 1.99f, 0.009f, color_vary(FARM_SAND, seed + 2, 0.03f));
+    color_t wall = PATTERN_COLOR(PATTERN_PLASTER, color_vary(0xf4e7c0, seed, 0.02f));
+    color_t roof = PATTERN_COLOR(PATTERN_ROOF_TILES, color_vary(0xc0613e, seed + 1, 0.04f));
+    color_t sand = PATTERN_COLOR(PATTERN_SAND, color_vary(0xeac586, seed + 2, 0.03f));
+    color_t post_c = PATTERN_COLOR(PATTERN_PLASTER, 0xe6e2d2), wood = PATTERN_COLOR(PATTERN_WOOD, 0x7a4a2a);
+    // the yard, warm sand in patches, with a fringe of grass at the edge of the plot
+    mesh_flat(m, 0.005f, 0.005f, 1.995f, 1.995f, 0.006f, PATTERN_COLOR(PATTERN_GRASS, 0x7a8a3a));
+    mesh_flat(m, 0.06f, 0.1f, 1.88f, 1.95f, 0.008f, sand);
     int old = mesh_set_detail(m, 1);
-    mesh_flat(m, 0.9f, 1.15f, 1.6f, 1.65f, 0.011f, color_vary(0xe8b070, seed + 3, 0.03f));
-    mesh_flat(m, 1.8f, 0.95f, 1.99f, 1.35f, 0.011f, 0x6a8a3a);
-    mesh_set_detail(m, old);
-    // the house: two storeys on a dark stone plinth, hipped roof
-    const float hx0 = 0.42f, hz0 = 0.2f, hx1 = 1.96f, hz1 = 0.92f, wall_h = 0.84f;
-    mesh_box(m, hx0 - 0.02f, 0, hz0 - 0.02f, hx1 + 0.03f, 0.08f, hz1 + 0.02f, 0x5a564e, 0x6e6a60);
-    walls(m, hx0, hz0, hx1, hz1, 0.08f, wall_h, wall);
-    shape_roof(m, hx0, hz0, hx1, hz1, wall_h, 0.24f, SHAPE_ROOF_HIP, 0.05f, roof, wall);
-    // windows: two upstairs, one down, and one on the east end
-    window(m, 0.64f, hz1, 0.5f, 0.06f, 0.11f, FACE_SOUTH, 0);
-    window(m, 1.25f, hz1, 0.5f, 0.06f, 0.11f, FACE_SOUTH, 0);
-    window(m, 1.12f, hz1, 0.22f, 0.06f, 0.1f, FACE_SOUTH, 0);
-    window(m, hx1, 0.55f, 0.5f, 0.06f, 0.1f, FACE_EAST, 0);
-    // and on the back, seen from the other side
-    window(m, 0.85f, hz0, 0.5f, 0.06f, 0.11f, FACE_NORTH, 0);
-    window(m, 1.5f, hz0, 0.5f, 0.06f, 0.11f, FACE_NORTH, 0);
-    window(m, 1.2f, hz0, 0.22f, 0.06f, 0.1f, FACE_NORTH, 0);
-    window(m, hx0, 0.45f, 0.5f, 0.06f, 0.1f, FACE_WEST, 0);
-    entry(m, 1.75f, hz0, 0.13f, 0.26f, FACE_NORTH, 0, 0x5a4630);
-    // arched door with a tiled hood
-    entry(m, 1.73f, hz1, 0.15f, 0.3f, FACE_SOUTH, 1, 0x6a6e66);
-    old = mesh_set_detail(m, 1);
-    mesh_box(m, 1.62f, 0.33f, hz1, 1.84f, 0.36f, hz1 + 0.06f, TERRACOTTA_DARK, roof);
-    mesh_set_detail(m, old);
-    // the lean-to porch on the west: a closed back wall, open to the yard on posts
-    const float px0 = 0.12f, pz0 = 0.74f, px1 = 0.66f, pz1 = 1.97f;
-    mesh_box(m, px0 + 0.03f, 0, pz0, px0 + 0.07f, 0.52f, pz1 - 0.03f, wall, wall);
-    mesh_box(m, px0 + 0.03f, 0, pz1 - 0.07f, px0 + 0.3f, 0.44f, pz1 - 0.03f, wall, wall);
-    mesh_flat(m, px0 + 0.07f, pz0, px1 - 0.03f, pz1 - 0.07f, 0.012f, 0x8a7458);
-    window(m, px0 + 0.03f, 1.45f, 0.24f, 0.05f, 0.08f, FACE_WEST, 0);
-    lean_to(m, px0, pz0, px1, pz1, 0.56f, 0.34f, FACE_EAST, color_vary(TERRACOTTA, seed + 4, 0.05f), WOOD_DARK, 4);
-    // tools and a sack under the porch
-    old = mesh_set_detail(m, 1);
-    sack(m, px0 + 0.18f, pz1 - 0.3f, 0.012f, 0.07f, 0xc8b48a);
-    beam(m, v3(px0 + 0.1f, 0.02f, 1.2f), v3(px0 + 0.1f, 0.34f, 1.24f), 0.012f, 0.012f, WOOD);
-    mesh_set_detail(m, old);
-    // a big storage jar by the house corner, a loaded cart and a cypress by the door
-    jar(m, 0.8f, 1.06f, 0.009f, 0.24f, 0.13f, color_vary(0x8a4a26, seed + 5, 0.04f));
-    cart(m, 1.4f, 1.32f, 0.009f, 0, 0xd08a3a, 1);
-    {
-        float pr[] = { 0.03f, 0.055f, 0.05f, 0.03f, 0 };
-        float ph[] = { 0, 0.1f, 0.3f, 0.42f, 0.5f };
-        post(m, 1.43f, 1.0f, 0, 0.06f, 0.012f, WOOD_DARK);
-        shape_lathe(m, 1.43f, 0.04f, 1.0f, pr, ph, 5, 6, color_vary(0x2e5a26, seed + 6, 0.05f), 0);
-    }
-    old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 2; i++) {
-        float x = 1.0f + 0.4f * rnd(seed, 40 + i), z = 1.55f + 0.3f * rnd(seed, 50 + i);
-        gem(m, x, 0.035f, z, 0.024f, 0.024f, i ? 0x9a5a2a : 0xece4d4);
+    for (int i = 0; i < 26; i++) {
+        static const color_t EARTH[4] = { 0xe2a468, 0xf2da90, 0xdc9458, 0xeed0a0 };
+        float r = 0.05f + 0.11f * rnd(seed + 3, i);
+        disc(m, 0.66f + 1.05f * rnd(seed + 4, i), 1.1f + 0.68f * rnd(seed + 5, i), r, r * (0.5f + 0.4f * rnd(seed + 6, i)), 0.0085f + 0.0002f * i, 8,
+            PATTERN_COLOR(PATTERN_SAND, EARTH[i & 3]));
     }
     mesh_set_detail(m, old);
+
+    int first = m->count;
+    const float x0 = 0.375f, x1 = 1.805f, z0 = 0.215f, z1 = 0.905f, eave = 0.72f, xm = (x0 + x1) / 2, zm = (z0 + z1) / 2;
+    walls(m, x0, z0, x1, z1, 0, eave, wall);
+    shape_roof(m, x0, z0, x1, z1, eave, 0.29f, SHAPE_ROOF_HIP, 0.05f, roof, wall);
+    window(m, xm - 0.45f, z1, 0.45f, 0.085f, 0.13f, FACE_SOUTH, 0);
+    window(m, xm + 0.065f, z1, 0.45f, 0.085f, 0.13f, FACE_SOUTH, 0);
+    window(m, xm - 0.05f, z1, 0.18f, 0.085f, 0.13f, FACE_SOUTH, 0);
+    window(m, x1, zm, 0.44f, 0.08f, 0.12f, FACE_EAST, 0x6a4a2c);
+    window(m, xm - 0.4f, z0, 0.45f, 0.08f, 0.12f, FACE_NORTH, 0);
+    window(m, xm + 0.1f, z0, 0.45f, 0.08f, 0.12f, FACE_NORTH, 0);
+    window(m, xm - 0.15f, z0, 0.18f, 0.08f, 0.12f, FACE_NORTH, 0);
+    window(m, x0, zm - 0.1f, 0.47f, 0.08f, 0.11f, FACE_WEST, 0);
+    entry(m, xm + 0.42f, z0, 0.15f, 0.29f, FACE_NORTH, 0, 0x6a4a2c);
+    entry(m, xm + 0.45f, z1, 0.18f, 0.31f, FACE_SOUTH, 1, 0x6e7c6a);
+    old = mesh_set_detail(m, 1);
+    // boards of the door, and its arched hood of tiles
+    for (int i = -1; i <= 1; i++) {
+        wquad(m, xm + 0.45f, z1, FACE_SOUTH, i * 0.05f - 0.004f, i * 0.05f + 0.004f, 0.01f, 0.27f, 0.012f, 0x3a4438);
+    }
+    for (int i = 0; i < 8; i++) {
+        float a0 = PI_F * (0.08f + 0.84f * i / 8), a1 = PI_F * (0.08f + 0.84f * (i + 1) / 8), dx = xm + 0.45f;
+        vec3 p = v3(dx + 0.125f * cosf(a0), 0.25f + 0.115f * sinf(a0), z1), q = v3(dx + 0.125f * cosf(a1), 0.25f + 0.115f * sinf(a1), z1);
+        vec3 r = v3(dx + 0.14f * cosf(a1), 0.235f + 0.11f * sinf(a1), z1 + 0.07f), s = v3(dx + 0.14f * cosf(a0), 0.235f + 0.11f * sinf(a0), z1 + 0.07f);
+        vec3 in = v3(dx, 0.1f, z1 + 0.03f);
+        mesh_quad_out(m, p, q, r, s, in, roof);
+        mesh_quad_out(m, p, q, r, s, v3(2 * p.x - in.x, 0.8f, in.z), color_scale(0xc0613e, 0.6f));
+    }
+    // window sills of old wood, stains and bare stones on the plaster, stones at the corners
+    wbox(m, xm - 0.45f, z1, FACE_SOUTH, -0.07f, 0.07f, 0.42f, 0.445f, 0, 0.04f, wood, wood);
+    wbox(m, xm + 0.065f, z1, FACE_SOUTH, -0.07f, 0.07f, 0.42f, 0.445f, 0, 0.04f, wood, wood);
+    for (int i = 0; i < 44; i++) {
+        static const color_t STAIN[4] = { 0xecd27c, 0xe2c79a, 0xd8b884, 0xf0dca0 };
+        int side = i < 26 ? FACE_SOUTH : (i < 36 ? FACE_NORTH : (i & 1 ? FACE_EAST : FACE_WEST));
+        int along = side == FACE_SOUTH || side == FACE_NORTH;
+        float s = (along ? 1.3f : 0.58f) * (rnd(seed + 7, i) - 0.5f), y = 0.03f + 0.56f * powf(rnd(seed + 8, i), 1.6f), w = 0.02f + 0.03f * rnd(seed + 9, i);
+        wquad(m, along ? xm : (side == FACE_EAST ? x1 : x0), along ? (side == FACE_SOUTH ? z1 : z0) : zm, side, s - w, s + w, y, y + 0.025f + 0.03f * rnd(seed + 10, i), 0.0025f,
+            PATTERN_COLOR(PATTERN_ROCK, STAIN[i & 3]));
+    }
+    for (int i = 0; i < 9; i++) {
+        float y = 0.01f + 0.073f * i, w = i & 1 ? 0.035f : 0.06f;
+        color_t q = PATTERN_COLOR(PATTERN_ROCK, color_vary(0xdccfae, seed + (unsigned int) i, 0.08f));
+        wquad(m, xm, z1, FACE_SOUTH, -(x1 - xm) + 0.002f, -(x1 - xm) + w, y, y + 0.06f, 0.004f, q);
+        wquad(m, xm, z1, FACE_SOUTH, x1 - xm - w, x1 - xm - 0.002f, y, y + 0.06f, 0.004f, q);
+        wquad(m, x1, zm, FACE_EAST, z1 - zm - (0.095f - w), z1 - zm - 0.002f, y, y + 0.06f, 0.004f, q);
+        wquad(m, x1, zm, FACE_EAST, -(z1 - zm) + 0.002f, -(z1 - zm) + (0.095f - w), y, y + 0.06f, 0.004f, q);
+    }
+    mesh_set_detail(m, old);
+
+    // the porch: back wall and south end closed, tools on the wall; white posts towards the yard
+    const float px0 = 0.1f, px1 = 0.5f, pz0 = 0.62f, pz1 = 1.79f, low = 0.33f, high = 0.43f;
+    color_t grey = PATTERN_COLOR(PATTERN_PLASTER, 0xe4e4da);
+    walls(m, px0, pz0, px0 + 0.05f, pz1, 0, high - 0.02f, grey);
+    walls(m, px0, pz1 - 0.05f, px1 - 0.13f, pz1, 0, low + 0.03f, grey);
+    mesh_quad_out(m, v3(px0, low + 0.03f, pz1), v3(px1 - 0.13f, low + 0.03f, pz1), v3(px1 - 0.13f, low + 0.035f, pz1), v3(px0, high - 0.01f, pz1), v3(px0 + 0.1f, 0.3f, pz1 - 1), grey);
+    mesh_box(m, px0 + 0.05f, 0, pz0, px1 - 0.02f, 0.02f, pz1 - 0.05f, 0x8a7458, PATTERN_COLOR(PATTERN_PAVING, 0xa08a68));
+    lean_to(m, px0 - 0.04f, pz0, px1 + 0.03f, pz1 + 0.03f, high, low, FACE_EAST, roof, wood, 0);
+    for (int i = 0; i < 5; i++) {
+        float z = pz1 - 0.05f - 0.205f * i;
+        mesh_box_c(m, px1 - 0.02f, z, 0.024f, 0.024f, 0, low + 0.01f, color_scale(post_c, 0.9f), post_c);
+    }
+    beam(m, v3(px1 - 0.02f, low - 0.012f, pz0), v3(px1 - 0.02f, low - 0.012f, pz1), 0.03f, 0.03f, wood);
+    window(m, px0, 1.25f, 0.18f, 0.07f, 0.09f, FACE_WEST, 0);
+    old = mesh_set_detail(m, 1);
+    beam(m, v3(px0 + 0.07f, 0.04f, pz1 + 0.012f), v3(px0 + 0.1f, 0.3f, pz1 + 0.012f), 0.014f, 0.014f, wood);
+    beam(m, v3(px0 + 0.19f, 0.03f, pz1 + 0.012f), v3(px0 + 0.15f, 0.31f, pz1 + 0.012f), 0.014f, 0.014f, wood);
+    mesh_box(m, px0 + 0.12f, 0.29f, pz1 + 0.004f, px0 + 0.2f, 0.315f, pz1 + 0.024f, 0x5a5650, 0x5a5650);
+    sack(m, px0 + 0.2f, pz1 - 0.3f, 0.02f, 0.07f, 0xd8c49a);
+    sack(m, px0 + 0.19f, pz1 - 0.45f, 0.02f, 0.06f, 0xc8b48a);
+    basket(m, px1 - 0.09f, pz1 - 0.16f, 0.02f, 0.06f, 0.07f, 0xd87a30);
+    amphora_small(m, px0 + 0.13f, pz1 - 0.65f, 0.02f, 0.18f, 0xb06a44);
+    amphora_small(m, px0 + 0.22f, pz1 - 0.7f, 0.02f, 0.18f, 0xa86040);
+    mesh_set_detail(m, old);
+    mesh_rotate(m, first, 0.19f, xm, zm);
+
+    // the vat by the corner of the house: round, of dark red clay, with a lid
+    float vr[] = { 0.09f, 0.135f, 0.15f, 0.14f, 0.105f, 0.115f, 0.115f, 0.09f, 0 };
+    float vh[] = { 0, 0.05f, 0.13f, 0.21f, 0.255f, 0.265f, 0.285f, 0.285f, 0.26f };
+    shape_lathe(m, 0.93f, 0.008f, 1.17f, vr, vh, 9, 14, color_vary(0x96502c, seed + 11, 0.04f), 1);
+    float gr[] = { 0.152f, 0.156f, 0.151f }, gh[] = { 0, 0.012f, 0.024f };
+    shape_lathe(m, 0.93f, 0.12f, 1.17f, gr, gh, 3, 14, 0x74381e, 0);
+    // the cart: a red-brown box on two wheels, its shafts on the ground
+    first = m->count;
+    const float cx = 1.42f, cz = 1.29f;
+    color_t box = PATTERN_COLOR(PATTERN_WOOD, 0xa65424);
+    mesh_box(m, cx - 0.17f, 0.1f, cz - 0.1f, cx + 0.17f, 0.12f, cz + 0.1f, box, box);
+    mesh_box(m, cx - 0.17f, 0.12f, cz - 0.1f, cx + 0.17f, 0.23f, cz - 0.08f, box, box);
+    mesh_box(m, cx - 0.17f, 0.12f, cz + 0.08f, cx + 0.17f, 0.23f, cz + 0.1f, box, box);
+    mesh_box(m, cx + 0.15f, 0.12f, cz - 0.08f, cx + 0.17f, 0.23f, cz + 0.08f, box, box);
+    mesh_box(m, cx - 0.17f, 0.12f, cz - 0.08f, cx - 0.15f, 0.2f, cz + 0.08f, box, box);
+    for (int side = -1; side <= 1; side += 2) {
+        wheel(m, v3(cx + 0.02f, 0.085f, cz + 0.125f * side), 1, 0.085f, 0.02f, 0x6e6238);
+        beam(m, v3(cx - 0.15f, 0.11f, cz + 0.07f * side), v3(cx - 0.5f, 0.02f, cz + 0.07f * side), 0.018f, 0.018f, 0x5a3c22);
+    }
+    old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 12; i++) {
+        float lx = cx - 0.12f + 0.08f * (i % 4), lz = cz - 0.055f + 0.055f * (i / 4);
+        gem(m, lx, 0.17f + 0.02f * rnd(seed + 12, i), lz, 0.045f, 0.04f, color_vary(0xc88a3a, seed + (unsigned int) i, 0.12f));
+    }
+    mesh_set_detail(m, old);
+    mesh_rotate(m, first, 0.14f, cx, cz);
+    // a cypress and a dead sapling by the door
+    float cr[] = { 0.03f, 0.058f, 0.062f, 0.05f, 0.028f, 0 }, ch[] = { 0.03f, 0.08f, 0.17f, 0.29f, 0.39f, 0.47f };
+    post(m, 1.41f, 0.97f, 0, 0.06f, 0.012f, WOOD_DARK);
+    shape_lathe(m, 1.41f, 0, 0.97f, cr, ch, 6, 8, PATTERN_COLOR(PATTERN_FOLIAGE, color_vary(0x2f6a2a, seed + 6, 0.05f)), 1);
+    beam(m, v3(1.5f, 0, 0.95f), v3(1.49f, 0.38f, 0.94f), 0.012f, 0.012f, 0x6a5a44);
+    beam(m, v3(1.495f, 0.2f, 0.945f), v3(1.53f, 0.32f, 0.96f), 0.008f, 0.008f, 0x6a5a44);
+    // the wall on the east side ends in a white pillar
+    dry_stone_wall(m, 1.94f, 0.06f, 1.05f, 0.2f, seed + 13);
+    mesh_box_c(m, 1.94f, 1.09f, 0.055f, 0.05f, 0, 0.22f, color_scale(post_c, 0.9f), post_c);
 }
 
 static void farm(mesh *m, const building *b)
