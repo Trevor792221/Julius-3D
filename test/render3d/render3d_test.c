@@ -336,6 +336,35 @@ static void choose_grandeur(void)
     }
 }
 
+/** RENDER3D_DRY=1: all reservoirs without water, for looking at */
+static void dry_out(void)
+{
+    for (int i = 1; getenv("RENDER3D_DRY") && i <= building_get_highest_id(); i++) {
+        building *b = building_get(i);
+        if (b->state == BUILDING_STATE_IN_USE && b->type == BUILDING_RESERVOIR) {
+            b->has_water_access = 0;
+        }
+    }
+}
+
+/** RENDER3D_GOODS=<first resource>[,<loads>]: the platforms of the warehouses hold one kind of goods after the other */
+static void choose_goods(void)
+{
+    const char *choice = getenv("RENDER3D_GOODS");
+    int resource = 1, loads = 4;
+    if (!choice || sscanf(choice, "%d,%d", &resource, &loads) < 1) {
+        return;
+    }
+    for (int i = 1; i <= building_get_highest_id(); i++) {
+        building *b = building_get(i);
+        if (b->state == BUILDING_STATE_IN_USE && b->type == BUILDING_WAREHOUSE_SPACE) {
+            b->subtype.warehouse_resource_id = (short) ((resource - 1) % RESOURCE_POTTERY + 1);
+            b->loads_stored = (short) loads;
+            resource++;
+        }
+    }
+}
+
 /** Every kind of building, idle and at work: its moving parts stay near it, repeat, and are not too many */
 static void check_moving_parts(void)
 {
@@ -884,6 +913,8 @@ static void test_save(const char *file, const char *dir, int width, int height)
     if (getenv("RENDER3D_LOOK")) {
         choose_baths();
         choose_grandeur();
+        choose_goods();
+        dry_out();
         scene3d_invalidate();
         scene3d_update();
         // one picture from <x>,<y>,<yaw in degrees>,<distance>,<pitch in degrees>: for looking at
@@ -1496,6 +1527,7 @@ static int compare_buildings(const char *file, const char *dir, const char *list
     }
     choose_baths();
     choose_grandeur();
+    choose_goods();
     scene3d_invalidate();
     scene3d_update();
     if (getenv("RENDER3D_HOUSES")) {

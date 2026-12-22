@@ -29,11 +29,13 @@ enum {
     MODEL_OVER_ROAD = 256
 };
 
-/** The rim of a reservoir and the water in it, which an aqueduct that arrives there runs over and into */
-#define MODEL_RESERVOIR_RIM 0.95f
-#define MODEL_RESERVOIR_WATER 0.895f
+/** The rim of a reservoir and the water in it, which an aqueduct that arrives there runs through and into */
+#define MODEL_RESERVOIR_RIM 1.17f
+#define MODEL_RESERVOIR_WATER 0.96f
+/** The blocks at the middle of its sides, which carry the aqueduct to the rim */
+#define MODEL_RESERVOIR_BLOCK 0.95f
 /** How far the rim's inner side is from the edge of the reservoir's land, in the middle of a side */
-#define MODEL_RESERVOIR_INLET 0.3f
+#define MODEL_RESERVOIR_INLET 0.55f
 
 /** Return values of model_building() */
 enum {

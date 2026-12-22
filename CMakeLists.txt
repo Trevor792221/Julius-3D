@@ -518,6 +518,7 @@ set(RENDER3D_FILES
     ${PROJECT_SOURCE_DIR}/src/render3d/models_religion.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_schools.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_civic.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_storage.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_services.c
     ${PROJECT_SOURCE_DIR}/src/render3d/photo.c
     ${PROJECT_SOURCE_DIR}/src/render3d/raster.c

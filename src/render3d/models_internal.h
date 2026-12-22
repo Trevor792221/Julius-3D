@@ -145,6 +145,14 @@ void models_market(mesh *m, unsigned int seed);
 void models_market_grand(mesh *m, unsigned int seed);
 void models_market_moving(mesh *m, int state, float t);
 
+// The warehouse with its goods and the reservoir, in models_storage.c
+void models_warehouse(mesh *m, unsigned int seed);
+/** One of the platforms, with 0 to 4 loads on it */
+void models_warehouse_space(mesh *m, int resource, int loads, unsigned int seed);
+/** One load of goods round (x, z) */
+void models_goods(mesh *m, int resource, float x, float y, float z, unsigned int seed);
+void models_reservoir(mesh *m, unsigned int seed);
+
 // Raw materials and the plants of the farms (on the tile that begins at (x0, z0)), in models_land.c
 void models_marble_quarry(mesh *m, unsigned int seed);
 void models_marble_quarry_moving(mesh *m, float t);

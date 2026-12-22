@@ -1580,14 +1580,14 @@ static void aq_cap(mesh *m, int axis, float u, float dir, float top, float water
     lquad(m, axis, u, water_y, -AQ_HALF, u, water_y, -AQ_CHANNEL, u, top, -AQ_CHANNEL, u, top, -AQ_HALF, n, AQ_COLOR);
 }
 
-/** The channel goes on over the rim of the reservoir on side d, and the water runs into the pool */
+/** The channel goes on through the rim of the reservoir on side d, and the water runs into the pool */
 static void aq_inlet(mesh *m, int d, float top, float water_y, color_t water, int has_water)
 {
     int axis = d == 0 || d == 2, positive = d == 1 || d == 2;
     float dir = positive ? 1.0f : -1.0f, edge = positive ? 1.0f : 0.0f, end = edge + dir * MODEL_RESERVOIR_INLET;
     float u0 = positive ? edge : end, u1 = positive ? end : edge;
     aq_channel(m, axis, u0, u1, top, water_y, water);
-    lbox(m, axis, u0, u1, MODEL_RESERVOIR_RIM - 0.05f, top, -AQ_HALF, AQ_HALF, 4 | 8, AQ_COLOR, AQ_TOP);
+    lbox(m, axis, u0, u1, MODEL_RESERVOIR_BLOCK - 0.05f, top, -AQ_HALF, AQ_HALF, 4 | 8, AQ_COLOR, AQ_TOP);
     aq_cap(m, axis, end, dir, top, water_y);
     if (has_water) {
         const float drop = MODEL_RESERVOIR_WATER - 0.01f;

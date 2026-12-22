@@ -177,14 +177,6 @@ static void disc(mesh *m, float cx, float y, float cz, float r, int segments, co
     shape_lathe(m, cx, y, cz, pr, ph, 2, segments, c, 0);
 }
 
-/** A band round a drum, from y0 to y1, with a flat top that ends at the drum's wall */
-static void ledge(mesh *m, float cx, float cz, float outer, float inner, float y0, float y1, color_t c)
-{
-    float pr[] = { outer, outer, inner };
-    float ph[] = { 0, y1 - y0, y1 - y0 };
-    shape_lathe(m, cx, y0, cz, pr, ph, 3, 28, c, 0);
-}
-
 /** Small rounded shrub */
 static void shrub(mesh *m, float x, float z, float y, float r, float h, color_t c)
 {
@@ -1600,83 +1592,6 @@ static void native_crops(mesh *m, unsigned int seed)
 // Water supply
 
 /**
- * Reservoir as the game draws it: a round drum of rough yellow stone on a broad foot, a square block
- * in the middle of each side where an aqueduct can arrive, a ring of
- * deep arches between buttresses below, a banded upper wall, and a parapet with dark stone knobs
- * round the open water at the top.
- */
-static void reservoir(mesh *m, unsigned int seed)
-{
-    const float cx = 1.5f, cz = 1.5f, r = 1.36f, top = MODEL_RESERVOIR_RIM - 0.08f;
-    color_t stone = color_vary(0xb4aa78, seed, 0.03f);
-    color_t dark = color_scale(stone, 0.7f);
-    color_t light = color_scale(stone, 1.1f);
-    color_t arch = 0x2e2a20;
-    mesh_flat(m, 0.06f, 0.06f, 2.94f, 2.94f, 0.004f, color_vary(0x6e8a3c, seed + 1, 0.04f));
-    // the foot and the arcade with buttresses
-    mesh_cylinder(m, cx, cz, r + 0.12f, 0, 0.12f, 28, dark, light);
-    mesh_cylinder(m, cx, cz, r, 0.12f, 0.6f, 28, stone, 0);
-    const int bays = 12;
-    for (int i = 0; i < bays; i++) {
-        float a = 2 * PI_F * (i + 0.5f) / bays;
-        shape_drum_arch(m, cx, cz, r + 0.004f, a, 0.36f, 0.12f, 0.36f, arch);
-        float b = 2 * PI_F * i / bays;
-        shape_sector_block(m, cx, cz, r - 0.02f, r + 0.16f, b - 0.06f, b + 0.06f, 0.12f, 0.52f, light, light);
-        shape_sector_block(m, cx, cz, r - 0.02f, r + 0.09f, b - 0.06f, b + 0.06f, 0.5f, 0.6f, stone, light);
-    }
-    // a cornice, the banded upper wall, another cornice
-    // (rings, not lids: the inside is open down to the floor)
-    ledge(m, cx, cz, r + 0.06f, r - 0.02f, 0.6f, 0.66f, light);
-    mesh_cylinder(m, cx, cz, r - 0.02f, 0.66f, top - 0.1f, 28, stone, 0);
-    int old = mesh_set_detail(m, 1);
-    mesh_cylinder(m, cx, cz, r - 0.01f, 0.74f, 0.76f, 28, dark, 0);
-    for (int i = 0; i < bays; i++) {
-        shape_drum_arch(m, cx, cz, r - 0.015f, 2 * PI_F * (i + 0.5f) / bays, 0.08f, 0.78f, 0.84f, arch);
-    }
-    mesh_set_detail(m, old);
-    ledge(m, cx, cz, r + 0.04f, r - 0.02f, top - 0.1f, top - 0.04f, light);
-    // the parapet ring and the water
-    float pr[] = { r + 0.02f, r + 0.02f, r - 0.14f, r - 0.14f };
-    float ph[] = { 0, 0.12f, 0.12f, 0.02f };
-    shape_lathe(m, cx, top - 0.04f, cz, pr, ph, 4, 28, light, 0);
-    // the deep well inside, darker towards its floor: what is seen without water (which is a moving part)
-    const float floor = 0.13f, deep = top - 0.02f - floor;
-    disc(m, cx, floor, cz, r - 0.13f, 28, PATTERN_COLOR(PATTERN_MASONRY, color_scale(stone, 0.3f)));
-    const int courses = 4;
-    for (int i = 0; i < courses; i++) {
-        float wr[] = { r - 0.14f, r - 0.14f };
-        float wh[] = { deep / courses + (i == courses - 1 ? 0.03f : 0), 0 }; // downwards: it faces the middle
-        shape_lathe(m, cx, floor + deep * i / courses, cz, wr, wh, 2, 28,
-            PATTERN_COLOR(PATTERN_MASONRY, color_scale(stone, 0.36f + 0.12f * i)), 0);
-    }
-    // the blocks of the inlets, from the edge of the land to the inner side of the rim
-    for (int i = 0; i < 4; i++) {
-        // only their tops reach over the rim; below, they end inside its wall
-        const float half = 0.2f, near = 0.003f, far = MODEL_RESERVOIR_INLET, wall = far - 0.026f, base = half + 0.03f;
-        const float lip = MODEL_RESERVOIR_RIM - 0.1f;
-        const float lo = cx - half, hi = cx + half, blo = cx - base, bhi = cx + base;
-        color_t rough = PATTERN_COLOR(PATTERN_MASONRY, color_scale(stone, 1.04f));
-        if (i & 1) {
-            float x0 = i == 1 ? 3 - wall : near, x1 = i == 1 ? 3 - near : wall;
-            mesh_box(m, x0, 0, lo, x1, lip, hi, rough, light);
-            mesh_box(m, i == 1 ? 3 - far : near, lip, lo, i == 1 ? 3 - near : far, MODEL_RESERVOIR_RIM, hi, rough, light);
-            mesh_box(m, x0, 0, blo, x1, 0.14f, bhi, dark, light);
-        } else {
-            float z0 = i == 2 ? 3 - wall : near, z1 = i == 2 ? 3 - near : wall;
-            mesh_box(m, lo, 0, z0, hi, lip, z1, rough, light);
-            mesh_box(m, lo, lip, i == 2 ? 3 - far : near, hi, MODEL_RESERVOIR_RIM, i == 2 ? 3 - near : far, rough, light);
-            mesh_box(m, blo, 0, z0, bhi, 0.14f, z1, dark, light);
-        }
-    }
-    // three iron knobs between each two inlets
-    for (int i = 0; i < 12; i++) {
-        float a = PI_F / 4 + PI_F / 2 * (i / 3) + 0.4f * (i % 3 - 1);
-        mesh_blob(m, cx + cosf(a) * (r - 0.06f), top + 0.12f, cz + sinf(a) * (r - 0.06f), 0.06f, 0.05f, 0.06f,
-            0x46464e);
-    }
-}
-
-/**
  * Fountain as the game draws it: a square stone basin full of water, and a bronze figure on a
  * pedestal in the back corner pouring water into it.
  */
@@ -1960,7 +1875,7 @@ int models_services(mesh *out, const building *b)
         case BUILDING_NATIVE_HUT: native_hut(out, seed); return MODEL_FIXED;
         case BUILDING_NATIVE_MEETING: native_meeting(out, seed); return MODEL_FIXED;
         case BUILDING_NATIVE_CROPS: native_crops(out, seed); return MODEL_FIXED;
-        case BUILDING_RESERVOIR: reservoir(out, seed); return MODEL_FIXED;
+        case BUILDING_RESERVOIR: models_reservoir(out, seed); return MODEL_FIXED;
         case BUILDING_FOUNTAIN: fountain(out, models_fountain_kind(b), seed); return MODEL_FIXED;
         case BUILDING_WELL: well(out, seed); return MODEL_FIXED;
         case BUILDING_BURNING_RUIN: burning_ruin(out, b); return MODEL_ROTATABLE;
@@ -2150,7 +2065,7 @@ void models_services_moving(mesh *out, const building *b, int state, float t)
             break;
         case BUILDING_RESERVOIR:
             if (working) {
-                models_pool(out, 1.5f, MODEL_RESERVOIR_WATER, 1.5f, 1.235f, 11, 36, t, 0x3c5ab0, 0x5878cc);
+                models_pool(out, 1.5f, MODEL_RESERVOIR_WATER, 1.5f, 0.99f, 9, 36, t, 0x3c5ab0, 0x5878cc);
             }
             break;
         case BUILDING_FOUNTAIN:

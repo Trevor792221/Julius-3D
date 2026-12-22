@@ -188,22 +188,6 @@ static void gem(mesh *m, float x, float y, float z, float rx, float ry, color_t 
     }
 }
 
-/** Pile of loose material (grain, ore, clay, sawdust) */
-static void heap(mesh *m, float x, float z, float y, float r, float h, color_t c)
-{
-    float pr[] = { r, r * 0.5f, 0 };
-    float ph[] = { 0, h * 0.68f, h };
-    shape_lathe(m, x, y, z, pr, ph, 3, 7, c, 0);
-}
-
-/** Big storage jar (dolium) or pot */
-static void jar(mesh *m, float x, float z, float y, float h, float r, color_t c)
-{
-    float pr[] = { r * 0.55f, r, r * 0.8f, r * 0.55f };
-    float ph[] = { 0, h * 0.5f, h * 0.88f, h };
-    shape_lathe(m, x, y, z, pr, ph, 4, 5, c, 2);
-}
-
 /** Simpler amphora for stacks of goods */
 static void amphora_small(mesh *m, float x, float z, float y, float h, color_t c)
 {
@@ -235,15 +219,6 @@ static void basket(mesh *m, float x, float z, float y, float r, float h, color_t
     mesh_set_detail(m, old);
 }
 
-static void crate(mesh *m, float x, float z, float y, float s, color_t c)
-{
-    mesh_box_c(m, x, z, s / 2, s / 2, y, y + s, color_scale(c, 0.9f), c);
-    int old = mesh_set_detail(m, 1);
-    color_t band = color_scale(c, 0.68f);
-    mesh_box_c(m, x, z, s / 2 + 0.003f, s / 2 + 0.003f, y + s * 0.42f, y + s * 0.58f, band, band);
-    mesh_set_detail(m, old);
-}
-
 static void barrel(mesh *m, float x, float z, float y, float r, float h, color_t c)
 {
     float pr[] = { r * 0.85f, r, r * 0.85f };
@@ -255,12 +230,6 @@ static void barrel(mesh *m, float x, float z, float y, float r, float h, color_t
     shape_lathe(m, x, y + h * 0.2f, z, hr, hh, 2, 7, color_scale(c, 0.55f), 0);
     shape_lathe(m, x, y + h * 0.73f, z, hr, hh, 2, 7, color_scale(c, 0.55f), 0);
     mesh_set_detail(m, old);
-}
-
-/** Lying log: bark sides and pale cut ends */
-static void log_x(mesh *m, float x0, float x1, float y, float z, float r, color_t bark)
-{
-    tube(m, v3(x0, y, z), v3(x1, y, z), r, r, 6, bark, 0xc8a46e, 0xc8a46e);
 }
 
 /**
@@ -303,110 +272,6 @@ static void lean_to(mesh *m, float x0, float z0, float x1, float z1, float y_hig
     old = mesh_set_detail(m, 1);
     beam(m, v3(ax0, y_low - 0.01f, az0), v3(ax1, y_low - 0.01f, az1), 0.022f, 0.02f, color_scale(wood, 0.85f));
     mesh_set_detail(m, old);
-}
-
-/** Stack of goods of one resource around (x, z), filling about `s` across */
-static void goods(mesh *m, int resource, float x, float z, float y, float s, unsigned int seed)
-{
-    color_t c = resource_color(resource);
-    float q = s * 0.26f;
-    switch (resource) {
-        case RESOURCE_WHEAT:
-            for (int i = 0; i < 4; i++) {
-                sack(m, x + ((i & 1) ? q : -q), z + ((i & 2) ? q : -q), y, s * 0.5f, color_vary(0xcdb27a, seed + i, 0.05f));
-            }
-            break;
-        case RESOURCE_VEGETABLES:
-        case RESOURCE_FRUIT:
-        case RESOURCE_OLIVES:
-        case RESOURCE_VINES:
-            for (int i = 0; i < 4; i++) {
-                basket(m, x + ((i & 1) ? q : -q), z + ((i & 2) ? q : -q), y, s * 0.21f, s * 0.24f,
-                    color_vary(c, seed + i, 0.08f));
-            }
-            break;
-        case RESOURCE_MEAT:
-            jar(m, x - q, z - q, y, s * 0.38f, s * 0.17f, 0x8a5a3a);
-            jar(m, x + q, z + q, y, s * 0.38f, s * 0.17f, 0x7a4e32);
-            crate(m, x + q, z - q, y, s * 0.34f, 0x9a6a4a);
-            crate(m, x - q, z + q, y, s * 0.34f, c);
-            break;
-        case RESOURCE_OIL:
-        {
-            // a big round oil jar
-            float pr[] = { s * 0.14f, s * 0.33f, s * 0.35f, s * 0.2f, s * 0.08f, s * 0.1f };
-            float ph[] = { 0, s * 0.16f, s * 0.32f, s * 0.52f, s * 0.58f, s * 0.63f };
-            shape_lathe(m, x, y, z, pr, ph, 6, 10, color_vary(0x7c7c4c, seed, 0.05f), 2);
-            break;
-        }
-        case RESOURCE_WINE: {
-            color_t clay = 0x7a4a6e; // purple-red wine jars
-            for (int i = 0; i < 3; i++) {
-                float a = 2 * PI_F * (float) i / 3 + 0.5f;
-                amphora_small(m, x + cosf(a) * q * 1.05f, z + sinf(a) * q * 1.05f, y - 0.01f, s * 0.72f,
-                    color_vary(clay, seed + i, 0.06f));
-            }
-            int old = mesh_set_detail(m, 1);
-            mesh_box(m, x - s * 0.45f, y + s * 0.3f, z - s * 0.45f, x - s * 0.42f, y + s * 0.33f, z + s * 0.45f, WOOD, WOOD);
-            mesh_box(m, x + s * 0.42f, y + s * 0.3f, z - s * 0.45f, x + s * 0.45f, y + s * 0.33f, z + s * 0.45f, WOOD, WOOD);
-            mesh_set_detail(m, old);
-            break;
-        }
-        case RESOURCE_IRON:
-            for (int layer = 0; layer < 3; layer++) {
-                for (int i = 0; i < 2; i++) {
-                    float o = (i ? q : -q) * 0.8f;
-                    float yy = y + layer * s * 0.08f;
-                    if (layer & 1) {
-                        mesh_box(m, x + o - s * 0.07f, yy, z - s * 0.3f, x + o + s * 0.07f, yy + s * 0.08f, z + s * 0.3f, 0x55555c, 0x6e6e76);
-                    } else {
-                        mesh_box(m, x - s * 0.3f, yy, z + o - s * 0.07f, x + s * 0.3f, yy + s * 0.08f, z + o + s * 0.07f, 0x55555c, 0x6e6e76);
-                    }
-                }
-            }
-            break;
-        case RESOURCE_TIMBER:
-            log_x(m, x - s * 0.42f, x + s * 0.42f, y + s * 0.09f, z - s * 0.1f, s * 0.09f, color_vary(c, seed, 0.06f));
-            log_x(m, x - s * 0.42f, x + s * 0.42f, y + s * 0.09f, z + s * 0.1f, s * 0.09f, color_vary(c, seed + 1, 0.06f));
-            log_x(m, x - s * 0.4f, x + s * 0.4f, y + s * 0.24f, z, s * 0.09f, color_vary(c, seed + 2, 0.06f));
-            break;
-        case RESOURCE_CLAY:
-            heap(m, x, z, y, s * 0.42f, s * 0.34f, color_vary(0xb07048, seed, 0.05f));
-            lump(m, x + q, y, z + q, s * 0.16f, s * 0.14f, s * 0.14f, color_vary(0xa86a48, seed + 1, 0.06f), seed);
-            break;
-        case RESOURCE_MARBLE:
-            mesh_box_c(m, x - q * 0.5f, z, s * 0.28f, s * 0.36f, y, y + s * 0.3f, MARBLE_SHADE, MARBLE);
-            mesh_box_c(m, x + q * 1.1f, z + q * 0.6f, s * 0.14f, s * 0.18f, y, y + s * 0.22f, MARBLE_SHADE, MARBLE);
-            break;
-        case RESOURCE_WEAPONS:
-            crate(m, x - q, z - q * 0.5f, y, s * 0.36f, 0x7a5a3a);
-            crate(m, x + q, z - q * 0.5f, y, s * 0.3f, 0x6e5034);
-            for (int i = 0; i < 3; i++) {
-                float px = x - q + i * q;
-                beam(m, v3(px, y, z + q * 1.2f), v3(px + 0.01f, y + s * 0.34f, z + q * 0.9f), s * 0.2f, 0.012f,
-                    i == 1 ? 0x96302a : 0x8a2c26);
-                int old = mesh_set_detail(m, 1);
-                gem(m, px + 0.005f, y + s * 0.17f, z + q * 1.03f, 0.012f, 0.012f, GOLD);
-                mesh_set_detail(m, old);
-            }
-            break;
-        case RESOURCE_FURNITURE:
-            mesh_box_c(m, x - q, z - q, s * 0.2f, s * 0.14f, y, y + s * 0.22f, 0x8a5a32, 0x9a6a3a);
-            mesh_box_c(m, x - q, z - q, s * 0.21f, s * 0.15f, y + s * 0.22f, y + s * 0.26f, 0x6e4628, 0x7a5030);
-            mesh_box_c(m, x + q, z + q * 0.3f, s * 0.14f, s * 0.24f, y, y + s * 0.46f, 0x8a5a32, 0x9a6a3a);
-            mesh_box(m, x - s * 0.4f, y + s * 0.14f, z + q * 0.8f, x + s * 0.05f, y + s * 0.18f, z + q * 1.5f, 0x9a6a3a, 0xa87a48);
-            post(m, x - s * 0.36f, z + q * 1.15f, y, y + s * 0.14f, 0.01f, 0x7a5030);
-            post(m, x + s * 0.01f, z + q * 1.15f, y, y + s * 0.14f, 0.01f, 0x7a5030);
-            break;
-        case RESOURCE_POTTERY:
-        default:
-            for (int i = 0; i < 3; i++) {
-                float a = 2 * PI_F * (float) i / 3 + 0.3f;
-                jar(m, x + cosf(a) * q, z + sinf(a) * q, y, s * (0.3f + 0.08f * (i & 1)), s * 0.16f,
-                    color_vary(0xb46e44, seed + i, 0.07f));
-            }
-            break;
-    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1202,99 +1067,6 @@ static void granary(mesh *m, unsigned int seed)
     beam(m, v3(hx, 2.72f, hz), v3(hx - 0.4f, 2.84f, hz - 0.4f), 0.03f, 0.03f, WOOD);
 }
 
-/**
- * Warehouse as the game draws it: an open hall on four rough stone piers under a cross-gabled
- * tiled roof, with a gable and its round vent on every side, goods on the dark stone floor.
- */
-static void warehouse(mesh *m, unsigned int seed)
-{
-    color_t stone = color_vary(0xb4b49a, seed, 0.04f);
-    color_t roof = color_vary(TERRACOTTA, seed + 1, 0.05f);
-    const float e0 = 0.08f, e1 = 0.92f, pier = 0.17f, eave = 1.0f, ridge = 1.36f;
-    // dark stone floor
-    mesh_box(m, INSET, 0, INSET, 1 - INSET, 0.04f, 1 - INSET, STONE_DARK, color_vary(0x56564a, seed + 2, 0.04f));
-    // piers at the corners, a stone beam on each side above the opening
-    for (int i = 0; i < 4; i++) {
-        float x = (i & 1) ? e1 - pier : e0, z = (i & 2) ? e1 - pier : e0;
-        mesh_box(m, x - 0.01f, 0.04f, z - 0.01f, x + pier + 0.01f, 0.12f, z + pier + 0.01f, color_scale(stone, 0.9f),
-            stone);
-        mesh_box(m, x, 0.12f, z, x + pier, eave - 0.12f, z + pier, stone, stone);
-    }
-    mesh_box(m, e0, eave - 0.2f, e0, e1, eave, e0 + 0.12f, stone, stone);
-    mesh_box(m, e0, eave - 0.2f, e1 - 0.12f, e1, eave, e1, stone, stone);
-    mesh_box(m, e0, eave - 0.2f, e0 + 0.12f, e0 + 0.12f, eave, e1 - 0.12f, stone, stone);
-    mesh_box(m, e1 - 0.12f, eave - 0.2f, e0 + 0.12f, e1, eave, e1 - 0.12f, stone, stone);
-    // the dark ceiling with its beams
-    mesh_box(m, e0 + 0.12f, eave - 0.06f, e0 + 0.12f, e1 - 0.12f, eave - 0.04f, e1 - 0.12f, WOOD_DARK, WOOD_DARK);
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 3; i++) {
-        float t = 0.3f + 0.2f * i;
-        mesh_box(m, t - 0.02f, eave - 0.12f, e0 + 0.12f, t + 0.02f, eave - 0.06f, e1 - 0.12f, WOOD, WOOD);
-    }
-    mesh_set_detail(m, old);
-    // two gable roofs crossing: a gable and a round vent on each side
-    const float o = 0.15f;
-    mesh_gable_roof(m, e0 - o, e0 - 0.02f, e1 + o, e1 + 0.02f, eave, ridge - eave, 0, roof, stone);
-    mesh_gable_roof(m, e0 - 0.02f, e0 - o, e1 + 0.02f, e1 + o, eave, ridge - eave, 1, roof, stone);
-    for (int f = 0; f < 4; f++) {
-        shape_face face = (shape_face) f;
-        float x = face == FACE_EAST ? e1 + 0.02f : (face == FACE_WEST ? e0 - 0.02f : 0.5f);
-        float z = face == FACE_SOUTH ? e1 + 0.02f : (face == FACE_NORTH ? e0 - 0.02f : 0.5f);
-        wquad(m, x, z, face, -0.04f, 0.04f, eave + 0.08f, eave + 0.16f, 0.004f, 0x2a241e);
-    }
-    // goods on the floor at the two side corners
-    jar(m, 0.24f, 0.76f, 0.04f, 0.14f, 0.07f, color_vary(0x8a3e22, seed + 3, 0.05f));
-    jar(m, 0.76f, 0.24f, 0.04f, 0.14f, 0.07f, color_vary(0x8a3e22, seed + 4, 0.05f));
-    crate(m, 0.62f, 0.4f, 0.04f, 0.12f, 0x8a6a42);
-}
-
-/** The warehouse's storage space: a big plank pallet on braced sides, with a load of goods per quarter */
-static void warehouse_space(mesh *m, const building *b)
-{
-    unsigned int seed = (unsigned int) b->id;
-    const float lo = 0.03f, hi = 0.97f, top = 0.2f;
-    color_t wood = color_vary(0x8a7458, seed, 0.04f);
-    color_t dark = color_scale(wood, 0.62f);
-    // frame of the sides, the dark inside, the planks on top
-    mesh_box(m, lo + 0.03f, 0, lo + 0.03f, hi - 0.03f, top - 0.025f, hi - 0.03f, 0x2c241c, 0x2c241c);
-    mesh_box(m, lo, top - 0.025f, lo, hi, top, hi, dark, wood);
-    for (int i = 0; i < 4; i++) {
-        float x = (i & 1) ? hi - 0.04f : lo, z = (i & 2) ? hi - 0.04f : lo;
-        mesh_box(m, x, 0, z, x + 0.04f, top - 0.025f, z + 0.04f, dark, dark);
-    }
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 4; i++) {
-        float x = lo + 0.02f, z = lo + 0.02f;
-        // gaps between the planks
-        float t = lo + (hi - lo) * (i + 1) / 5;
-        mesh_box(m, t - 0.004f, top, lo, t + 0.004f, top + 0.003f, hi, dark, dark);
-        // braces on the sides seen from the south and east
-        float s0 = lo + (hi - lo) * i / 4, s1 = lo + (hi - lo) * (i + 1) / 4;
-        beam(m, v3(s0 + 0.02f, 0.01f, hi + 0.005f), v3(s1 - 0.02f, top - 0.03f, hi + 0.005f), 0.016f, 0.01f, dark);
-        beam(m, v3(s1 - 0.02f, 0.01f, hi + 0.005f), v3(s0 + 0.02f, top - 0.03f, hi + 0.005f), 0.016f, 0.01f, dark);
-        beam(m, v3(hi + 0.005f, 0.01f, s0 + 0.02f), v3(hi + 0.005f, top - 0.03f, s1 - 0.02f), 0.01f, 0.016f, dark);
-        beam(m, v3(hi + 0.005f, 0.01f, s1 - 0.02f), v3(hi + 0.005f, top - 0.03f, s0 + 0.02f), 0.01f, 0.016f, dark);
-        (void) x;
-        (void) z;
-    }
-    mesh_set_detail(m, old);
-    int loads = b->loads_stored;
-    int resource = b->subtype.warehouse_resource_id;
-    if (loads <= 0 || resource <= 0) {
-        return;
-    }
-    if (loads > 4) {
-        loads = 4;
-    }
-    // one load of goods per quarter, from the back
-    static const int ORDER[4] = { 0, 1, 2, 3 };
-    for (int i = 0; i < loads; i++) {
-        int q = ORDER[i];
-        float cx = 0.28f + 0.44f * (q & 1), cz = 0.28f + 0.44f * (q >> 1);
-        goods(m, resource, cx, cz, top + 0.003f, 0.62f, seed * 13u + (unsigned int) i);
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Treadwheel, for the cranes of the quarry and the dock
 
@@ -1335,8 +1107,8 @@ int models_industry(mesh *out, const building *b)
             }
             return MODEL_FIXED;
         case BUILDING_GRANARY: granary(out, seed); return MODEL_FIXED;
-        case BUILDING_WAREHOUSE: warehouse(out, seed); return MODEL_FIXED;
-        case BUILDING_WAREHOUSE_SPACE: warehouse_space(out, b); return MODEL_FIXED;
+        case BUILDING_WAREHOUSE: models_warehouse(out, seed); return MODEL_FIXED;
+        case BUILDING_WAREHOUSE_SPACE: models_warehouse_space(out, b->subtype.warehouse_resource_id, b->loads_stored, (unsigned int) b->id); return MODEL_FIXED;
         case BUILDING_SHIPYARD:
         case BUILDING_DOCK:
         case BUILDING_WHARF:
@@ -1382,7 +1154,7 @@ void models_raw_material(mesh *m, int resource, unsigned int seed)
         case RESOURCE_TIMBER:
         case RESOURCE_VINES:
         case RESOURCE_OLIVES:
-            goods(m, resource, x, z, y, 0.62f, seed);
+            models_goods(m, resource, x, y, z, seed);
             break;
         default:
             // blocks of clay, pink and grey
