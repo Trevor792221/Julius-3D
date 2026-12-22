@@ -60,5 +60,8 @@ void models_amphitheater_moving(mesh *m, float t);
 /** Colosseum (5x5), in models_colosseum.c */
 void models_colosseum(mesh *m, unsigned int seed);
 void models_colosseum_moving(mesh *m, float t);
+/** One of the three parts of the hippodrome (5x5 each), in models_hippodrome.c: 0 with the gates, 1 the middle, 2 the curve */
+void models_hippodrome(mesh *m, int part, unsigned int seed);
+void models_hippodrome_moving(mesh *m, int part, float t);
 
 #endif // RENDER3D_MODELS_ARCADES_H

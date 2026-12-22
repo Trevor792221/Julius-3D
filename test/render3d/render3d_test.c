@@ -1437,13 +1437,13 @@ static void farm_growth(building *b)
     }
 }
 
-/** The plot at (px, py) as seen from RENDER3D_LOOK_HOUSE=<yaw in degrees>,<distance>,<pitch in degrees> */
+/** The plot at (px, py) as seen from RENDER3D_LOOK_HOUSE=<yaw in degrees>,<distance>,<pitch in degrees>[,<tiles east>,<tiles south>] */
 static void look_at_plot(const char *dir, const char *name, int px, int py, int size)
 {
-    float at[3] = { -135, 4, 35 };
-    sscanf(getenv("RENDER3D_LOOK_HOUSE"), "%f,%f,%f", &at[0], &at[1], &at[2]);
+    float at[5] = { -135, 4, 35 };
+    sscanf(getenv("RENDER3D_LOOK_HOUSE"), "%f,%f,%f,%f,%f", &at[0], &at[1], &at[2], &at[3], &at[4]);
     camera3d cam;
-    camera3d_init(&cam, px + size / 2.0f, py + size / 2.0f, at[0] * (float) M_PI / 180);
+    camera3d_init(&cam, px + size / 2.0f + at[3], py + size / 2.0f + at[4], at[0] * (float) M_PI / 180);
     cam.distance = at[1] * size;
     cam.orbit_pitch = at[2] * (float) M_PI / 180;
     const int w = 700, h = 520;

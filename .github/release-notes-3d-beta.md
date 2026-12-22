@@ -1,7 +1,8 @@
 ### New in this beta
-- **Colosseum** remodelled: three storeys of open arches with a statue in each, flared ledges on columns, masonry and corbels under the ring of red masts, a columned gallery with a marble roof, two banks of seats with gangways and doors, and a sand arena with trapdoors
+- **Hippodrome** remodelled in all three parts: arcades with pink half columns under a frieze of round shields, two banks of seats all the way round, rubble towers with columned lofts, bowed starting gates with lattice doors, the emperor's box, the judges' stand and the victors' gate; the spina has its obelisk, burning torches and gilded turning cones
 
 ### Also rebuilt from the original art in recent betas
+* **Colosseum** remodelled: three storeys of open arches with a statue in each, flared ledges on columns, masonry and corbels under the ring of red masts, a columned gallery with a marble roof, two banks of seats with gangways and doors, and a sand arena with trapdoors
 * **Theatre and amphitheatre** remodelled: a horseshoe of slate seats before a stage front with columns, red hangings and a scrolled gable; the amphitheatre's raised arena with its plank stage, white marble seats, brick arches you can look into and the ring of columns over the stage
 * **Granary** remodelled: two storeys of ten bays between green marble piers, brick piers below, old clay tiles laid one by one; a crate of grain sacks goes up on its rope under the beam on the roof, and full bays show their sacks
 * **City walls, towers and gatehouses** remodelled: walls are smooth slabs of squared stone, two tiles wide they carry a paved walk with battlements and doors into the towers; plank decks on top, yellow stone arches and open gates below; the guards walk in the middle of the wall
