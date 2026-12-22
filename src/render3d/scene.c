@@ -38,6 +38,7 @@
 #define MAX_BUILDING_TILES 5
 #define DETAIL_DISTANCE 28.0f
 
+static int photo; // SCENE3D_PHOTO_* flags
 static int solo_building; // only this building is shown, with nothing round it (comparing it with its picture)
 #define SHADOW_PIXEL_DISTANCE 24.0f
 
@@ -1276,6 +1277,16 @@ static void add_flat_building(chunk *c, const building *b)
     emit_model(c, m, (float) b->x, base, (float) b->y, 0, size / 2.0f, size / 2.0f, 1, 0, size, 0);
 }
 
+void scene3d_set_photo(int flags)
+{
+    photo = flags;
+}
+
+int scene3d_photo(void)
+{
+    return photo;
+}
+
 void scene3d_set_solo_building(int building_id)
 {
     solo_building = building_id;
@@ -2141,7 +2152,8 @@ static void draw_figure(const figure *f, vec3 eye)
     figure_world_position(f, &x, &y, &z);
     float ex = x - eye.x, ey = y - eye.y, ez = z - eye.z;
     float distance2 = ex * ex + ey * ey + ez * ez;
-    const mesh *model = cached_figure_model(f, pose, distance2 < FIGURE_DETAIL_DISTANCE * FIGURE_DETAIL_DISTANCE);
+    const mesh *model = cached_figure_model(f, pose, photo & SCENE3D_PHOTO_DETAIL ||
+        distance2 < FIGURE_DETAIL_DISTANCE * FIGURE_DETAIL_DISTANCE);
     if (!model || !model->count) {
         return;
     }
@@ -2265,7 +2277,7 @@ static void draw_moving_parts(const building *b, vec3 eye)
         return;
     }
     // looked at closely from far away when alone
-    float distance = solo_building ? 0 : v3_length(v3_sub(v3(x + size / 2, base, z + size / 2), eye)) - size / 2;
+    float distance = solo_building || photo & SCENE3D_PHOTO_DETAIL ? 0 : v3_length(v3_sub(v3(x + size / 2, base, z + size / 2), eye)) - size / 2;
     if (distance > MOTION_FAR_DISTANCE || placed[b->id].turns < 0 ||
         !model_building_motion(b, &motion)) {
         return;
@@ -2464,7 +2476,7 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
             float dx = eye.x < c->box_min.x ? c->box_min.x - eye.x : (eye.x > c->box_max.x ? eye.x - c->box_max.x : 0);
             float dz = eye.z < c->box_min.z ? c->box_min.z - eye.z : (eye.z > c->box_max.z ? eye.z - c->box_max.z : 0);
             float dy = eye.y < c->box_min.y ? c->box_min.y - eye.y : (eye.y > c->box_max.y ? eye.y - c->box_max.y : 0);
-            float distance = sqrtf(dx * dx + dy * dy + dz * dz);
+            float distance = photo & SCENE3D_PHOTO_DETAIL ? 0 : sqrtf(dx * dx + dy * dy + dz * dz);
             if (distance > max_distance) {
                 continue;
             }
@@ -2526,7 +2538,7 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
         // walkers far away are too small to see
         draw_chunk_dynamic(cx, cy, draw_figures && !solo_building && order[i].distance < 70, phase, eye);
     }
-    for (int b = 0; b < border_chunk.batch_count; b++) {
+    for (int b = 0; b < border_chunk.batch_count && !(photo & SCENE3D_PHOTO_MAP_ONLY); b++) {
         const batch *tb = &border_chunk.batches[b];
         r3d_draw_textured(tb->v, tb->count, texture3d_get(tb->key), R3D_TEXTURE_FALLBACK, 0, 0, 0, 0, 0);
     }

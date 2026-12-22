@@ -34,6 +34,7 @@ typedef struct {
     mat4 projection;
     vec3 eye;
     vec3 forward;
+    vec3 focus;         // what the camera looks at
     float fov_y;
     float far_distance;
     float fog_start;

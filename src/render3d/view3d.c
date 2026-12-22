@@ -731,12 +731,14 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
         static int cached_count, cached_x, cached_z, cached_festive;
         static time_millis cached_at;
         float reach = frame->far_distance < 110 ? frame->far_distance : 110;
-        int cx0 = (int) (eye.x - reach), cz0 = (int) (eye.z - reach);
+        // the lights near the camera, or near what it looks at if that is far away
+        vec3 middle = v3_length(v3_sub(frame->focus, eye)) > 110 ? frame->focus : eye;
+        int cx0 = (int) (middle.x - reach), cz0 = (int) (middle.z - reach);
         time_millis now_millis = time_get_millis();
         if (!cached_at || now_millis - cached_at > 1000 || abs(cx0 - cached_x) > 4 || abs(cz0 - cached_z) > 4 ||
             cached_festive != st->festive) {
-            cached_count = scene3d_lights(night.lights, MAX_LIGHTS, cx0 - 4, cz0 - 4, (int) (eye.x + reach) + 4,
-                (int) (eye.z + reach) + 4, st->festive);
+            cached_count = scene3d_lights(night.lights, MAX_LIGHTS, cx0 - 4, cz0 - 4, (int) (middle.x + reach) + 4,
+                (int) (middle.z + reach) + 4, st->festive);
             cached_x = cx0;
             cached_z = cz0;
             cached_festive = st->festive;
@@ -1037,6 +1039,8 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
     }
 }
 
+#define PHOTO_PAPER 0xe9dfc6
+
 void view3d_render(color_t *pixels, int stride, int x, int y, int width, int height,
     const camera3d *camera, camera3d_frame *frame_out)
 {
@@ -1046,7 +1050,16 @@ void view3d_render(color_t *pixels, int stride, int x, int y, int width, int hei
     scene3d_update();
     camera3d_frame frame;
     camera3d_compute(camera, (float) width / height, &frame);
-    draw_sky(pixels, stride, x, y, width, height, &frame);
+    if (scene3d_photo() & SCENE3D_PHOTO_MAP_ONLY) {
+        // the map alone, like a model on paper
+        for (int row = 0; row < height; row++) {
+            for (int col = 0; col < width; col++) {
+                pixels[(y + row) * stride + x + col] = ALPHA_OPAQUE | PHOTO_PAPER;
+            }
+        }
+    } else {
+        draw_sky(pixels, stride, x, y, width, height, &frame);
+    }
     r3d_begin(pixels, stride, x, y, width, height);
     r3d_set_camera(&frame.view, &frame.projection, frame.eye);
     color_t fog = SKY_HORIZON;

@@ -33,6 +33,14 @@ typedef struct {
 /** Sets the overlay to show, or 0 for none. Call before scene3d_update(). */
 void scene3d_set_overlay(const scene3d_overlay *overlay);
 
+/** What a photo changes in the drawing */
+enum {
+    SCENE3D_PHOTO_DETAIL = 1,  /**< all detail at any distance: for a camera that looks from far away */
+    SCENE3D_PHOTO_MAP_ONLY = 2 /**< nothing around the map */
+};
+void scene3d_set_photo(int flags);
+int scene3d_photo(void);
+
 /** Shows only this building and no walkers (0: everything), for comparing a model with its picture */
 void scene3d_set_solo_building(int building_id);
 

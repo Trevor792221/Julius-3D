@@ -59,8 +59,12 @@ void camera3d_compute(const camera3d *c, float aspect, camera3d_frame *frame)
         z_far = c->distance * 3.2f + 50.0f;
         frame->fov_y = orbit_fov > 0 ? orbit_fov : (float) (50.0 * M_PI / 180.0);
         frame->fog_start = c->distance * 1.4f + 15.0f;
+        if (orbit_fov > 0) {
+            z_near = c->distance * 0.5f; // looked at from far away: all of the depth for what is seen
+        }
     }
     frame->eye = eye;
+    frame->focus = target;
     frame->far_distance = z_far;
     frame->view = m4_look_at(eye, target, v3(0, 1, 0));
     frame->projection = m4_perspective(frame->fov_y, aspect > 0.01f ? aspect : 1.0f, z_near, z_far);

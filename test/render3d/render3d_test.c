@@ -651,6 +651,23 @@ static void test_save(const char *file, const char *dir, int width, int height)
         }
         printf("  ruins at %d,%d\n", px, py);
     }
+    if (getenv("RENDER3D_PHOTO")) {
+        // isometric photos: <x>,<y>,<tiles across>[,1 for the map alone], as the 2D game looks at the city. For looking at
+        float px = cx, pz = cz, across = 40;
+        int alone = 0;
+        sscanf(getenv("RENDER3D_PHOTO"), "%f,%f,%f,%d", &px, &pz, &across, &alone);
+        camera3d_init(&camera, px, pz, (float) (-3 * M_PI / 4));
+        camera.distance = 3000;
+        camera.orbit_pitch = (float) (M_PI / 6);
+        camera3d_set_orbit_fov(2 * atanf(across * 1.41421356f / 2 * height / width / camera.distance));
+        scene3d_set_photo(SCENE3D_PHOTO_DETAIL | (alone ? SCENE3D_PHOTO_MAP_ONLY : 0));
+        snprintf(name, sizeof(name), "%s-photo", stem);
+        render(dir, name, &camera, pixels, width, height, &fraction);
+        scene3d_set_photo(0);
+        camera3d_set_orbit_fov(0);
+        free(pixels);
+        return;
+    }
     if (getenv("RENDER3D_CITY")) {
         // where most people live close together, from above and from three sides: for looking at, no checks
         float hx = 0, hz = 0;
