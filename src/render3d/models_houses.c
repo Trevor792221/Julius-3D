@@ -1,8 +1,4 @@
-// Houses: insulae, villas and palaces (the tents, shacks, hovels and casae are in models_huts.c)
-//
-// Every level should look clearly richer than the one below it: apartment blocks with shops and
-// balconies, villas around an atrium and a peristyle, and palaces with porticoes, pools, statues
-// and a domed hall.
+// Houses: villas and palaces (tents, shacks, hovels and casae are in models_huts.c, the insulae in models_insulae.c)
 
 #include "core/image_group.h"
 #include "graphics/image.h"
@@ -18,18 +14,6 @@
 
 static const float FNX[4] = { 0, 1, 0, -1 };
 static const float FNZ[4] = { -1, 0, 1, 0 };
-
-static int pick(unsigned int seed, int n, int count)
-{
-    int i = (int) (rnd(seed, n) * count);
-    return i >= count ? count - 1 : i;
-}
-
-static color_t cloth_color(unsigned int seed, int n)
-{
-    static const color_t COLORS[] = { 0xa83232, 0x3e6a9a, 0xc99a2e, 0x2f7a5a, 0x8a3f7a, 0xd06a2a };
-    return COLORS[pick(seed, n, 6)];
-}
 
 /** Point on a wall: (x, z) on the wall surface, s along the wall, y up, d out of the wall */
 static vec3 fp(int f, float x, float z, float s, float y, float d)
@@ -244,30 +228,9 @@ static void potted_plant(mesh *m, float x, float z, float y, float s, color_t le
     lump(m, x, y + s * 0.75f, z, s * 0.5f, s * 0.4f, s * 0.5f, color_vary(leaf, seed, 0.1f));
 }
 
-/** Laundry hanging on a line between two points */
-static void laundry(mesh *m, vec3 a, vec3 b, unsigned int seed)
-{
-    int old = mesh_set_detail(m, 1);
-    rope(m, a, b);
-    for (int i = 0; i < 3; i++) {
-        float t = 0.22f + i * 0.28f;
-        vec3 p = v3_lerp(a, b, t), q = v3_lerp(a, b, t + 0.14f);
-        float h = 0.05f + 0.025f * rnd(seed, i);
-        color_t c = i == 1 ? 0xe8e2d4 : cloth_color(seed, i + 3);
-        vec3 d = v3_sub(q, p);
-        vec3 n = v3(-d.z, 0, d.x);
-        vec3 mid = v3((p.x + q.x) / 2, p.y - h / 2, (p.z + q.z) / 2);
-        mesh_quad_out(m, p, q, v3(q.x, q.y - h, q.z), v3(p.x, p.y - h, p.z), v3_add(mid, n), c);
-        mesh_quad_out(m, p, q, v3(q.x, q.y - h, q.z), v3(p.x, p.y - h, p.z), v3_sub(mid, n), color_scale(c, 0.85f));
-    }
-    mesh_set_detail(m, old);
-}
-
 // ---------------------------------------------------------------------------------------------
 // The houses as the game draws them, one model for each of the game's pictures
 
-#define HOUSE_GRASS 0x5f7a2c
-#define RUBBLE 0xd2c9b0
 
 /** The picture of the game's house group the house shows (0..5), as the map has it */
 static int house_picture(const building *b, int level)
@@ -294,88 +257,9 @@ static int house_picture(const building *b, int level)
     return b->size >= 2 ? 4 + (level & 1) : (level & 1) * 2;
 }
 
-/** Ring of pale stones round a yard */
-static void stone_ring(mesh *m, float cx, float cz, float rx, float rz, int count, unsigned int seed)
-{
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < count; i++) {
-        float a = 2 * (float) M_PI * i / count;
-        float s = 0.025f + 0.012f * rnd(seed, i);
-        lump(m, cx + cosf(a) * rx, s * 0.5f, cz + sinf(a) * rz, s, s * 0.7f, s, color_vary(RUBBLE, seed + i, 0.06f));
-    }
-    mesh_set_detail(m, old);
-}
-
-static void scattered_stones(mesh *m, const float *xz, int count, unsigned int seed)
-{
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < count; i++) {
-        float s = 0.03f + 0.02f * rnd(seed, i);
-        lump(m, xz[2 * i], s * 0.5f, xz[2 * i + 1], s * 1.2f, s * 0.8f, s, color_vary(RUBBLE, seed + i, 0.08f));
-    }
-    mesh_set_detail(m, old);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Insulae as the game draws them: tall ochre houses with red string courses, crowded together
 
-#define INSULA_PLASTER 0xecd08a
-#define INSULA_BAND 0xa8503a
-#define INSULA_PINK 0xd89a90
-
-/** Ochre plastered block of `storeys` storeys, windows with red arches on the south and east, a tiled roof */
-static void ochre_block(mesh *m, float x0, float z0, float x1, float z1, float h, shape_roof_type roof, float rise,
-    int storeys, int door_face, unsigned int seed)
-{
-    color_t wall = color_vary(INSULA_PLASTER, seed, 0.04f);
-    color_t band = color_vary(INSULA_BAND, seed + 1, 0.05f);
-    mesh_box(m, x0, 0, z0, x1, h, z1, color_scale(wall, 0.96f), wall);
-    float sh = h / storeys;
-    int old = mesh_set_detail(m, 1);
-    for (int k = 1; k < storeys; k++) {
-        float y = sh * k;
-        mesh_box(m, x0 - 0.007f, y - 0.012f, z0 - 0.007f, x1 + 0.007f, y + 0.008f, z1 + 0.007f, band, band);
-    }
-    // stains low down
-    fquad(m, FACE_SOUTH, (x0 + x1) / 2, z1, -(x1 - x0) / 2, (x1 - x0) / 2, 0, 0.05f, 0.002f, color_scale(wall, 0.82f));
-    fquad(m, FACE_EAST, x1, (z0 + z1) / 2, -(z1 - z0) / 2, (z1 - z0) / 2, 0, 0.05f, 0.002f, color_scale(wall, 0.78f));
-    mesh_set_detail(m, old);
-    for (int face = 1; face <= 2; face++) {
-        int f = face == 1 ? FACE_EAST : FACE_SOUTH;
-        float len = f == FACE_EAST ? z1 - z0 : x1 - x0;
-        int n = (int) (len / 0.2f);
-        n = n < 1 ? 1 : n;
-        for (int k = 0; k < storeys; k++) {
-            for (int i = 0; i < n; i++) {
-                if (k == 0 && f == door_face && i == n / 2) {
-                    continue;
-                }
-                if (rnd(seed, k * 13 + i + face * 50) < 0.2f) {
-                    continue;
-                }
-                float t = (i + 0.5f) / n;
-                float wx = f == FACE_EAST ? x1 : x0 + len * t, wz = f == FACE_EAST ? z0 + len * t : z1;
-                float y = sh * k + sh * 0.38f;
-                small_window(m, f, wx, wz, y, 0.04f, 0.075f, wall);
-                old = mesh_set_detail(m, 1);
-                fquad(m, f, wx, wz, -0.035f, 0.035f, y + 0.09f, y + 0.11f, 0.006f, band);
-                mesh_set_detail(m, old);
-            }
-        }
-    }
-    if (door_face == FACE_SOUTH) {
-        door_at(m, FACE_SOUTH, (x0 + x1) / 2, z1, 0, 0.08f, sh * 0.62f, wall, WOOD_DARK, 0);
-    } else if (door_face == FACE_EAST) {
-        door_at(m, FACE_EAST, x1, (z0 + z1) / 2, 0, 0.08f, sh * 0.62f, wall, WOOD_DARK, 0);
-    }
-    if (rise > 0) {
-        shape_roof(m, x0, z0, x1, z1, h, rise, roof, 0.04f, color_vary(0xc8643a, seed + 2, 0.04f), wall);
-    } else {
-        // a flat roof terrace with a parapet
-        mesh_flat(m, x0 + 0.02f, z0 + 0.02f, x1 - 0.02f, z1 - 0.02f, h + 0.002f, color_vary(0xd8ccb0, seed + 3, 0.03f));
-        shape_low_wall(m, x0, z0, x1, z1, h, 0.06f, 0.025f, wall);
-    }
-}
 
 /** Row of dark arches with piers along a face, f at (x, z) and centred there */
 static void arcade_face(mesh *m, int f, float x, float z, float len, float h, int count, color_t pier)
@@ -386,149 +270,6 @@ static void arcade_face(mesh *m, int f, float x, float z, float len, float h, in
         fslab(m, f, x, z, s - 0.025f, s + 0.025f, 0, h * 0.86f, 0.04f, color_scale(pier, 0.9f), pier, 0);
     }
     fslab(m, f, x, z, -len / 2 - 0.02f, len / 2 + 0.02f, h * 0.8f, h, 0.04f, color_scale(pier, 0.9f), pier, 0);
-}
-
-static void pink_paving(mesh *m, float size, unsigned int seed)
-{
-    color_t pink = color_vary(INSULA_PINK, seed, 0.03f);
-    mesh_flat(m, 0.03f, size - 0.18f, size - 0.03f, size - 0.03f, 0.008f, pink);
-    mesh_flat(m, size - 0.18f, 0.03f, size - 0.03f, size - 0.18f, 0.008f, pink);
-}
-
-// a narrow two-storey house: a low tiled eave all round and a long tiled attic on top
-static void rowhouse(mesh *m, float x0, float z0, float x1, float z1, float h, unsigned int seed)
-{
-    ochre_block(m, x0, z0, x1, z1, h, SHAPE_ROOF_HIP, 0.1f, 3, FACE_SOUTH, seed);
-    color_t tile = color_vary(0xc8643a, seed + 3, 0.05f);
-    color_t wall = color_vary(INSULA_PLASTER, seed, 0.04f);
-    float ax0 = x0 + 0.07f, ax1 = x1 - 0.07f, az0 = z0 + 0.04f, az1 = z1 - 0.22f;
-    mesh_box(m, ax0, h, az0, ax1, h + 0.2f, az1, color_scale(wall, 0.95f), wall);
-    shape_roof(m, ax0, az0, ax1, az1, h + 0.2f, 0.07f, SHAPE_ROOF_HIP, 0.03f, tile, wall);
-    int old = mesh_set_detail(m, 1);
-    mesh_box(m, (x0 + x1) / 2 - 0.04f, h + 0.25f, (az0 + az1) / 2 - 0.05f, (x0 + x1) / 2 + 0.04f, h + 0.29f,
-        (az0 + az1) / 2 + 0.05f, 0x4a3a2a, 0x4a3a2a);
-    mesh_set_detail(m, old);
-}
-
-static void insula_house(mesh *m, int level, int pic, unsigned int seed)
-{
-    color_t paving = color_vary(0xd8cca4, seed + 9, 0.03f);
-    if (level <= HOUSE_MEDIUM_INSULA && pic <= 3) {
-        mesh_flat(m, 0.02f, 0.02f, 0.98f, 0.98f, 0.004f, color_vary(HOUSE_GRASS, seed, 0.04f));
-        mesh_flat(m, 0.08f, 0.08f, 0.92f, 0.92f, 0.006f, paving);
-        stone_ring(m, 0.5f, 0.5f, 0.44f, 0.44f, 20, seed);
-        switch (pic) {
-            case 0: ochre_block(m, 0.2f, 0.2f, 0.75f, 0.72f, 0.62f, SHAPE_ROOF_HIP, 0.22f, 2, FACE_SOUTH, seed); break;
-            case 1: ochre_block(m, 0.22f, 0.2f, 0.8f, 0.75f, 0.6f, SHAPE_ROOF_HIP, 0.22f, 2, FACE_EAST, seed); break;
-            case 2: ochre_block(m, 0.22f, 0.22f, 0.75f, 0.75f, 0.8f, SHAPE_ROOF_HIP, 0.24f, 2, FACE_SOUTH, seed); break;
-            default:
-                ochre_block(m, 0.18f, 0.2f, 0.82f, 0.8f, 0.75f, SHAPE_ROOF_GABLE_Z, 0.24f, 2, FACE_SOUTH, seed);
-                // the wooden gallery on the upper floor
-                mesh_box(m, 0.82f, 0.36f, 0.24f, 0.88f, 0.39f, 0.76f, WOOD, WOOD);
-                shape_low_wall(m, 0.82f, 0.24f, 0.88f, 0.76f, 0.39f, 0.06f, 0.012f, WOOD_DARK);
-                jar(m, 0.3f, 0.88f, 0, 0.1f, CLAY);
-                break;
-        }
-        return;
-    }
-    if (level <= HOUSE_MEDIUM_INSULA) {
-        mesh_flat(m, 0.02f, 0.02f, 1.98f, 1.98f, 0.004f, color_vary(HOUSE_GRASS, seed, 0.04f));
-        mesh_flat(m, 0.06f, 0.06f, 1.94f, 1.94f, 0.006f, paving);
-        shape_low_wall(m, 0.05f, 0.05f, 1.95f, 1.95f, 0, 0.04f, 0.03f, 0xe8e0c8);
-        if (pic == 4) {
-            ochre_block(m, 0.3f, 0.25f, 0.85f, 0.8f, 1.0f, SHAPE_ROOF_HIP, 0.24f, 3, FACE_EAST, seed);
-            ochre_block(m, 0.2f, 1.1f, 0.75f, 1.7f, 0.6f, SHAPE_ROOF_HIP, 0.22f, 2, FACE_SOUTH, seed + 1);
-            ochre_block(m, 1.1f, 1.15f, 1.7f, 1.75f, 0.72f, SHAPE_ROOF_HIP, 0.22f, 2, FACE_SOUTH, seed + 2);
-            ochre_block(m, 1.3f, 0.3f, 1.85f, 0.95f, 0.78f, SHAPE_ROOF_HIP, 0.22f, 2, FACE_EAST, seed + 3);
-            laundry(m, v3(0.85f, 0.55f, 0.6f), v3(1.3f, 0.5f, 0.6f), seed);
-        } else {
-            mesh_box(m, 0.1f, 0, 1.05f, 0.9f, 0.32f, 1.9f, color_vary(0xa8a080, seed + 4, 0.04f), color_vary(0xb8b090, seed + 4, 0.04f));
-            fquad(m, FACE_SOUTH, 0.5f, 1.9f, -0.08f, 0.08f, 0, 0.22f, 0.004f, OPENING);
-            ochre_block(m, 0.2f, 0.3f, 0.8f, 0.95f, 0.95f, SHAPE_ROOF_GABLE_Z, 0.26f, 3, FACE_EAST, seed);
-            ochre_block(m, 0.85f, 0.15f, 1.45f, 0.8f, 0.9f, SHAPE_ROOF_HIP, 0.24f, 3, FACE_SOUTH, seed + 1);
-            ochre_block(m, 1.4f, 0.85f, 1.9f, 1.45f, 0.75f, SHAPE_ROOF_HIP, 0.22f, 2, FACE_EAST, seed + 2);
-            ochre_block(m, 0.95f, 1.15f, 1.6f, 1.8f, 0.72f, SHAPE_ROOF_HIP, 0.22f, 2, FACE_SOUTH, seed + 3);
-        }
-        return;
-    }
-    // large and grand insulae: 2x2
-    mesh_flat(m, 0.02f, 0.02f, 1.98f, 1.98f, 0.004f, paving);
-    pink_paving(m, 2, seed);
-    if (level == HOUSE_LARGE_INSULA && pic == 0) {
-        ochre_block(m, 0.75f, 0.25f, 1.3f, 0.9f, 1.1f, SHAPE_ROOF_HIP, 0.28f, 3, 0, seed + 1);
-        ochre_block(m, 0.3f, 1.1f, 0.8f, 1.75f, 0.85f, SHAPE_ROOF_HIP, 0.26f, 2, FACE_SOUTH, seed);
-        ochre_block(m, 1.2f, 0.08f, 1.85f, 1.5f, 0.88f, SHAPE_ROOF_GABLE_Z, 0.26f, 3, FACE_SOUTH, seed + 2);
-        // the balcony with its pink railing on the east side
-        mesh_box(m, 1.85f, 0.56f, 0.4f, 1.95f, 0.59f, 0.95f, INSULA_PINK, INSULA_PINK);
-        shape_low_wall(m, 1.85f, 0.4f, 1.95f, 0.95f, 0.59f, 0.08f, 0.015f, color_vary(INSULA_PINK, seed, 0.05f));
-        potted_plant(m, 1.9f, 0.6f, 0.59f, 0.08f, LEAF, seed);
-        shape_stairs(m, 0.85f, 1.45f, 1.2f, 1.9f, 0, 0.3f, FACE_SOUTH, 5, color_vary(0xe0d8c0, seed + 5, 0.03f));
-        potted_plant(m, 1.0f, 1.05f, 0, 0.14f, LEAF, seed + 1);
-    } else if (level == HOUSE_LARGE_INSULA) {
-        // three narrow row houses with alleys and steps between them
-        rowhouse(m, 0.12f, 0.25f, 0.66f, 1.3f, 1.06f, seed);
-        rowhouse(m, 0.76f, 0.2f, 1.2f, 1.45f, 1.02f, seed + 1);
-        rowhouse(m, 1.3f, 0.12f, 1.9f, 1.72f, 1.0f, seed + 2);
-        shape_stairs(m, 0.66f, 1.3f, 0.76f, 1.62f, 0, 0.16f, FACE_SOUTH, 3, color_vary(0xe0d8c0, seed + 5, 0.03f));
-        shape_stairs(m, 1.18f, 1.42f, 1.3f, 1.75f, 0, 0.16f, FACE_SOUTH, 3, color_vary(0xe0d8c0, seed + 6, 0.03f));
-        static const float RUBBLE_XZ[] = { 0.3f, 1.45f, 0.55f, 1.5f, 0.95f, 1.6f, 1.15f, 1.55f, 1.55f, 1.72f, 1.75f, 1.7f };
-        scattered_stones(m, RUBBLE_XZ, 6, seed + 7);
-        potted_plant(m, 1.25f, 1.7f, 0, 0.12f, LEAF, seed);
-        potted_plant(m, 0.6f, 1.6f, 0, 0.1f, LEAF, seed + 1);
-    } else if (pic == 2) {
-        ochre_block(m, 0.25f, 0.45f, 0.85f, 1.45f, 1.05f, SHAPE_ROOF_HIP, 0.28f, 3, 0, seed);
-        ochre_block(m, 0.95f, 0.15f, 1.65f, 0.75f, 1.08f, SHAPE_ROOF_HIP, 0.28f, 3, 0, seed + 1);
-        ochre_block(m, 0.85f, 0.75f, 1.7f, 1.45f, 0.74f, SHAPE_ROOF_HIP, 0.14f, 2, 0, seed + 2);
-        // roof terrace with a tree between the tall houses
-        mesh_box(m, 0.85f, 0, 0.3f, 0.98f, 0.86f, 0.75f, color_vary(INSULA_PLASTER, seed, 0.04f), color_vary(0xd8ccb0, seed, 0.03f));
-        shape_low_wall(m, 0.6f, 0.75f, 0.98f, 0.85f, 0.86f, 0.07f, 0.015f, INSULA_PINK);
-        little_tree(m, 0.92f, 0.5f, 0.86f, 0.3f, 0.12f, LEAF, seed);
-        // the loggia along the front and the outside stair
-        mesh_box(m, 0.85f, 0, 1.45f, 1.85f, 0.42f, 1.88f, color_vary(INSULA_PLASTER, seed + 3, 0.04f), color_vary(INSULA_PLASTER, seed + 3, 0.04f));
-        arcade_face(m, FACE_SOUTH, 1.35f, 1.88f, 0.96f, 0.42f, 5, color_vary(INSULA_PLASTER, seed + 3, 0.04f));
-        shape_roof(m, 0.85f, 1.45f, 1.85f, 1.92f, 0.42f, 0.12f, SHAPE_ROOF_HIP, 0.03f, color_vary(0xc8643a, seed + 4, 0.04f), INSULA_PLASTER);
-        shape_stairs(m, 0.3f, 1.45f, 0.6f, 1.92f, 0, 0.5f, FACE_SOUTH, 7, color_vary(0xe0d8c0, seed + 5, 0.03f));
-    } else {
-        color_t tile = color_vary(0xc8643a, seed + 3, 0.04f);
-        // the L-shaped hall round the back and east, with a small roof over the atrium inside it
-        ochre_block(m, 0.5f, 0.05f, 1.75f, 0.55f, 1.2f, SHAPE_ROOF_HIP, 0.22f, 3, 0, seed);
-        ochre_block(m, 1.15f, 0.05f, 1.75f, 1.62f, 1.0f, SHAPE_ROOF_FLAT, 0, 3, FACE_EAST, seed + 1);
-        mesh_box(m, 1.15f, 1.0f, 0.55f, 1.75f, 1.2f, 1.05f, color_vary(INSULA_PLASTER, seed + 1, 0.04f), INSULA_PLASTER);
-        shape_roof(m, 1.15f, 0.05f, 1.75f, 1.05f, 1.2f, 0.22f, SHAPE_ROOF_HIP, 0.04f, tile, INSULA_PLASTER);
-        mesh_box(m, 0.62f, 0.9f, 0.55f, 1.15f, 1.02f, 1.02f, INSULA_PLASTER, INSULA_PLASTER);
-        shape_roof(m, 0.62f, 0.55f, 1.15f, 1.02f, 1.02f, 0.2f, SHAPE_ROOF_HIP, 0.03f, tile, INSULA_PLASTER);
-        mesh_flat(m, 0.82f, 0.96f, 0.95f, 1.06f, 1.08f, OPENING);
-        // the arcaded wing: a pink-arched portico below, a loggia above and a roof garden on top
-        color_t wall = color_vary(INSULA_PLASTER, seed + 4, 0.04f);
-        color_t pier = color_vary(0xe8d8b0, seed + 4, 0.03f);
-        color_t pink = color_vary(0xb8706a, seed + 4, 0.05f);
-        mesh_box(m, 0.05f, 0, 0.55f, 1.15f, 1.0f, 1.42f, wall, color_vary(0xd8ccb0, seed + 4, 0.03f));
-        mesh_box(m, 0.05f, 0, 1.42f, 1.15f, 0.004f, 1.75f, pink, pink);
-        fquad(m, FACE_SOUTH, 0.6f, 1.42f, -0.55f, 0.55f, 0, 0.92f, 0.004f, OPENING);
-        for (int i = 0; i < 4; i++) {
-            float x = 0.09f + 0.32f * i;
-            mesh_box(m, x - 0.035f, 0, 1.66f, x + 0.035f, 0.5f, 1.73f, color_scale(pier, 0.85f), pier);
-        }
-        mesh_box(m, 0.05f, 0.5f, 1.42f, 1.15f, 0.6f, 1.75f, color_scale(pink, 0.9f), pink);
-        for (int i = 0; i < 8; i++) {
-            float x = 0.08f + 0.14f * i;
-            mesh_cylinder(m, x, 1.68f, 0.022f, 0.6f, 0.94f, 6, pier, pier);
-        }
-        mesh_box(m, 0.05f, 0.94f, 1.42f, 1.15f, 1.0f, 1.75f, color_scale(wall, 0.92f), wall);
-        shape_low_wall(m, 0.05f, 0.55f, 1.15f, 1.75f, 1.0f, 0.07f, 0.025f, wall);
-        mesh_flat(m, 0.1f, 0.6f, 0.6f, 1.7f, 1.003f, color_vary(0xe8e0cc, seed + 6, 0.03f));
-        little_tree(m, 0.3f, 0.8f, 1.0f, 0.3f, 0.14f, LEAF, seed);
-        little_tree(m, 0.55f, 1.15f, 1.0f, 0.26f, 0.13f, LEAF, seed + 1);
-        potted_plant(m, 0.25f, 1.5f, 1.0f, 0.1f, LEAF, seed + 2);
-        // rocks heaped against the east wall
-        int old = mesh_set_detail(m, 1);
-        for (int i = 0; i < 14; i++) {
-            float z = 0.62f + 0.09f * i, r = 0.06f + 0.035f * rnd(seed, i);
-            float tall = 1.6f - 0.06f * i;
-            lump(m, 1.8f + 0.1f * rnd(seed, i + 20), r * 0.5f, z, r * 1.2f, r * tall, r, color_vary(0xb8a888, seed + i, 0.1f));
-        }
-        mesh_set_detail(m, old);
-    }
 }
 
 #define VILLA_WALL 0xf0e8d8
@@ -972,7 +713,7 @@ static void house(mesh *m, const building *b)
     } else if (level >= HOUSE_SMALL_VILLA) {
         villa_house(m, level, house_picture(b, level), seed);
     } else if (level >= HOUSE_SMALL_INSULA) {
-        insula_house(m, level, house_picture(b, level), seed);
+        models_insula(m, level, house_picture(b, level), seed);
     } else {
         models_small_house(m, level, house_picture(b, level), seed);
     }

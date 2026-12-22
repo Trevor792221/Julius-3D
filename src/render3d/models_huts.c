@@ -7,28 +7,19 @@
 // The homes are built round the origin with their front towards +z, then turned and moved into place (settle).
 // A city has hundreds of these: whatever is small is marked as detail, which is left out from afar.
 
-#include "models_internal.h"
+#include "models_dwellings.h"
 
-#define DARK 0x1c1510
 #define PEBBLE 0xf8efd0
 #define POT_RED 0xb8432c
 #define POLE 0xe2bca4
 #define CREAM 0xf6e6a6
 #define HILL_STONE 0xd6d69c
-#define TURF 0x6b8230
-
-#define THATCHED(c) PATTERN_COLOR(PATTERN_THATCH, c)
-#define ROCKY(c) PATTERN_COLOR(PATTERN_ROCK, c)
-#define PLASTERED(c) PATTERN_COLOR(PATTERN_PLASTER, c)
-#define TILED(c) PATTERN_COLOR(PATTERN_ROOF_TILES, c)
-#define SANDY(c) PATTERN_COLOR(PATTERN_SAND, c)
-#define CLOTH(c) PATTERN_COLOR(PATTERN_CLOTH, c)
 
 // ---------------------------------------------------------------------------------------------
 // Helpers
 
 /** Turns what was added since `first` so that its front (+z) looks along (sin yaw, cos yaw), and moves it to (x, y, z) */
-static void settle(mesh *m, int first, float yaw, float x, float y, float z)
+void settle(mesh *m, int first, float yaw, float x, float y, float z)
 {
     mesh_rotate(m, first, yaw, 0, 0);
     for (int i = first; i < m->count; i++) {
@@ -38,7 +29,8 @@ static void settle(mesh *m, int first, float yaw, float x, float y, float z)
     }
 }
 
-static void disc(mesh *m, float x, float y, float z, float rx, float rz, int n, color_t c, unsigned int seed)
+/** See models_dwellings.h for the helpers without `static`: the insulae use them too */
+void patch(mesh *m, float x, float y, float z, float rx, float rz, int n, color_t c, unsigned int seed)
 {
     for (int i = 0; i < n; i++) {
         float a0 = 2 * (float) M_PI * i / n, a1 = 2 * (float) M_PI * (i + 1) / n;
@@ -49,7 +41,7 @@ static void disc(mesh *m, float x, float y, float z, float rx, float rz, int n, 
 }
 
 /** Rough stone with a flat foot */
-static void rock(mesh *m, float x, float y, float z, float r, float h, color_t c, unsigned int seed)
+void rock(mesh *m, float x, float y, float z, float r, float h, color_t c, unsigned int seed)
 {
     vec3 lo[5], hi[5], in = v3(x, y + h * 0.3f, z);
     float turn = 6.28f * rnd(seed, 0);
@@ -67,7 +59,7 @@ static void rock(mesh *m, float x, float y, float z, float r, float h, color_t c
 }
 
 /** Boulders at the (x, z) pairs, pale as in the game's pictures */
-static void boulders(mesh *m, const float *xz, int count, float y, unsigned int seed)
+void boulders(mesh *m, const float *xz, int count, float y, unsigned int seed)
 {
     int old = mesh_set_detail(m, 1);
     for (int i = 0; i < count; i++) {
@@ -78,7 +70,7 @@ static void boulders(mesh *m, const float *xz, int count, float y, unsigned int 
 }
 
 /** Red clay jars at the (x, z) pairs, every other one with a wide mouth */
-static void jars(mesh *m, const float *xz, int count, float y, unsigned int seed)
+void jars(mesh *m, const float *xz, int count, float y, unsigned int seed)
 {
     int old = mesh_set_detail(m, 1);
     for (int i = 0; i < count; i++) {
@@ -86,7 +78,7 @@ static void jars(mesh *m, const float *xz, int count, float y, unsigned int seed
         float r[] = { h * 0.2f, h * 0.36f, h * 0.3f, h * 0.15f, h * 0.24f };
         float hh[] = { 0, h * 0.4f, h * 0.65f, h * 0.84f, h };
         shape_lathe(m, xz[2 * i], y, xz[2 * i + 1], r, hh, 5, 7, color_vary(POT_RED, seed + (unsigned int) i, 0.08f), 0);
-        disc(m, xz[2 * i], y + h * 0.97f, xz[2 * i + 1], h * 0.24f, h * 0.24f, 6, DARK, seed);
+        patch(m, xz[2 * i], y + h * 0.97f, xz[2 * i + 1], h * 0.24f, h * 0.24f, 6, DARK, seed);
     }
     mesh_set_detail(m, old);
 }
@@ -133,7 +125,7 @@ static void pebble_line(mesh *m, const float (*pt)[2], int count, float width, u
  * Knoll: `steps` rough courses of stone (or slopes of earth, if stepped is 0) up to a flat top at height h. The top is
  * `top` times as wide as the foot. Tufts of grass grow on it.
  */
-static void knoll(mesh *m, float cx, float cz, float rx, float rz, float h, float top, int steps, int stepped, color_t stone,
+void knoll(mesh *m, float cx, float cz, float rx, float rz, float h, float top, int steps, int stepped, color_t stone,
     color_t cap, unsigned int seed)
 {
     enum { N = 26 };
@@ -188,13 +180,13 @@ static void knoll(mesh *m, float cx, float cz, float rx, float rz, float h, floa
 }
 
 /** Worn ground in two tones */
-static void worn(mesh *m, float x, float z, float rx, float rz, color_t c, unsigned int seed)
+void worn(mesh *m, float x, float z, float rx, float rz, color_t c, unsigned int seed)
 {
-    disc(m, x, 0.004f, z, rx, rz, 11, SANDY(color_vary(c, seed, 0.04f)), seed);
+    patch(m, x, 0.004f, z, rx, rz, 11, SANDY(color_vary(c, seed, 0.04f)), seed);
     int old = mesh_set_detail(m, 1);
     for (int i = 0; i < 4; i++) {
         float a = 6.283f * rnd(seed + 1, i), f = 0.6f * rnd(seed + 2, i);
-        disc(m, x + cosf(a) * rx * f, 0.0055f + 0.0004f * i, z + sinf(a) * rz * f, rx * 0.34f, rz * 0.3f, 8,
+        patch(m, x + cosf(a) * rx * f, 0.0055f + 0.0004f * i, z + sinf(a) * rz * f, rx * 0.34f, rz * 0.3f, 8,
             SANDY(color_scale(c, i & 1 ? 0.86f : 1.1f)), seed + (unsigned int) i);
     }
     mesh_set_detail(m, old);
@@ -288,9 +280,6 @@ static void tent(mesh *m, const tent_type *t, float x, float y, float z, float y
     settle(m, first, yaw, x, y, z);
 }
 
-#define EAST ((float) M_PI / 2)
-#define DIAGONAL ((float) M_PI / 4)
-
 static void tents(mesh *m, int pic, unsigned int seed)
 {
     switch (pic) {
@@ -359,8 +348,8 @@ static void tents(mesh *m, int pic, unsigned int seed)
             static const float POTS[] = { 0.13f, 1.18f, 0.2f, 1.2f, 0.8f, 0.76f, 0.9f, 0.62f, 1.56f, 0.06f, 1.84f, 0.6f, 1.6f, 1.93f, 1.9f, 1.34f, 1.7f, 1.95f };
             worn(m, 1.0f, 0.9f, 0.5f, 0.34f, 0xb0a474, seed);
             // hay
-            disc(m, 0.6f, 0.012f, 1.52f, 0.16f, 0.15f, 9, THATCHED(0xd8cc5c), seed + 6);
-            disc(m, 1.58f, 0.012f, 0.8f, 0.14f, 0.13f, 9, THATCHED(0xe0d88c), seed + 7);
+            patch(m, 0.6f, 0.012f, 1.52f, 0.16f, 0.15f, 9, THATCHED(0xd8cc5c), seed + 6);
+            patch(m, 1.58f, 0.012f, 0.8f, 0.14f, 0.13f, 9, THATCHED(0xe0d88c), seed + 7);
             tent(m, &GREY, 0.42f, 0, 0.52f, 0.5f, seed);
             tent(m, &ROSE, 0.88f, 0, 1.22f, EAST + 0.45f, seed + 1);
             tent(m, &LIGHT, 1.22f, 0, 0.44f, EAST - 0.1f, seed + 2);
@@ -448,7 +437,7 @@ static void shack(mesh *m, float x, float y, float z, float yaw, float w, float 
 }
 
 /** A line with washing between two posts */
-static void washing(mesh *m, float x0, float z0, float x1, float z1, float h, unsigned int seed)
+void washing(mesh *m, float x0, float z0, float x1, float z1, float h, unsigned int seed)
 {
     static const color_t CLOTHS[5] = { 0xf0cc20, 0xf4ecb0, 0xf0c81c, 0x2c62dc, 0xe8e2d0 };
     decor_beam(m, v3(x0, 0, z0), v3(x0, h + 0.03f, z0), 0.011f, 0xc49c80);
@@ -588,7 +577,7 @@ static void hovel(mesh *m, float x, float y, float z, float yaw, float w, float 
     mesh_set_detail(m, old);
     if (door) {
         mesh_quad_out(m, v3(-0.07f, 0, hl + 0.006f), v3(0.07f, 0, hl + 0.006f), v3(0.07f, wall, hl + 0.006f), v3(-0.07f, wall, hl + 0.006f), v3(0, 0, 0), DARK);
-        disc(m, 0, 0.005f, hl + 0.09f, 0.12f, 0.08f, 8, SANDY(0xe8c89c), seed);
+        patch(m, 0, 0.005f, hl + 0.09f, 0.12f, 0.08f, 8, SANDY(0xe8c89c), seed);
     }
     // the loaf
     enum { SIDES = 30, RINGS = 7 };
@@ -742,7 +731,7 @@ typedef struct {
     char kind; // d = door, w = window, a = tall arched window
 } opening;
 
-static void on_wall(mesh *m, int face, float hw, float hl, float s, float half, float y0, float y1, float d, color_t c)
+void on_wall(mesh *m, int face, float hw, float hl, float s, float half, float y0, float y1, float d, color_t c)
 {
     vec3 p[4];
     for (int i = 0; i < 4; i++) {
@@ -807,7 +796,7 @@ static void cottage(mesh *m, float x, float y, float z, float yaw, float w, floa
 }
 
 /** Low kerb of dressed white stone along the points */
-static void kerb(mesh *m, const float (*pt)[2], int count, float width, float h, color_t c, unsigned int seed)
+void kerb(mesh *m, const float (*pt)[2], int count, float width, float h, color_t c, unsigned int seed)
 {
     for (int k = 0; k + 1 < count; k++) {
         float dx = pt[k + 1][0] - pt[k][0], dz = pt[k + 1][1] - pt[k][1], len = sqrtf(dx * dx + dz * dz);
@@ -919,7 +908,7 @@ static void casae(mesh *m, int pic, unsigned int seed)
                     seed + (unsigned int) i);
             }
             mesh_set_detail(m, old);
-            disc(m, 1.0f, 0.007f, 1.08f, 0.44f, 0.26f, 12, ROCKY(0x9a987c), seed);
+            patch(m, 1.0f, 0.007f, 1.08f, 0.44f, 0.26f, 12, ROCKY(0x9a987c), seed);
             // the red base of the back house
             mesh_box(m, 0.1f, 0, 0.28f, 0.92f, 0.11f, 0.8f, PLASTERED(0x9c5a48), PLASTERED(0xb87c64));
             cottage(m, 0.51f, 0.11f, 0.53f, 0, 0.78f, 0.46f, 0.35f, SHAPE_ROOF_GABLE_X, 0.2f, LIGHT, A, 7, seed);

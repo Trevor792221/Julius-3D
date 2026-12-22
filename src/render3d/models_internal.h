@@ -119,6 +119,8 @@ int models_services(mesh *out, const building *b);
 
 /** Tents, shacks, hovels and casae (models_huts.c): house level 0 to 7, picture 0 to 5 of the game's group for it */
 void models_small_house(mesh *m, int level, int picture, unsigned int seed);
+/** Insulae (models_insulae.c): house level 8 to 11 */
+void models_insula(mesh *m, int level, int picture, unsigned int seed);
 
 /** Builders of the moving parts of each group, see model_building_moving() */
 void models_religion_moving(mesh *out, const building *b, int state, float t);
