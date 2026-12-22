@@ -295,125 +295,6 @@ static void small_person(mesh *m, float x, float z, float y, float h, color_t tu
     shape_lathe(m, x, y + h * 0.72f, z, hr, hh, 3, 5, SKIN, 0);
 }
 
-/** Flat strip on a wall through `count` points (s, y): w wide in the wall's plane, d out of it */
-static void wribbon(mesh *m, float x, float z, int face, const float (*pt)[2], int count, float w, float d, color_t c)
-{
-    for (int i = 0; i + 1 < count; i++) {
-        float ds = pt[i + 1][0] - pt[i][0], dy = pt[i + 1][1] - pt[i][1];
-        float l = sqrtf(ds * ds + dy * dy);
-        if (l < 0.0001f) {
-            continue;
-        }
-        float ns = -dy / l * w / 2, ny = ds / l * w / 2;
-        mesh_quad_out(m, wpt(x, z, face, pt[i][0] + ns, pt[i][1] + ny, d), wpt(x, z, face, pt[i][0] - ns, pt[i][1] - ny, d),
-            wpt(x, z, face, pt[i + 1][0] - ns, pt[i + 1][1] - ny, d), wpt(x, z, face, pt[i + 1][0] + ns, pt[i + 1][1] + ny, d),
-            wpt(x, z, face, pt[i][0], pt[i][1], d - 1), c);
-    }
-}
-
-/** One tendril: from (s, y) it curls inwards round a flower, r its radius; turn: 1 or -1, flip: 1 = up, -1 = down */
-static void tendril(mesh *m, float x, float z, int face, float s, float y, float r, float turn, float flip, float d, color_t c)
-{
-    float pt[10][2];
-    for (int i = 0; i < 10; i++) {
-        float a = PI_F - 1.55f * PI_F * i / 9, q = r * (1 - 0.055f * i);
-        pt[i][0] = s + turn * q * cosf(a);
-        pt[i][1] = y + flip * q * sinf(a);
-    }
-    wribbon(m, x, z, face, (const float (*)[2]) pt, 10, r * 0.3f, d, c);
-    wquad(m, x, z, face, s - r * 0.24f, s + r * 0.24f, y - r * 0.24f, y + r * 0.24f, d, c);
-}
-
-/** A band of carved tendrils on a wall, from s0 to s1 and y0 to y1: a panel of a darker stone, the carving on it */
-static void carved_band(mesh *m, float x, float z, int face, float s0, float s1, float y0, float y1, color_t panel, color_t relief)
-{
-    wquad(m, x, z, face, s0, s1, y0, y1, 0.004f, panel);
-    int old = mesh_set_detail(m, 1);
-    float h = y1 - y0, r = h * 0.29f, ym = (y0 + y1) / 2;
-    int n = (int) ((s1 - s0) / (h * 0.86f) + 0.5f);
-    if (n < 1) {
-        n = 1;
-    }
-    float step = (s1 - s0) / n;
-    // a stem that winds along the band
-    enum { STEM_POINTS = 7 };
-    for (int i = 0; i < n; i++) {
-        float flip = (i & 1) ? -1.0f : 1.0f, s = s0 + step * i;
-        float pt[STEM_POINTS][2];
-        for (int k = 0; k < STEM_POINTS; k++) {
-            float t = (float) k / (STEM_POINTS - 1);
-            pt[k][0] = s + step * t;
-            pt[k][1] = ym + flip * h * 0.4f * sinf(PI_F * t);
-        }
-        wribbon(m, x, z, face, (const float (*)[2]) pt, STEM_POINTS, h * 0.085f, 0.008f, relief);
-        // in each bend a tendril that curls round a flower, and two leaves outside it
-        tendril(m, x, z, face, s + step * 0.52f, ym - flip * h * 0.06f, r, 1, flip, 0.01f, relief);
-        for (int side = -1; side <= 1; side += 2) {
-            float e = s + step * (0.5f + 0.42f * side), tip = e + side * step * 0.02f, w = h * 0.075f;
-            vec3 in = wpt(x, z, face, e, ym, -1);
-            mesh_quad_out(m, wpt(x, z, face, e, ym + flip * h * 0.12f, 0.009f), wpt(x, z, face, e - w, ym + flip * h * 0.28f, 0.009f),
-                wpt(x, z, face, tip, ym + flip * h * 0.44f, 0.009f), wpt(x, z, face, e + w, ym + flip * h * 0.28f, 0.009f), in, relief);
-        }
-    }
-    color_t edge = color_scale(relief, 0.96f);
-    wbox(m, x, z, face, s0, s1, y1, y1 + 0.014f, 0, 0.014f, edge, edge);
-    wbox(m, x, z, face, s0, s1, y0 - 0.014f, y0, 0, 0.014f, edge, edge);
-    mesh_set_detail(m, old);
-}
-
-/** Moulding round an arched opening: from y0 up to its springing, round it with radius r and down again; w wide */
-static void arch_frame(mesh *m, float x, float z, int face, float s, float y0, float spring, float r, float w, float d, color_t c)
-{
-    enum { ARC = 11 };
-    int old = mesh_set_detail(m, 1);
-    float pt[ARC + 2][2];
-    pt[0][0] = s - r;
-    pt[0][1] = y0;
-    for (int i = 0; i < ARC; i++) {
-        float a = PI_F - PI_F * i / (ARC - 1);
-        pt[i + 1][0] = s + r * cosf(a);
-        pt[i + 1][1] = spring + r * sinf(a);
-    }
-    pt[ARC + 1][0] = s + r;
-    pt[ARC + 1][1] = y0;
-    wribbon(m, x, z, face, (const float (*)[2]) pt, ARC + 2, w, d, c);
-    mesh_set_detail(m, old);
-}
-
-/** Lines of writing on a wall, in words of different lengths */
-static void writing(mesh *m, float x, float z, int face, float s0, float s1, float y0, float y1, int rows, float height, float d,
-    color_t ink, unsigned int seed)
-{
-    for (int row = 0; row < rows; row++) {
-        float y = y1 - height - (y1 - y0 - height) * row / (rows > 1 ? rows - 1 : 1), s = s0;
-        for (int k = 0; s < s1 - 0.01f; k++) {
-            float e = fminf(s + 0.03f + 0.05f * rnd(seed + row * 13u, k), s1);
-            wquad(m, x, z, face, s, e, y, y + height, d, ink);
-            s = e + 0.018f;
-        }
-    }
-}
-
-/** A great unrolled scroll that stands on a roof, seen from both sides; (x, y, z) the middle of its lower edge */
-static void great_scroll(mesh *m, float x, float y, float z, float w, float h, color_t gold)
-{
-    const color_t paper = 0xe4c696, ink = 0x3a2a1c;
-    const float hw = w / 2, r = 0.032f, d = 0.014f;
-    box_faces(m, x - hw + 0.015f, y + r, z - d, x + hw - 0.015f, y + h - r, z + d, paper, paper, FACES_ALL);
-    for (int i = 0; i < 2; i++) {
-        float cy = i ? y + h - r : y + r;
-        hcyl(m, 0, x - hw, x + hw, cy, z + 0.008f, r, 10, color_scale(paper, 1.06f), color_scale(paper, 0.8f));
-        hcyl(m, 0, x - hw - 0.03f, x + hw + 0.03f, cy, z + 0.008f, 0.011f, 6, gold, gold);
-    }
-    int old = mesh_set_detail(m, 1);
-    for (int side = 0; side < 2; side++) {
-        int face = side ? FACE_NORTH : FACE_SOUTH;
-        writing(m, x, side ? z - d : z + d, face, -hw + 0.05f, hw - 0.045f, y + r * 2 + 0.02f, y + h - r * 2 - 0.02f, 4, 0.022f, 0.003f,
-            ink, 977u);
-    }
-    mesh_set_detail(m, old);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Colours
 
@@ -701,7 +582,7 @@ static void school(mesh *m, unsigned int seed)
             color_t c = face == FACE_SOUTH ? plaster : OPENING;
             wquad(m, x, z, face, s - w, s + w, yp + 0.02f, spring, 0.004f, c);
             whalf_disc(m, x, z, face, s, spring, w, 0.004f, 8, c);
-            arch_frame(m, x, z, face, s, yp, spring, w + 0.012f, 0.026f, 0.014f, shade);
+            decor_arch_frame(m, x, z, face, s, yp, spring, w + 0.012f, 0.026f, 0.014f, shade);
             wbox(m, x, z, face, s - 0.016f, s + 0.016f, spring + w, spring + w + 0.05f, 0, 0.022f, marble, marble);
             vec3 p = wpt(x, z, face, s, 0, 0);
             win(m, p.x, p.z, ya + 0.12f, 0.055f, 0.1f, face, 0, marble, 0);
@@ -729,7 +610,7 @@ static void school(mesh *m, unsigned int seed)
     const float ws = (ux0 + ux1) / 2, wy = yt + 0.1f;
     wquad(m, ws, uz1, FACE_SOUTH, -0.16f, 0.16f, wy - 0.05f, wy + 0.01f, 0.004f, OPENING);
     whalf_disc(m, ws, uz1, FACE_SOUTH, 0, wy + 0.01f, 0.16f, 0.004f, 10, OPENING);
-    arch_frame(m, ws, uz1, FACE_SOUTH, 0, wy - 0.05f, wy + 0.01f, 0.17f, 0.024f, 0.014f, shade);
+    decor_arch_frame(m, ws, uz1, FACE_SOUTH, 0, wy - 0.05f, wy + 0.01f, 0.17f, 0.024f, 0.014f, shade);
     for (int i = -1; i <= 1; i += 2) {
         wbox(m, ws, uz1, FACE_SOUTH, i * 0.055f - 0.016f, i * 0.055f + 0.016f, wy - 0.05f, wy + 0.15f, 0, 0.014f, plaster, plaster);
     }
@@ -783,7 +664,7 @@ static void school(mesh *m, unsigned int seed)
     wbox(m, 0.29f, wz1, FACE_SOUTH, -0.175f, 0.175f, 0.25f, 0.5f, 0, 0.02f, shade, marble);
     wquad(m, 0.29f, wz1, FACE_SOUTH, -0.15f, 0.15f, 0.272f, 0.478f, 0.022f, plaster);
     old = mesh_set_detail(m, 1);
-    writing(m, 0.29f, wz1, FACE_SOUTH, -0.135f, 0.135f, 0.285f, 0.465f, 4, 0.026f, 0.025f, 0x6a7096, seed);
+    decor_writing(m, 0.29f, wz1, FACE_SOUTH, -0.135f, 0.135f, 0.285f, 0.465f, 4, 0.026f, 0.025f, 0x6a7096, seed);
     mesh_set_detail(m, old);
     for (int i = 0; i < 2; i++) {
         float x = i ? 0.29f : 0.07f, w = i ? 0.2f : 0.13f;
@@ -803,17 +684,17 @@ static void school(mesh *m, unsigned int seed)
     door(m, pm, 1.49f, y0, 0.19f, 0.27f, FACE_SOUTH, 1, lavender, OPENING);
     box_faces(m, px0, y0, pz0, px1, 0.4f, 1.49f, lavender, lavender, FACES_SOUTH);
     box_faces(m, px0, 0.4f, pz0, px1, pt, pz1, lavender, lavender, FACES_ALL);
-    arch_frame(m, pm, pz1, FACE_SOUTH, 0, y0, 0.4f - open - fmaxf(0.03f, (0.4f - y0) * 0.12f), open + 0.012f, 0.026f, 0.01f, marble);
+    decor_arch_frame(m, pm, pz1, FACE_SOUTH, 0, y0, 0.4f - open - fmaxf(0.03f, (0.4f - y0) * 0.12f), open + 0.012f, 0.026f, 0.01f, marble);
     for (int face = 1; face < 4; face++) {
         float x = face == FACE_SOUTH ? pm : (face == FACE_EAST ? px1 : px0), z = face == FACE_SOUTH ? pz1 : (pz0 + pz1) / 2;
         float half = face == FACE_SOUTH ? (px1 - px0) / 2 : (pz1 - pz0) / 2;
         wbox(m, x, z, face, -half - 0.014f, half + 0.014f, 0.4f, 0.425f, 0, 0.018f, gold, gold);
-        carved_band(m, x, z, face, -half + 0.03f, half - 0.03f, 0.465f, pt - 0.04f, color_scale(lavender, 0.8f), color_scale(lavender, 1.08f));
+        decor_carved_band(m, x, z, face, -half + 0.03f, half - 0.03f, 0.465f, pt - 0.04f, color_scale(lavender, 0.8f), color_scale(lavender, 1.08f));
     }
     box_faces(m, px0 - 0.03f, pt, pz0, px1 + 0.03f, pt + 0.02f, pz1 + 0.03f, shade, marble, FACES_ALL);
     mesh_box(m, px0 - 0.055f, pt + 0.02f, pz0, px1 + 0.055f, pt + 0.05f, pz1 + 0.055f, marble, marble);
     box_faces(m, px0 + 0.02f, pt + 0.05f, pz0 + 0.02f, px1 - 0.02f, pt + 0.075f, pz1 - 0.05f, shade, marble, FACES_ALL | TOP_FACE);
-    great_scroll(m, pm - 0.03f, pt + 0.07f, 1.6f, 0.38f, 0.4f, gold);
+    decor_scroll(m, pm - 0.03f, pt + 0.07f, 1.6f, 0.38f, 0.4f, gold);
 
     // the flower bed: a low carved wall, earth, ferns and a small palm; a stone ball and a potted plant beside it
     const float bx0 = 1.14f, bx1 = 1.9f, bz0 = 1.6f, bz1 = 1.87f, bh = 0.17f;
@@ -865,7 +746,7 @@ static void academy_wall(mesh *m, float x, float z, int face, float s0, float s1
     wbox(m, x, z, face, s0, s1, y0, ACADEMY_WALL, -t, 0, c->marble, c->marble);
     wquad(m, x, z, (face + 2) & 3, -s1, -s0, y0, ACADEMY_WALL, t, c->shade);
     wbox(m, x, z, face, s0 - 0.02f, s1 + 0.02f, y0, y0 + 0.07f, -0.02f, 0.022f, c->shade, c->marble);
-    carved_band(m, x, z, face, s0 + 0.03f, s1 - 0.03f, y0 + 0.11f, ACADEMY_WALL - 0.06f, c->panel, c->relief);
+    decor_carved_band(m, x, z, face, s0 + 0.03f, s1 - 0.03f, y0 + 0.11f, ACADEMY_WALL - 0.06f, c->panel, c->relief);
     // the coping stands out on both sides
     vec3 a = wpt(x, z, face, s0 - 0.02f, 0, -t - 0.02f), b = wpt(x, z, face, s1 + 0.02f, 0, 0.024f);
     box_faces(m, fminf(a.x, b.x), ACADEMY_WALL - 0.012f, fminf(a.z, b.z), fmaxf(a.x, b.x), ACADEMY_WALL + 0.034f, fmaxf(a.z, b.z),
@@ -883,7 +764,7 @@ static void academy_gate(mesh *m, float cx, float cz, const academy_stone *c)
         float half = front ? hx : hz;
         vec3 n = face_n(face);
         float x = cx + n.x * hx, z = cz + n.z * hz;
-        carved_band(m, x, z, face, -half + 0.03f, half - 0.03f, y1 + 0.05f, y2 - 0.035f, c->panel, c->relief);
+        decor_carved_band(m, x, z, face, -half + 0.03f, half - 0.03f, y1 + 0.05f, y2 - 0.035f, c->panel, c->relief);
         // two gilded bands: under the carving, and where the arch springs
         wbox(m, x, z, face, -half - 0.012f, half + 0.012f, y1, y1 + 0.026f, 0, 0.018f, c->gold, c->gold);
         if (front) {
@@ -896,7 +777,7 @@ static void academy_gate(mesh *m, float cx, float cz, const academy_stone *c)
         if (front) {
             wbox(m, x, z, face, open + 0.03f, half, y0, y0 + 0.06f, 0, 0.016f, c->shade, c->marble);
             float spring = y1 - open - fmaxf(0.03f, (y1 - y0) * 0.12f);
-            arch_frame(m, x, z, face, 0, y0, spring, open + 0.012f, 0.03f, 0.008f, c->shade);
+            decor_arch_frame(m, x, z, face, 0, y0, spring, open + 0.012f, 0.03f, 0.008f, c->shade);
             int old = mesh_set_detail(m, 1);
             wbox(m, x, z, face, -0.025f, 0.025f, spring + open - 0.005f, y1, 0, 0.02f, c->marble, c->marble);
             mesh_set_detail(m, old);
@@ -928,32 +809,6 @@ static void academy_gate(mesh *m, float cx, float cz, const academy_stone *c)
     float hx0 = fminf(j.hand_l.x, j.hand_r.x) - 0.02f, hx1 = fmaxf(j.hand_l.x, j.hand_r.x) + 0.02f;
     beam(m, v3(hx0, hy, hz2 + 0.012f), v3(hx1, hy, hz2 + 0.012f), 0.014f, 0xe0b048);
     beam(m, v3(hx0, hy + 0.03f, hz2 - 0.018f), v3(hx1, hy + 0.03f, hz2 - 0.018f), 0.014f, 0xe0b048);
-}
-
-/** Dish of a sundial that leans back to the sky, on a marble foot */
-static void sundial(mesh *m, float x, float z, float y, float r, const academy_stone *c)
-{
-    const int segments = 16;
-    vec3 n = v3_normalize(v3(0.1f, 0.78f, 0.6f)), u = v3_normalize(v3_cross(v3(0, 1, 0), n)), v = v3_cross(n, u);
-    vec3 centre = v3(x, y + r * 0.72f, z);
-    mesh_box_c(m, x, z - r * 0.15f, r * 0.62f, r * 0.5f, y, y + r * 0.42f, c->shade, c->marble);
-#define DIAL(a, q, d) v3_add(centre, v3_add(v3_scale(n, (d)), v3_add(v3_scale(u, (q) * cosf(a)), v3_scale(v, (q) * sinf(a)))))
-    for (int i = 0; i < segments; i++) {
-        float a0 = 2 * PI_F * i / segments, a1 = 2 * PI_F * (i + 1) / segments;
-        vec3 under = v3_sub(centre, v3_scale(n, 0.5f));
-        mesh_quad_out(m, DIAL(a0, r * 0.7f, -0.045f), DIAL(a1, r * 0.7f, -0.045f), DIAL(a1, r, 0), DIAL(a0, r, 0), centre, c->shade);
-        mesh_quad_out(m, DIAL(a0, r, 0), DIAL(a1, r, 0), DIAL(a1, r * 0.78f, 0.004f), DIAL(a0, r * 0.78f, 0.004f), under, c->marble);
-        mesh_tri_out(m, centre, DIAL(a0, r * 0.78f, -0.004f), DIAL(a1, r * 0.78f, -0.004f), under, 0xe8b880);
-    }
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 7; i++) {
-        float a = PI_F * (0.1f + 0.8f * i / 6) + PI_F, w = 0.05f;
-        mesh_tri_out(m, DIAL(a, r * 0.2f, 0.003f), DIAL(a - w, r * 0.72f, 0.003f), DIAL(a + w, r * 0.72f, 0.003f),
-            v3_sub(centre, n), 0x8a5a34);
-    }
-    beam(m, centre, v3_add(centre, v3_scale(n, r * 0.7f)), 0.006f, 0x5a4a30);
-    mesh_set_detail(m, old);
-#undef DIAL
 }
 
 /**
@@ -993,7 +848,7 @@ static void academy(mesh *m, unsigned int seed)
     box_faces(m, 1.12f, 0.02f, 2.16f, 2.28f, yf + 0.006f, 2.88f, c.shade, c.marble, FACES_ALL | TOP_FACE);
     academy_gate(m, 1.7f, 2.5f, &c);
     mesh_rotate(m, first, 0.17f, 1.7f, 2.5f);
-    sundial(m, 2.56f, 2.82f, 0.02f, 0.125f, &c);
+    decor_sundial(m, 2.56f, 2.82f, 0.02f, 0.125f, c.marble);
 
     // the platform of the hall and its steps
     const float hx0 = 0.9f, hx1 = 2.62f, hz0 = 0.27f, hz1 = 1.54f, yp = 0.34f;
@@ -1059,8 +914,8 @@ static void academy(mesh *m, unsigned int seed)
         for (int f = 0; f < 4; f++) {
             vec3 n = face_n(f);
             float fx = x + n.x * half, fz = z + n.z * half, r = 0.044f;
-            tendril(m, fx, fz, f, -r * 1.15f, yp + 0.09f, r, 1, 1, 0.006f, c.relief);
-            tendril(m, fx, fz, f, r * 1.15f, yp + 0.09f, r, -1, 1, 0.006f, c.relief);
+            decor_tendril(m, fx, fz, f, -r * 1.15f, yp + 0.09f, r, 1, 1, 0.006f, c.relief);
+            decor_tendril(m, fx, fz, f, r * 1.15f, yp + 0.09f, r, -1, 1, 0.006f, c.relief);
         }
         mesh_set_detail(m, old);
         shape_column(m, x, z, yb, yc, 0.062f, COLUMN_CORINTHIAN, c.marble);
@@ -1091,15 +946,15 @@ static void academy(mesh *m, unsigned int seed)
         mesh_tri_out(m, wpt(xm, z, face, -0.66f, y, 0.002f), wpt(xm, z, face, 0.66f, y, 0.002f), wpt(xm, z, face, 0, y + 0.265f, 0.002f),
             in, c.panel);
         int old = mesh_set_detail(m, 1);
-        tendril(m, xm, z, face, 0, y + 0.115f, 0.075f, 1, 1, 0.007f, c.relief);
+        decor_tendril(m, xm, z, face, 0, y + 0.115f, 0.075f, 1, 1, 0.007f, c.relief);
         for (int side = -1; side <= 1; side += 2) {
-            tendril(m, xm, z, face, side * 0.165f, y + 0.08f, 0.06f, (float) side, 1, 0.007f, c.relief);
-            tendril(m, xm, z, face, side * 0.3f, y + 0.06f, 0.045f, (float) side, 1, 0.007f, c.relief);
-            tendril(m, xm, z, face, side * 0.41f, y + 0.045f, 0.032f, (float) side, 1, 0.007f, c.relief);
+            decor_tendril(m, xm, z, face, side * 0.165f, y + 0.08f, 0.06f, (float) side, 1, 0.007f, c.relief);
+            decor_tendril(m, xm, z, face, side * 0.3f, y + 0.06f, 0.045f, (float) side, 1, 0.007f, c.relief);
+            decor_tendril(m, xm, z, face, side * 0.41f, y + 0.045f, 0.032f, (float) side, 1, 0.007f, c.relief);
         }
         mesh_set_detail(m, old);
     }
-    great_scroll(m, xm - 0.02f, top - 0.05f, rz1 + 0.01f, 0.38f, 0.36f, c.gold);
+    decor_scroll(m, xm - 0.02f, top - 0.05f, rz1 + 0.01f, 0.38f, 0.36f, c.gold);
     // a palmette on the ridge at the back
     mesh_box_c(m, xm, rz0, 0.05f, 0.04f, top - 0.02f, top + 0.05f, c.shade, c.marble);
     for (int i = -1; i <= 1; i++) {

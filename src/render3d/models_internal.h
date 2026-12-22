@@ -145,4 +145,34 @@ int models_fountain_kind(const building *b);
 /** Quarter turns that line up a passage building (gatehouse, arch) with its road */
 int models_passage_turns(const building *b);
 
+/** Glass of tall windows: lit at night like the other windows */
+#define WINDOW_GLASS 0x4a7488
+
+/**
+ * Ornaments (models_decor.c). On walls: (x, z) is a point at the foot of the wall that looks to `face`, s runs along
+ * it from there, d is how far they stand out of it.
+ */
+
+/** Flat strip through `count` points (s, y), w wide */
+void decor_ribbon(mesh *m, float x, float z, int face, const float (*pt)[2], int count, float w, float d, color_t c);
+/** One tendril: from (s, y) it curls inwards round a flower, r its radius; turn: 1 or -1, flip: 1 = up, -1 = down */
+void decor_tendril(mesh *m, float x, float z, int face, float s, float y, float r, float turn, float flip, float d, color_t c);
+/** A band of carved tendrils from s0 to s1 and y0 to y1: a panel of a darker stone, the carving on it */
+void decor_carved_band(mesh *m, float x, float z, int face, float s0, float s1, float y0, float y1, color_t panel,
+    color_t relief);
+/** Moulding round an arched opening: from y0 up to its springing, round it with radius r and down again; w wide */
+void decor_arch_frame(mesh *m, float x, float z, int face, float s, float y0, float spring, float r, float w, float d,
+    color_t c);
+/** Lines of writing, in words of different lengths */
+void decor_writing(mesh *m, float x, float z, int face, float s0, float s1, float y0, float y1, int rows, float height,
+    float d, color_t ink, unsigned int seed);
+/** Arched window of blue glass with glazing bars, w wide and h high from y */
+void decor_lattice_window(mesh *m, float x, float z, int face, float s, float y, float w, float h, color_t frame);
+/** A great unrolled scroll that stands on a roof, seen from both sides; (x, y, z) the middle of its lower edge */
+void decor_scroll(mesh *m, float x, float y, float z, float w, float h, color_t gold);
+/** Dish of a sundial that leans back to the sky, on a marble foot */
+void decor_sundial(mesh *m, float x, float z, float y, float r, color_t marble);
+/** Square-section beam from a to b, w half its width */
+void decor_beam(mesh *m, vec3 a, vec3 b, float w, color_t c);
+
 #endif // RENDER3D_MODELS_INTERNAL_H

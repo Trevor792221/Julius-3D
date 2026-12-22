@@ -1,6 +1,7 @@
 // Forts, towers, gatehouses, barracks and the military academy
 
 #include "models_internal.h"
+#include "models_person.h"
 
 #include "figure/type.h"
 
@@ -121,16 +122,6 @@ static void door(mesh *m, float x, float z, float y, float w, float h, int face,
     }
     wbox(m, x, z, face, -hw - 0.02f, hw + 0.02f, y, y + 0.014f, 0, 0.04f, shade, frame);
     mesh_set_detail(m, old);
-}
-
-/** Column with a flared base, tapering shaft, echinus and abacus */
-static void col(mesh *m, float x, float z, float y0, float y1, float r, color_t c)
-{
-    float h = y1 - y0;
-    float pr[] = { r * 1.3f, r * 1.02f, r * 0.86f, r * 1.22f };
-    float ph[] = { 0, h * 0.06f, h * 0.88f, h * 0.94f };
-    shape_lathe(m, x, y0, z, pr, ph, 4, 6, c, 0);
-    mesh_box_c(m, x, z, r * 1.35f, r * 1.35f, y0 + h * 0.94f, y1, color_scale(c, 0.92f), c);
 }
 
 /** Plastered walls with a stone plinth (no top: a roof covers it) and a cornice band as detail */
@@ -495,84 +486,246 @@ static void half_drum(mesh *m, float cx, float cz, float r, float y0, float y1, 
     }
 }
 
-/** Half cone over half_drum: from radius r at y up to the point at y + rise over (cx, cz) */
-static void half_cone(mesh *m, float cx, float cz, float r, float y, float rise, int segs, color_t c)
+/** Height of the hall's vaulted roof above its eaves at x: a shallow curve between x0 and x1 */
+static float vault(float x, float x0, float x1, float rise)
 {
-    vec3 apex = v3(cx, y + rise, cz);
-    for (int i = 0; i < segs; i++) {
-        float a0 = PI_F * i / segs, a1 = PI_F * (i + 1) / segs;
-        vec3 p0 = v3(cx + cosf(a0) * r, y, cz + sinf(a0) * r), p1 = v3(cx + cosf(a1) * r, y, cz + sinf(a1) * r);
-        mesh_tri_out(m, p0, p1, apex, v3(cx, y - 1, cz), c);
+    float t = (x - x0) / (x1 - x0) * 2 - 1;
+    return rise * (1 - t * t);
+}
+
+/** A wing of the military academy: white walls over a red dado, a tiled gable roof; `court` is the side with the doors */
+static void academy_wing(mesh *m, float x0, float z0, float x1, float z1, float eaves, float rise, int court, color_t white, color_t red,
+    color_t roof)
+{
+    const float y0 = 0.035f, dado = y0 + eaves * 0.47f;
+    color_t shade = color_scale(white, 0.86f);
+    box_faces(m, x0, y0, z0, x1, eaves, z1, white, white, FACES_ALL);
+    box_faces(m, x0 - 0.008f, y0, z0 - 0.008f, x1 + 0.008f, dado, z1 + 0.008f, red, red, FACES_ALL | TOP_FACE);
+    shape_roof(m, x0, z0, x1, z1, eaves, rise, SHAPE_ROOF_GABLE_Z, 0.055f, roof, white);
+    float xm = (x0 + x1) / 2, zm = (z0 + z1) / 2, half = (z1 - z0) / 2;
+    int old = mesh_set_detail(m, 1);
+    for (int side = 0; side < 2; side++) {
+        int face = side ? FACE_EAST : FACE_WEST;
+        float x = side ? x1 : x0;
+        for (int i = 0; i < 5; i++) {
+            // piers from the ground to the eaves
+            float s = -half + 0.03f + (half * 2 - 0.06f) * i / 4;
+            wbox(m, x, zm, face, s - 0.03f, s + 0.03f, y0, eaves - 0.01f, 0, 0.02f, shade, white);
+        }
+        // ends of the rafters under the eaves
+        for (int i = 0; i < 16; i++) {
+            float s = -half + 0.05f + (half * 2 - 0.1f) * i / 15;
+            wbox(m, x, zm, face, s - 0.01f, s + 0.01f, eaves - 0.03f, eaves - 0.012f, 0, 0.045f, WOOD_DARK, WOOD_DARK);
+        }
+    }
+    mesh_set_detail(m, old);
+    for (int i = 0; i < 4; i++) {
+        float s = -half + 0.03f + (half * 2 - 0.06f) * (i + 0.5f) / 4;
+        for (int side = 0; side < 2; side++) {
+            int face = side ? FACE_EAST : FACE_WEST;
+            vec3 p = wpt(side ? x1 : x0, zm, face, s, 0, 0);
+            if (face == court && (i & 1) == 0) {
+                door(m, p.x, p.z, y0, 0.12f, eaves * 0.66f, face, 0, white, OPENING);
+            } else {
+                win(m, p.x, p.z, dado + 0.04f, 0.09f, eaves - dado - 0.1f, face, 0, white, 0);
+            }
+        }
+    }
+    // two little openings high in each gable
+    for (int i = -1; i <= 1; i += 2) {
+        wquad(m, xm + i * 0.035f, z1, FACE_SOUTH, -0.016f, 0.016f, eaves - 0.02f, eaves + rise * 0.4f, 0.004f, OPENING);
+        wquad(m, xm + i * 0.035f, z0, FACE_NORTH, -0.016f, 0.016f, eaves - 0.02f, eaves + rise * 0.4f, 0.004f, OPENING);
+    }
+}
+
+/** A statue in a short cloak on a moulded pedestal */
+static void pedestal_statue(mesh *m, float x, float z, float y, int armed, color_t stone)
+{
+    color_t shade = color_scale(stone, 0.86f);
+    mesh_box_c(m, x, z, 0.145f, 0.145f, y, y + 0.05f, shade, stone);
+    mesh_box_c(m, x, z, 0.125f, 0.125f, y + 0.05f, y + 0.08f, stone, stone);
+    mesh_box_c(m, x, z, 0.105f, 0.105f, y + 0.08f, y + 0.27f, stone, stone);
+    mesh_box_c(m, x, z, 0.125f, 0.125f, y + 0.27f, y + 0.295f, shade, stone);
+    mesh_box_c(m, x, z, 0.145f, 0.145f, y + 0.295f, y + 0.33f, stone, stone);
+    mesh_box_c(m, x, z, 0.075f, 0.075f, y + 0.33f, y + 0.36f, shade, stone);
+    for (int f = 0; f < 4; f++) {
+        vec3 n = face_n(f);
+        wquad(m, x + n.x * 0.105f, z + n.z * 0.105f, f, -0.07f, 0.07f, y + 0.11f, y + 0.24f, 0.004f, color_scale(stone, 0.78f));
+    }
+    person p = person_statue(PERSON_ARMOUR, HEAD_CREST, stone);
+    p.cape = 1;
+    p.hand_r = armed ? v3(0.16f, 0.98f, 0.18f) : v3(0.3f, 0.72f, 0.12f);
+    person_joints j = person_build(m, x, y + 0.36f, z, 0.43f, 0, &p);
+    if (armed) {
+        decor_beam(m, v3(j.hand_r.x, y + 0.36f, j.hand_r.z), v3(j.hand_r.x, j.hand_r.y + 0.12f, j.hand_r.z), 0.007f, stone);
+        mesh_cone(m, j.hand_r.x, j.hand_r.z, 0.016f, j.hand_r.y + 0.12f, j.hand_r.y + 0.19f, 6, stone);
     }
 }
 
 /**
- * Military academy as the game draws it: a tall white hall with arched windows and a tiled roof
- * that is rounded at its south end over a columned half-round porch, a low red-and-white wing on
- * each side under tiled roofs, pink paving with statues on pedestals, cypresses behind.
+ * Military academy as the game draws it: a tall white hall under a vaulted tiled roof edged with white, a row
+ * of little openings under the curve of its front, five tall windows of blue glass in each side. In front of it
+ * a round porch under half a cone of tiles, its door framed with bossed stones. A low red-and-white wing on each
+ * side, pink paving with a path between two statues, a sundial, cypresses behind.
  */
 static void military_academy(mesh *m, unsigned int seed)
 {
-    color_t white = color_vary(0xeeeae2, seed, 0.02f);
-    color_t red = color_vary(0xa8282a, seed + 1, 0.04f);
-    color_t roof = color_vary(TERRACOTTA, seed + 2, 0.05f);
-    color_t paving = color_vary(0xd8968c, seed + 3, 0.04f);
-    box_faces(m, 0.04f, 0, 0.04f, 2.96f, 0.03f, 2.96f, color_scale(white, 0.8f), white, FACES_ALL | TOP_FACE);
-    box_faces(m, 0.12f, 0.03f, 0.12f, 2.88f, 0.035f, 2.88f, paving, paving, TOP_FACE);
-    // the hall, its rounded south end and the porch
-    const float hx0 = 0.95f, hx1 = 2.05f, hz0 = 0.3f, hz1 = 1.7f, hh = 0.86f;
-    const float cx = (hx0 + hx1) / 2, r = (hx1 - hx0) / 2;
-    walls(m, hx0, hz0, hx1, hz1, 0.035f, hh - 0.035f, white, color_scale(white, 0.85f));
-    half_drum(m, cx, hz1, r - 0.12f, 0.035f, hh, 10, white);
-    box_faces(m, hx0 - 0.03f, hh - 0.05f, hz0 - 0.03f, hx1 + 0.03f, hh, hz1, color_scale(white, 0.9f), white, FACES_ALL);
-    for (int i = 0; i < 4; i++) {
-        float z = 0.5f + 0.33f * i;
-        win(m, hx1, z, 0.36f, 0.16f, 0.36f, FACE_EAST, 1, white, 0x3a4a6a);
-        win(m, hx0, z, 0.36f, 0.16f, 0.36f, FACE_WEST, 1, white, 0x3a4a6a);
-    }
-    shape_roof(m, hx0 - 0.05f, hz0 - 0.05f, hx1 + 0.05f, hz1, hh, 0.32f, SHAPE_ROOF_GABLE_Z, 0.0f, roof, white);
-    half_cone(m, cx, hz1, r - 0.07f, hh, 0.32f, 10, roof);
-    // the porch: columns in a half circle round the apse, a tiled lean-to roof round it
-    const float pr = r + 0.06f, ph = 0.5f;
-    for (int i = 0; i <= 6; i++) {
-        float a = PI_F * i / 6;
-        col(m, cx + cosf(a) * pr, hz1 + sinf(a) * pr, 0.035f, ph, 0.035f, white);
-    }
-    half_drum(m, cx, hz1, pr + 0.03f, ph, ph + 0.06f, 12, white);
-    for (int i = 0; i < 12; i++) {
-        float a0 = PI_F * i / 12, a1 = PI_F * (i + 1) / 12;
-        vec3 o0 = v3(cx + cosf(a0) * (pr + 0.07f), ph + 0.06f, hz1 + sinf(a0) * (pr + 0.07f));
-        vec3 o1 = v3(cx + cosf(a1) * (pr + 0.07f), ph + 0.06f, hz1 + sinf(a1) * (pr + 0.07f));
-        vec3 i0 = v3(cx + cosf(a0) * (r - 0.12f), ph + 0.2f, hz1 + sinf(a0) * (r - 0.12f));
-        vec3 i1 = v3(cx + cosf(a1) * (r - 0.12f), ph + 0.2f, hz1 + sinf(a1) * (r - 0.12f));
-        mesh_quad_out(m, o0, o1, i1, i0, v3(cx, 0, hz1), roof);
-    }
-    door(m, cx, hz1 + r - 0.13f, 0.035f, 0.22f, 0.36f, FACE_SOUTH, 1, white, OPENING);
-    // the wings: white walls over a red dado, tiled roofs
-    for (int side = 0; side < 2; side++) {
-        float x0 = side ? 2.2f : 0.14f, x1 = side ? 2.86f : 0.82f;
-        float z0 = side ? 0.9f : 0.35f, z1 = side ? 2.55f : 2.0f;
-        box_faces(m, x0, 0.035f, z0, x1, 0.44f, z1, white, white, FACES_ALL);
-        box_faces(m, x0 - 0.005f, 0.035f, z0 - 0.005f, x1 + 0.005f, 0.2f, z1 + 0.005f, red, red, FACES_ALL);
-        shape_roof(m, x0 - 0.05f, z0 - 0.05f, x1 + 0.05f, z1 + 0.05f, 0.44f, 0.2f,
-            SHAPE_ROOF_GABLE_Z, 0.0f, roof, white);
-        for (int i = 0; i < 3; i++) {
-            float z = z0 + (z1 - z0) * (i + 0.5f) / 3;
-            win(m, side ? x1 : x0, z, 0.24f, 0.08f, 0.12f, side ? FACE_EAST : FACE_WEST, 0, white, OPENING);
+    color_t white = color_vary(0xf0ede6, seed, 0.02f);
+    color_t shade = color_scale(white, 0.86f);
+    color_t red = PATTERN_COLOR(PATTERN_PLASTER, color_vary(0xa3222a, seed + 1, 0.04f));
+    color_t roof = PATTERN_COLOR(PATTERN_ROOF_TILES, color_vary(0xc4602f, seed + 2, 0.04f));
+    color_t paving = color_vary(0xdc9488, seed + 3, 0.03f);
+    color_t lavender = color_vary(0xc4c3dc, seed + 4, 0.02f);
+    const float y0 = 0.035f;
+    box_faces(m, 0.02f, 0, 0.02f, 2.98f, 0.03f, 2.98f, color_scale(white, 0.8f), white, FACES_ALL | TOP_FACE);
+    mesh_flat(m, 0.09f, 0.09f, 1.4f, 2.91f, y0, paving);
+    mesh_flat(m, 1.98f, 0.09f, 2.91f, 2.91f, y0, paving);
+    mesh_flat(m, 1.4f, 0.09f, 1.98f, 2.3f, y0, paving);
+    mesh_flat(m, 1.46f, 2.25f, 1.92f, 2.98f, y0 + 0.002f, PATTERN_COLOR(PATTERN_SAND, color_vary(0xbdb98a, seed + 5, 0.03f)));
+
+    // the hall and its roof
+    const float x0 = 1.1f, x1 = 2.33f, z0 = 0.2f, z1 = 1.93f, eaves = 1.0f, rise = 0.24f;
+    walls(m, x0, z0, x1, z1, y0, eaves - y0, white, shade);
+    enum { ARC = 10 };
+    const float rx0 = x0 - 0.05f, rx1 = x1 + 0.05f, rz0 = z0 - 0.05f, rz1 = z1 + 0.05f, xm = (x0 + x1) / 2;
+    for (int i = 0; i < ARC; i++) {
+        float a = rx0 + (rx1 - rx0) * i / ARC, b = rx0 + (rx1 - rx0) * (i + 1) / ARC;
+        float ya = eaves + vault(a, rx0, rx1, rise), yb = eaves + vault(b, rx0, rx1, rise);
+        mesh_quad_out(m, v3(a, ya, rz0), v3(b, yb, rz0), v3(b, yb, rz1), v3(a, ya, rz1), v3(xm, 0, 1), roof);
+        mesh_quad_out(m, v3(a, ya - 0.03f, rz0), v3(b, yb - 0.03f, rz0), v3(b, yb - 0.03f, rz1), v3(a, ya - 0.03f, rz1), v3(xm, 9, 1), shade);
+        for (int end = 0; end < 2; end++) {
+            // the front and the back wall up to the roof, and the white rim along its curve
+            float z = end ? z0 : z1, zr = end ? rz0 : rz1;
+            float wa = fmaxf(a, x0), wb = fminf(b, x1);
+            mesh_quad_out(m, v3(wa, eaves, z), v3(wb, eaves, z), v3(wb, eaves + vault(wb, rx0, rx1, rise) - 0.02f, z),
+                v3(wa, eaves + vault(wa, rx0, rx1, rise) - 0.02f, z), v3(xm, eaves, 1), white);
+            decor_beam(m, v3(a, ya - 0.004f, zr), v3(b, yb - 0.004f, zr), 0.024f, white);
         }
-        door(m, (x0 + x1) / 2, z1, 0.035f, 0.14f, 0.3f, FACE_SOUTH, 0, white, OPENING);
     }
-    // statues on pedestals in front, a basin, cypresses behind
-    box_faces(m, 0.5f, 0.035f, 2.1f, 0.68f, 0.22f, 2.28f, white, white, FACES_ALL | TOP_FACE);
-    col(m, 0.59f, 2.19f, 0.22f, 0.62f, 0.035f, white);
-    statue_figure(m, 0.59f, 2.19f, 0.62f, 0.8f, white);
-    box_faces(m, 0.96f, 0.035f, 2.55f, 1.2f, 0.26f, 2.79f, white, white, FACES_ALL | TOP_FACE);
-    statue_figure(m, 1.08f, 2.67f, 0.26f, 1.0f, white);
-    float br[] = { 0.1f, 0.14f, 0.15f, 0.13f };
-    float bh[] = { 0, 0.04f, 0.08f, 0.08f };
-    shape_lathe(m, 1.75f, 0.035f, 2.55f, br, bh, 4, 10, color_vary(0xe8d8b0, seed + 4, 0.03f), 1);
+    for (int side = 0; side < 2; side++) {
+        float x = side ? rx1 : rx0;
+        decor_beam(m, v3(x, eaves - 0.004f, rz0 - 0.02f), v3(x, eaves - 0.004f, rz1 + 0.02f), 0.026f, white);
+    }
+    for (int end = 0; end < 2; end++) {
+        int face = end ? FACE_NORTH : FACE_SOUTH;
+        float z = end ? z0 : z1;
+        for (int i = 0; i < 11; i++) {
+            // the row of little openings follows the curve
+            float s = -0.53f + 0.106f * i, y = eaves + vault(xm + s, rx0, rx1, rise);
+            wquad(m, xm, z, face, s - 0.02f, s + 0.02f, y - 0.2f, y - 0.06f, 0.004f, 0x34302c);
+            wbox(m, xm, z, face, s + 0.032f, s + 0.074f, y - 0.2f, y - 0.05f, 0, 0.016f, white, white);
+            wbox(m, xm, z, face, s - 0.053f, s + 0.053f, y - 0.235f, y - 0.205f, 0, 0.024f, shade, white);
+        }
+        for (int side = -1; side <= 1; side += 2) {
+            // pilasters at the corners
+            float s = side * ((x1 - x0) / 2 - 0.045f);
+            wbox(m, xm, z, face, s - 0.055f, s + 0.055f, y0, eaves - 0.03f, 0, 0.035f, white, white);
+            wbox(m, xm, z, face, s - 0.07f, s + 0.07f, y0, y0 + 0.13f, 0, 0.055f, shade, white);
+            wbox(m, xm, z, face, s - 0.07f, s + 0.07f, eaves - 0.1f, eaves - 0.05f, 0, 0.05f, shade, white);
+        }
+    }
+    for (int side = 0; side < 2; side++) {
+        float x = side ? x1 : x0, zm = (z0 + z1) / 2, half = (z1 - z0) / 2;
+        int face = side ? FACE_EAST : FACE_WEST;
+        for (int i = 0; i < 5; i++) {
+            float s = -half + 0.19f + (half * 2 - 0.38f) * i / 4;
+            decor_lattice_window(m, x, zm, face, s, 0.43f, 0.215f, 0.42f, shade);
+        }
+        for (int i = 0; i < 6; i++) {
+            float s = -half + 0.03f + (half * 2 - 0.06f) * i / 5;
+            wbox(m, x, zm, face, s - 0.03f, s + 0.03f, y0, eaves - 0.03f, 0, 0.018f, shade, white);
+        }
+        wbox(m, x, zm, face, -half, half, 0.36f, 0.385f, 0, 0.024f, shade, white);
+    }
+    decor_lattice_window(m, xm - 0.3f, z0, FACE_NORTH, 0, 0.3f, 0.24f, 0.42f, shade);
+    decor_lattice_window(m, xm + 0.3f, z0, FACE_NORTH, 0, 0.3f, 0.24f, 0.42f, shade);
+    door(m, xm, z0, y0, 0.2f, 0.4f, FACE_NORTH, 1, white, OPENING);
+
+    // the round porch: wall, frieze, half a cone of tiles
+    const float cx = 1.75f, cz = z1, r = 0.47f, yf = 0.68f, yr = 0.84f, rr = 0.56f;
+    half_drum(m, cx, cz, r, y0, yf, 18, lavender);
+    half_drum(m, cx, cz, r + 0.03f, y0, y0 + 0.07f, 18, white);
+    half_drum(m, cx, cz, r + 0.03f, yf, yr - 0.03f, 18, color_scale(lavender, 0.86f));
+    for (int i = 0; i < 18; i++) {
+        float a0 = PI_F * i / 18, a1 = PI_F * (i + 1) / 18;
+        vec3 d0 = v3(cosf(a0), 0, sinf(a0)), d1 = v3(cosf(a1), 0, sinf(a1)), c = v3(cx, 0, cz);
+#define RING(d, q, y) v3(c.x + (d).x * (q), (y), c.z + (d).z * (q))
+        // the undersides of the frieze and the eaves, the white rim, the tiles
+        mesh_quad_out(m, RING(d0, r, yf), RING(d1, r, yf), RING(d1, r + 0.03f, yf), RING(d0, r + 0.03f, yf), v3(cx, 9, cz), shade);
+        mesh_quad_out(m, RING(d0, r, yr - 0.03f), RING(d1, r, yr - 0.03f), RING(d1, rr, yr - 0.03f), RING(d0, rr, yr - 0.03f), v3(cx, 9, cz), shade);
+        mesh_quad_out(m, RING(d0, rr, yr - 0.03f), RING(d1, rr, yr - 0.03f), RING(d1, rr, yr + 0.02f), RING(d0, rr, yr + 0.02f), c, white);
+        mesh_quad_out(m, RING(d0, rr, yr + 0.02f), RING(d1, rr, yr + 0.02f), RING(d1, rr - 0.04f, yr + 0.02f), RING(d0, rr - 0.04f, yr + 0.02f), c, white);
+        mesh_tri_out(m, RING(d0, rr - 0.03f, yr + 0.018f), RING(d1, rr - 0.03f, yr + 0.018f), v3(cx, 1.06f, cz), c, roof);
+        int old = mesh_set_detail(m, 1);
+        decor_beam(m, RING(d0, rr - 0.04f, yr + 0.02f), v3(cx + d0.x * 0.04f, 1.05f, cz + d0.z * 0.04f), 0.009f, color_scale(roof, 1.1f));
+        mesh_set_detail(m, old);
+    }
+    // the parts of its wall are made facing south and turned to their place
+    static const float WINDOWS[2] = { 1.16f, -1.16f };
+    static const float COLUMNS[6] = { 1.5f, 0.8f, 0.5f, -0.5f, -0.8f, -1.5f };
     for (int i = 0; i < 2; i++) {
-        shape_cypress(m, 1.05f + 0.3f * i, 0.2f, 0.035f, 1.25f + 0.1f * i, 0.13f, color_vary(0x2e5a2a, seed + 5 + i, 0.08f));
+        int first = m->count;
+        decor_lattice_window(m, cx, cz + r + 0.004f, FACE_SOUTH, 0, 0.3f, 0.2f, 0.34f, white);
+        wbox(m, cx, cz + r, FACE_SOUTH, -0.13f, 0.13f, 0.25f, 0.28f, -0.03f, 0.035f, white, white);
+        mesh_rotate(m, first, WINDOWS[i], cx, cz);
+    }
+    for (int i = 0; i < 6; i++) {
+        float a = COLUMNS[i], q = r + 0.035f;
+        shape_column(m, cx + sinf(a) * q, cz + cosf(a) * q, y0 + 0.06f, yf, 0.036f, COLUMN_DORIC, white);
+        mesh_box_c(m, cx + sinf(a) * q, cz + cosf(a) * q, 0.055f, 0.055f, y0, y0 + 0.06f, shade, white);
+    }
+    // the door, its jambs of bossed stones
+    const float zd = cz + r + 0.02f;
+    box_faces(m, cx - 0.16f, y0, cz + r - 0.1f, cx + 0.16f, yf - 0.02f, zd, white, white, FACES_ALL);
+    door(m, cx, zd, y0, 0.17f, 0.5f, FACE_SOUTH, 1, white, OPENING);
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 9; i++) {
+        float y = y0 + 0.01f + 0.053f * i, d = i & 1 ? 0.022f : 0.032f;
+        wbox(m, cx, zd, FACE_SOUTH, -0.155f, -0.1f, y, y + 0.044f, 0, d, white, white);
+        wbox(m, cx, zd, FACE_SOUTH, 0.1f, 0.155f, y, y + 0.044f, 0, d, white, white);
+    }
+    decor_arch_frame(m, cx, zd, FACE_SOUTH, 0, y0 + 0.415f, y0 + 0.415f, 0.115f, 0.05f, 0.02f, white);
+    mesh_set_detail(m, old);
+    box_faces(m, cx - 0.2f, y0, zd, cx + 0.2f, y0 + 0.025f, zd + 0.1f, shade, white, FACES_ALL | TOP_FACE);
+
+    // the wings, and the passage that joins the western one to the hall
+    academy_wing(m, 0.28f, 1.24f, 0.95f, 2.76f, 0.42f, 0.24f, FACE_EAST, white, red, roof);
+    academy_wing(m, 2.43f, 0.16f, 2.88f, 1.58f, 0.35f, 0.14f, FACE_EAST, white, red, roof);
+    box_faces(m, 0.9f, y0, 1.42f, x0, 0.42f, 1.86f, white, white, FACES_SOUTH | FACES_NORTH);
+    box_faces(m, 0.9f, y0, 1.412f, x0, 0.23f, 1.868f, red, red, FACES_SOUTH | FACES_NORTH | TOP_FACE);
+    shape_roof(m, 0.72f, 1.42f, x0, 1.86f, 0.42f, 0.17f, SHAPE_ROOF_GABLE_X, 0.04f, roof, white);
+    door(m, 0.6f, 2.76f, y0, 0.15f, 0.27f, FACE_SOUTH, 0, white, 0xb9a883);
+    old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 3; i++) {
+        wquad(m, 0.6f, 2.76f, FACE_SOUTH, -0.045f + 0.045f * i - 0.003f, -0.045f + 0.045f * i + 0.003f, y0 + 0.02f, y0 + 0.26f, 0.006f, 0x7d6d4c);
+    }
+    mesh_set_detail(m, old);
+
+    // statues on both sides of the path, kerbs along it, a sundial, a fern in a pot, a bench by the wall
+    for (int side = 0; side < 2; side++) {
+        float x = side ? 1.92f : 1.4f;
+        box_faces(m, x, 0.03f, 2.42f, x + 0.06f, y0 + 0.03f, 2.97f, shade, white, FACES_ALL | TOP_FACE);
+        pedestal_statue(m, side ? 2.14f : 1.22f, 2.76f, y0, side, white);
+    }
+    decor_sundial(m, 2.72f, 2.1f, y0, 0.16f, white);
+    float vr[] = { 0.035f, 0.055f, 0.06f, 0.07f, 0.05f };
+    float vh[] = { 0, 0.03f, 0.08f, 0.09f, 0.085f };
+    shape_lathe(m, 2.46f, y0, 2.2f, vr, vh, 5, 10, 0xd9b765, 2);
+    shape_bush(m, 2.46f, 2.2f, y0 + 0.09f, 0.085f, 0x3f7c34, seed + 8);
+    box_faces(m, 2.37f, y0 + 0.07f, 1.64f, 2.62f, y0 + 0.1f, 1.76f, shade, white, FACES_ALL | TOP_FACE);
+    box_faces(m, 2.39f, y0, 1.66f, 2.43f, y0 + 0.07f, 1.74f, shade, white, FACES_ALL);
+    box_faces(m, 2.56f, y0, 1.66f, 2.6f, y0 + 0.07f, 1.74f, shade, white, FACES_ALL);
+    for (int i = 0; i < 2; i++) {
+        float x = i ? 0.72f : 0.38f, z = i ? 0.72f : 1.0f, h = i ? 1.25f : 1.4f;
+        color_t leaf = color_vary(0x2c5522, seed + 9 + i, 0.06f);
+        shape_cypress(m, x, z, y0, h, 0.16f, leaf);
+        old = mesh_set_detail(m, 1);
+        for (int k = 0; k < 14; k++) {
+            float a = 2.4f * k + i, q = (k + 0.5f) / 14, rad = 0.12f * (q < 0.35f ? 0.75f + q * 0.7f : 1.25f - q * 0.9f);
+            mesh_blob(m, x + cosf(a) * rad, y0 + h * (0.12f + 0.76f * q), z + sinf(a) * rad, 0.055f, 0.09f, 0.055f,
+                color_scale(leaf, 0.88f + 0.3f * rnd(seed + i, k)));
+        }
+        mesh_set_detail(m, old);
     }
 }
 

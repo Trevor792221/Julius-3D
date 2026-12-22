@@ -125,6 +125,7 @@ static int emissive_class(color_t material)
     switch (material & 0xffffff) {
         case 0x231c16: // OPENING in the house models
         case 0x221c17: // OPENING_COLOR in the other models
+        case 0x4a7488: // WINDOW_GLASS
             return BATCH_WINDOW;
         case 0xf2b443: // flames
         case 0xf2c04a:

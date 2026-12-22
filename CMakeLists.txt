@@ -498,6 +498,7 @@ set(RENDER3D_FILES
     ${PROJECT_SOURCE_DIR}/src/render3d/mesh.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_common.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_decor.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_entertainment.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_figures.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_houses.c
