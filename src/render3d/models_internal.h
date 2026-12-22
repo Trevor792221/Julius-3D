@@ -126,6 +126,15 @@ void models_villa(mesh *m, int level, int picture, unsigned int seed);
 /** Palaces (models_villas.c): house level 16 to 19 */
 void models_palace(mesh *m, int level, int picture, unsigned int seed);
 
+// Barracks and schools, in models_schools.c
+void models_barracks(mesh *m, unsigned int seed);
+void models_gladiator_school(mesh *m, unsigned int seed);
+void models_actor_colony(mesh *m, unsigned int seed);
+void models_chariot_maker(mesh *m, unsigned int seed);
+void models_gladiator_school_moving(mesh *m, float t);
+void models_actor_colony_moving(mesh *m, float t);
+void models_chariot_maker_moving(mesh *m, float t);
+
 // The harbour, in models_harbour.c, with the water on the north side (z = 0)
 void models_shipyard(mesh *m, int stem_to_water, unsigned int seed);
 void models_wharf(mesh *m, unsigned int seed);

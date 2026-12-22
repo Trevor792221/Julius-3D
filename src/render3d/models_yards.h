@@ -27,6 +27,7 @@
 #define openings models_openings
 #define boarded models_boarded
 #define planks models_planks
+#define bowed_roof models_bowed_roof
 
 /** Box in one tone, its top a little lighter */
 void box(mesh *m, float x0, float y0, float z0, float x1, float y1, float z1, color_t c);
@@ -57,5 +58,8 @@ void openings(mesh *m, float hw, float hl, const float (*at)[2], int count, floa
 void boarded(mesh *m, int face, float hw, float hl, float s, float y, float half, float h, color_t c, color_t lintel);
 /** A few planks side by side from a to b, flat */
 void planks(mesh *m, vec3 a, vec3 b, vec3 aside, int n, float w, color_t c, unsigned int seed);
+/** Roof that bends down to its eaves, ridge along z, over a building w by len round the origin; ribs: how many run down each side */
+void bowed_roof(mesh *m, float w, float len, float y, float rise, float over, color_t cover, color_t gable, int ribs,
+    unsigned int seed);
 
 #endif // RENDER3D_MODELS_YARDS_H

@@ -729,90 +729,6 @@ static void military_academy(mesh *m, unsigned int seed)
     }
 }
 
-/** A run of pointed stakes from (x0, z0) to (x1, z1) */
-static void stakes(mesh *m, float x0, float z0, float x1, float z1, float h, color_t c)
-{
-    float len = sqrtf((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0));
-    int n = (int) (len / 0.07f);
-    float dx = (x1 - x0) / len, dz = (z1 - z0) / len;
-    const float w = 0.03f;
-    mesh_box(m, fminf(x0, x1) - w * fabsf(dz) - 0.01f, 0, fminf(z0, z1) - w * fabsf(dx) - 0.01f,
-        fmaxf(x0, x1) + w * fabsf(dz) + 0.01f, h * 0.85f, fmaxf(z0, z1) + w * fabsf(dx) + 0.01f, c, color_scale(c, 1.1f));
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i <= n; i++) {
-        float t = len * i / n, x = x0 + dx * t, z = z0 + dz * t;
-        color_t k = color_scale(c, (i & 1) ? 0.85f : 1.05f);
-        mesh_box_c(m, x, z, w * 0.6f, w * 0.6f, h * 0.85f, h, k, k);
-    }
-    beam(m, v3(x0, h * 0.6f, z0), v3(x1, h * 0.6f, z1), 0.012f, color_scale(c, 0.7f));
-    mesh_set_detail(m, old);
-}
-
-/** A thatched hut: white walls over a red dado, a straw roof with its ridge along x or z */
-static void hut(mesh *m, float x0, float z0, float x1, float z1, float h, int ridge_z, color_t white, color_t red,
-    color_t thatch)
-{
-    box_faces(m, x0, 0, z0, x1, h, z1, white, white, FACES_ALL);
-    box_faces(m, x0 - 0.005f, 0, z0 - 0.005f, x1 + 0.005f, h * 0.45f, z1 + 0.005f, red, red, FACES_ALL);
-    shape_roof(m, x0 - 0.06f, z0 - 0.06f, x1 + 0.06f, z1 + 0.06f, h, 0.3f,
-        ridge_z ? SHAPE_ROOF_GABLE_Z : SHAPE_ROOF_GABLE_X, 0.0f, thatch, white);
-}
-
-/**
- * Barracks as the game draws it: on grass, a long thatched hall with its door in the south gable,
- * a lower thatched block with a wing towards the yard, a timber watch tower at the south-west on a
- * heap of stones, palisades of stakes round a sandy drill yard, shields and spears by the doors.
- */
-static void barracks(mesh *m, unsigned int seed)
-{
-    color_t white = color_vary(0xe0dcd4, seed, 0.02f);
-    color_t red = color_vary(0xb02a2a, seed + 1, 0.04f);
-    color_t thatch = color_vary(0xc8b46a, seed + 2, 0.05f);
-    color_t timber = color_vary(0x6a4a2c, seed + 3, 0.05f);
-    mesh_flat(m, INSET, INSET, 3 - INSET, 3 - INSET, 0.004f, color_vary(0x6e8a3a, seed + 4, 0.04f));
-    mesh_flat(m, 0.7f, 1.0f, 2.6f, 2.7f, 0.006f, color_vary(0xd8c088, seed + 5, 0.04f));
-    // the long hall along z, the lower block along x with a wing to the south
-    hut(m, 0.55f, 0.12f, 1.2f, 1.6f, 0.62f, 1, white, red, thatch);
-    door(m, 0.88f, 1.6f, 0, 0.16f, 0.3f, FACE_SOUTH, 0, timber, OPENING);
-    hut(m, 1.45f, 0.75f, 2.85f, 1.3f, 0.46f, 0, white, red, thatch);
-    hut(m, 1.45f, 1.3f, 1.85f, 1.75f, 0.42f, 1, white, red, thatch);
-    for (int i = 0; i < 3; i++) {
-        win(m, 1.2f, 0.4f + 0.4f * i, 0.36f, 0.07f, 0.1f, FACE_EAST, 0, white, OPENING);
-        win(m, 2.0f + 0.35f * i, 1.3f, 0.26f, 0.07f, 0.1f, FACE_SOUTH, 0, white, OPENING);
-    }
-    door(m, 1.65f, 1.75f, 0, 0.14f, 0.28f, FACE_SOUTH, 0, timber, OPENING);
-    // the watch tower on its stones
-    for (int i = 0; i < 6; i++) {
-        mesh_blob(m, 0.95f + 0.12f * (i % 3), 0.06f, 1.75f + 0.1f * (i / 3), 0.09f, 0.07f, 0.08f,
-            color_vary(0xc8c0b0, seed + 6 + i, 0.06f));
-    }
-    const float tx0 = 0.12f, tz0 = 1.75f, tx1 = 0.72f, tz1 = 2.35f, th = 0.9f;
-    for (int i = 0; i < 4; i++) {
-        float x = (i & 1) ? tx1 : tx0, z = (i & 2) ? tz1 : tz0;
-        mesh_box_c(m, x, z, 0.035f, 0.035f, 0, th, timber, timber);
-    }
-    for (int k = 0; k < 3; k++) {
-        float y = 0.2f + 0.3f * k;
-        beam(m, v3(tx0, y, tz1), v3(tx1, y + 0.25f, tz1), 0.018f, timber);
-        beam(m, v3(tx1, y, tz0), v3(tx1, y + 0.25f, tz1), 0.018f, timber);
-    }
-    mesh_box(m, tx0 - 0.04f, th - 0.04f, tz0 - 0.04f, tx1 + 0.04f, th, tz1 + 0.04f, timber, color_scale(timber, 1.2f));
-    stakes(m, tx0, tz1 + 0.04f, tx1, tz1 + 0.04f, th + 0.14f, timber);
-    stakes(m, tx1 + 0.04f, tz0, tx1 + 0.04f, tz1, th + 0.14f, timber);
-    mesh_box_c(m, (tx0 + tx1) / 2, (tz0 + tz1) / 2, 0.025f, 0.025f, th, th + 0.25f, white, white);
-    // palisades along the south-west and the east
-    stakes(m, 0.12f, 2.5f, 1.35f, 2.85f, 0.36f, timber);
-    stakes(m, 2.88f, 1.4f, 2.88f, 2.6f, 0.36f, timber);
-    stakes(m, 2.3f, 2.6f, 2.88f, 2.6f, 0.36f, timber);
-    // shields and spears by the block
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 3; i++) {
-        mesh_box(m, 2.0f + 0.12f * i, 0.04f, 1.31f, 2.09f + 0.12f * i, 0.26f, 1.34f, LEGION_RED, 0xd8a040);
-        beam(m, v3(2.45f + 0.06f * i, 0, 1.35f), v3(2.5f + 0.06f * i, 0.42f, 1.32f), 0.006f, WOOD);
-    }
-    mesh_set_detail(m, old);
-}
-
 // ---------------------------------------------------------------------------------------------
 
 /** Quarter turns for a gate or arch so that its passage runs along the road through it */
@@ -847,7 +763,7 @@ int models_military(mesh *out, const building *b)
         case BUILDING_GATEHOUSE: gatehouse(out, b); return MODEL_FIXED_TURNS + passage_turns(b);
         case BUILDING_TOWER: tower(out, b); return MODEL_FIXED;
         case BUILDING_MILITARY_ACADEMY: military_academy(out, seed); return MODEL_FIXED;
-        case BUILDING_BARRACKS: barracks(out, seed); return MODEL_FIXED;
+        case BUILDING_BARRACKS: models_barracks(out, seed); return MODEL_FIXED;
         default:
             return -1;
     }

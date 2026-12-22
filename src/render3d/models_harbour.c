@@ -187,33 +187,6 @@ static void chest(mesh *m, float x, float z, float y, float s, float h, float ya
     settle(m, first, yaw, x, y, z);
 }
 
-/** Tiled roof that bends down to its eaves, ridge along z, over a building w by len round the origin */
-static void bowed_roof(mesh *m, float w, float len, float y, float rise, float over, color_t gable, unsigned int seed)
-{
-    enum { N = 4 };
-    const float hw = w / 2, hl = len / 2, f = hl + over, t = 0.022f, a = hw + over;
-    const color_t tiles = TILED(color_vary(TILE, seed, 0.03f));
-    vec3 p[N + 1];
-    for (int i = 0; i <= N; i++) {
-        float u = i / (float) N;
-        p[i] = v3(a * (1 - u), y - 0.018f + (rise + 0.018f) * (1.35f * u - 0.35f * u * u), 0);
-    }
-    for (int k = -1; k <= 1; k += 2) {
-        for (int i = 0; i < N; i++) {
-            vec3 q = p[i], r = p[i + 1];
-            mesh_quad_out(m, v3(k * q.x, q.y + t, -f), v3(k * q.x, q.y + t, f), v3(k * r.x, r.y + t, f), v3(k * r.x, r.y + t, -f), v3(0, y - 1, 0), tiles);
-            mesh_quad_out(m, v3(k * q.x, q.y, -f), v3(k * q.x, q.y, f), v3(k * r.x, r.y, f), v3(k * r.x, r.y, -f), v3(0, y + 2, 0), 0x6c5038);
-            for (int e = -1; e <= 1; e += 2) {
-                mesh_quad_out(m, v3(k * q.x, q.y, e * f), v3(k * r.x, r.y, e * f), v3(k * r.x, r.y + t, e * f), v3(k * q.x, q.y + t, e * f), v3(0, y, 0), color_scale(TILE, 0.72f));
-                mesh_quad_out(m, v3(k * q.x * hw / a, y - 0.02f, e * hl), v3(k * r.x * hw / a, y - 0.02f, e * hl), v3(k * r.x * hw / a, r.y + 0.004f, e * hl), v3(k * q.x * hw / a, q.y + 0.004f, e * hl),
-                    v3(0, y, 0), gable);
-            }
-        }
-        mesh_quad_out(m, v3(k * a, p[0].y, -f), v3(k * a, p[0].y, f), v3(k * a, p[0].y + t, f), v3(k * a, p[0].y + t, -f), v3(0, y, 0), color_scale(TILE, 0.72f));
-    }
-    decor_beam(m, v3(0, y + rise + t, -f), v3(0, y + rise + t, f), 0.017f, TILED(color_scale(TILE, 0.85f)));
-}
-
 /** Boards leaning on something, spread like a fan: from the foot (x, z) up by h along (dx, dz) */
 static void leaning(mesh *m, float x, float y, float z, float dx, float dz, float h, int n, unsigned int seed)
 {
@@ -277,7 +250,7 @@ void models_wharf(mesh *m, unsigned int seed)
         static const float BACK[][2] = { { 2, -0.18f }, { 2, 0.18f } };
         openings(m, hw, hl, BACK, 2, h - 0.17f, 0xd8d0b8);
         int turn = m->count;
-        bowed_roof(m, len, w, h, i ? 0.16f : 0.14f, 0.035f, PLASTERED(WHITEWASH), seed + 23 + (unsigned int) i);
+        bowed_roof(m, len, w, h, i ? 0.16f : 0.14f, 0.035f, TILED(color_vary(TILE, seed + 23, 0.03f)), PLASTERED(WHITEWASH), 0, seed + 23 + (unsigned int) i);
         settle(m, turn, EAST, 0, 0, 0);
         settle(m, first, 2 * EAST, i ? 1.42f : 0.53f, top, i ? 1.6f : 1.64f);
     }
@@ -553,7 +526,7 @@ void models_dock(mesh *m, unsigned int seed)
         static const float SMALL[][2] = { { 1, 0 }, { 3, 0 } };
         openings(m, hw, hl, SMALL, 1, 0.2f, 0xd8d0b8);
         int turn = m->count;
-        bowed_roof(m, len + 0.05f, w, up, 0.15f, 0.04f, PLASTERED(white), seed + 21);
+        bowed_roof(m, len + 0.05f, w, up, 0.15f, 0.04f, TILED(color_vary(TILE, seed + 21, 0.03f)), PLASTERED(white), 0, seed + 21);
         settle(m, turn, EAST, 0, 0, 0.01f);
         settle(m, first, 2 * EAST, (x0 + x1) / 2, top, (z0 + z1) / 2);
         // the link to the warehouse: a lower roof, a small arch with a tiled hood
@@ -598,7 +571,7 @@ void models_dock(mesh *m, unsigned int seed)
         static const float SIDES[][2] = { { 1, -0.35f }, { 1, -0.05f }, { 3, -0.45f } };
         openings(m, hw, hl, SIDES, COUNT(SIDES), 0.26f, 0xd8d0b8);
         boarded(m, 2, hw, hl, 0, -0.2f, 0.09f, 0.3f, 0x6a4828, PLASTERED(0xfffaf0));
-        bowed_roof(m, 2 * hw, 2 * hl, up, rise, 0.05f, wall, seed + 31);
+        bowed_roof(m, 2 * hw, 2 * hl, up, rise, 0.05f, TILED(color_vary(TILE, seed + 31, 0.03f)), wall, 0, seed + 31);
         // the loft on the roof with a smoke hole
         const float lx = 0.32f, lz = 0.25f, ly = up + 0.27f;
         first = m->count;

@@ -249,6 +249,44 @@ void planks(mesh *m, vec3 a, vec3 b, vec3 aside, int n, float w, color_t c, unsi
     }
 }
 
+/** Roof that bends down to its eaves, ridge along z, over a building w by len round the origin; ribs: how many run down each side */
+void bowed_roof(mesh *m, float w, float len, float y, float rise, float over, color_t cover, color_t gable, int ribs, unsigned int seed)
+{
+    enum { N = 4 };
+    const float hw = w / 2, hl = len / 2, f = hl + over, t = 0.022f, a = hw + over;
+    const color_t edge = color_scale(cover, 0.72f);
+    vec3 p[N + 1];
+    for (int i = 0; i <= N; i++) {
+        float u = i / (float) N;
+        p[i] = v3(a * (1 - u), y - 0.018f + (rise + 0.018f) * (1.35f * u - 0.35f * u * u), 0);
+    }
+    for (int k = -1; k <= 1; k += 2) {
+        for (int i = 0; i < N; i++) {
+            vec3 q = p[i], r = p[i + 1];
+            mesh_quad_out(m, v3(k * q.x, q.y + t, -f), v3(k * q.x, q.y + t, f), v3(k * r.x, r.y + t, f), v3(k * r.x, r.y + t, -f), v3(0, y - 1, 0), cover);
+            mesh_quad_out(m, v3(k * q.x, q.y, -f), v3(k * q.x, q.y, f), v3(k * r.x, r.y, f), v3(k * r.x, r.y, -f), v3(0, y + 2, 0), 0x6c5038);
+            for (int e = -1; e <= 1; e += 2) {
+                mesh_quad_out(m, v3(k * q.x, q.y, e * f), v3(k * r.x, r.y, e * f), v3(k * r.x, r.y + t, e * f), v3(k * q.x, q.y + t, e * f), v3(0, y, 0), edge);
+                mesh_quad_out(m, v3(k * q.x * hw / a, y - 0.02f, e * hl), v3(k * r.x * hw / a, y - 0.02f, e * hl), v3(k * r.x * hw / a, r.y + 0.004f, e * hl), v3(k * q.x * hw / a, q.y + 0.004f, e * hl),
+                    v3(0, y, 0), gable);
+            }
+        }
+        mesh_quad_out(m, v3(k * a, p[0].y, -f), v3(k * a, p[0].y, f), v3(k * a, p[0].y + t, f), v3(k * a, p[0].y + t, -f), v3(0, y, 0), edge);
+    }
+    decor_beam(m, v3(0, y + rise + t, -f), v3(0, y + rise + t, f), 0.017f, color_scale(cover, 0.85f));
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < ribs; i++) {
+        float z = -f + 2 * f * (i + 0.5f) / ribs;
+        color_t c = color_vary(color_scale(cover, 1.12f), seed + (unsigned int) i, 0.1f);
+        for (int k = -1; k <= 1; k += 2) {
+            for (int j = 0; j < N; j++) {
+                decor_beam(m, v3(k * p[j].x, p[j].y + t, z), v3(k * p[j + 1].x, p[j + 1].y + t, z), 0.0075f, c);
+            }
+        }
+    }
+    mesh_set_detail(m, old);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Wine: a long rubble house, half of it an open store, and the treading vat on its timber stage
 
