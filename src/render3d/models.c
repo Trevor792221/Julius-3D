@@ -45,6 +45,7 @@ int model_has_picture_colors(building_type type)
     }
     switch (type) {
         case BUILDING_NATIVE_HUT:
+        case BUILDING_BURNING_RUIN:
         case BUILDING_NATIVE_MEETING:
         case BUILDING_NATIVE_CROPS:
         case BUILDING_GRANARY:

@@ -529,6 +529,8 @@ set(RENDER3D_FILES
     ${PROJECT_SOURCE_DIR}/src/render3d/models_theatres.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_colosseum.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_hippodrome.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_bridges.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_ruins.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_forts.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_residences.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_services.c

@@ -16,6 +16,7 @@
 #include "game/resource.h"
 #include "render3d/mesh.h"
 #include "render3d/models.h"
+#include "render3d/models_ruins.h"
 #include "render3d/raster.h"
 #include "render3d/scene.h"
 #include "scenario/property.h"
@@ -379,7 +380,7 @@ static int sheet_nature(const char *dir, int cw, int ch)
     }
     for (int i = 0; i < 2; i++) {
         mesh_clear(&model);
-        model_fire(&model, 0.5f, 0.5f, 1, 7, i * 5);
+        model_ruin_fire(&model, i % 5, 7, i * 5, 0);
         render_cell(&s, (cell % 8) * cw, (cell / 8) * ch, cw, ch, &model, 1, mesh_top(&model), 0, 0, "fire");
         cell++;
     }

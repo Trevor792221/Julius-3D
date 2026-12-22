@@ -118,9 +118,6 @@ void model_figure_set_detail(int detailed);
 /** A key that is equal for figures that look the same in the given pose (for caching) */
 unsigned int model_figure_key(const figure *f, int pose);
 
-/** Flames for burning buildings; `phase` animates them */
-void model_fire(mesh *out, float cx, float cz, float size, unsigned int seed, int phase);
-
 /** An overlay column standing at the origin: height 0-10, red for risks or blue for coverage */
 void model_overlay_column(mesh *out, int height, int is_risk);
 

@@ -22,6 +22,7 @@
 #include "render3d/artmap.h"
 #include "render3d/mesh.h"
 #include "render3d/models.h"
+#include "render3d/models_ruins.h"
 #include "render3d/raster.h"
 #include "render3d/texture.h"
 #include "scenario/property.h"
@@ -33,6 +34,7 @@
 #define MAX_CHUNKS_PER_SIDE ((GRID_SIZE + CHUNK_SIZE - 1) / CHUNK_SIZE)
 #define WATER_DEPTH 0.12f
 #define PIXELS_TO_WORLD (1.0f / 60.0f)
+#define BRIDGE_PIXEL (1.0f / 36.74f) // the decks of bridges stand as high as in the game's pictures
 #define CHECK_INTERVAL_MILLIS 200
 #define MAX_BUILDING_TILES 5
 #define DETAIL_DISTANCE 28.0f
@@ -1120,11 +1122,11 @@ static float bridge_edge_height(int grid_offset, int neighbour)
     }
     int a = map_sprite_bridge_at(grid_offset), b = map_sprite_bridge_at(neighbour);
     if (a <= 6) {
-        return 20 * PIXELS_TO_WORLD;
+        return 20 * BRIDGE_PIXEL;
     }
     // the ramp of the high bridge goes on, less steep, over its second tile
     int ramp = (a >= 7 && a <= 10) || (b >= 7 && b <= 10);
-    return (ramp ? 26 : 36) * PIXELS_TO_WORLD;
+    return (ramp ? 26 : 36) * BRIDGE_PIXEL;
 }
 
 static bridge_shape bridge_shape_at(int x, int y)
@@ -2235,6 +2237,7 @@ static void draw_overlay_column(const building *b, int phase)
 #define MOTION_DISTANCE 48.0f
 #define MOTION_FAR_DISTANCE 90.0f
 #define MOTION_DETAIL_DISTANCE 22.0f
+#define FIRE_DETAIL_DISTANCE 13.0f // whole quarters can burn: only the near fires get all their flames
 #define MAX_POSE_VERTICES 700000 // kept in all; those in use may be more
 
 static struct {
@@ -2383,7 +2386,9 @@ static void draw_chunk_dynamic(int cx, int cy, int draw_figures, int phase, vec3
                 if (b->type == BUILDING_BURNING_RUIN && b->x == x && b->y == y) {
                     mesh *m = &scene.model;
                     mesh_clear(m);
-                    model_fire(m, 0.5f, 0.5f, 1.0f, (unsigned int) building_id, phase);
+                    float distance = v3_length(v3_sub(v3(x + 0.5f, tile_at(x, y)->corner[0], y + 0.5f), eye));
+                    model_ruin_fire(m, model_ruin_kind(b), (unsigned int) building_id, phase,
+                        distance > FIRE_DETAIL_DISTANCE && !(photo & SCENE3D_PHOTO_DETAIL));
                     // flames give their own light: drawn with unlit colours
                     r3d_set_emissive(night_marks ? 2 : 0);
                     r3d_draw(m->v, m->count, (float) x, tile_at(x, y)->corner[0], (float) y, 0, 1);

@@ -21,6 +21,7 @@
 #include "map/grid.h"
 #include "render3d/camera.h"
 #include "render3d/models.h"
+#include "render3d/models_ruins.h"
 #include "render3d/photo.h"
 #include "render3d/raster.h"
 #include "render3d/remaster.h"
@@ -1437,6 +1438,29 @@ static void farm_growth(building *b)
     }
 }
 
+static void look_at_plot(const char *dir, const char *name, int px, int py, int size);
+
+/** RENDER3D_BRIDGE=1 with RENDER3D_LOOK_HOUSE: a shore, a middle piece of each bridge and a pier, as bridge-<0 to 3>.ppm */
+static void look_at_bridges(const char *dir)
+{
+    int done[4] = { 0 };
+    for (int y = 0; y < map_grid_height(); y++) {
+        for (int x = 0; x < map_grid_width(); x++) {
+            if (!map_is_bridge(map_grid_offset(x, y))) {
+                continue;
+            }
+            int sprite = map_sprite_bridge_at(map_grid_offset(x, y));
+            int what = sprite < 1 ? -1 : sprite <= 4 ? 0 : (sprite <= 6 ? 1 : (sprite <= 10 ? 2 : (sprite >= 14 ? 3 : -1)));
+            if (what >= 0 && !done[what]) {
+                done[what] = 1;
+                char name[32];
+                snprintf(name, sizeof(name), "bridge-%d", what);
+                look_at_plot(dir, name, x, y, 1);
+            }
+        }
+    }
+}
+
 /** The plot at (px, py) as seen from RENDER3D_LOOK_HOUSE=<yaw in degrees>,<distance>,<pitch in degrees>[,<tiles east>,<tiles south>] */
 static void look_at_plot(const char *dir, const char *name, int px, int py, int size)
 {
@@ -1453,6 +1477,60 @@ static void look_at_plot(const char *dir, const char *name, int px, int py, int 
     view3d_render(pixels, w, 0, 0, w, h, &cam, 0);
     write_ppm(dir, name, pixels, w, h);
     free(pixels);
+}
+
+/** RENDER3D_FIRES=1: the five pictures of a burning ruin, compared as fire-<0 to 4>.ppm, or seen from RENDER3D_LOOK_HOUSE */
+static void compare_fires(const char *dir)
+{
+    int px = -1, py = -1;
+    for (int y = 4; y < map_grid_height() - 10 && px < 0; y++) {
+        for (int x = 4; x < map_grid_width() - 10 && px < 0; x++) {
+            int clear = 1;
+            for (int i = 0; i < 25 && clear; i++) {
+                clear = !(map_terrain_get(map_grid_offset(x + i % 5, y + i / 5)) & TERRAIN_NOT_CLEAR);
+            }
+            if (clear) {
+                px = x + 2;
+                py = y + 2;
+            }
+        }
+    }
+    for (int k = 0; k < 5 && px >= 0; k++) {
+        building *b = building_create(BUILDING_BURNING_RUIN, px, py);
+        b->state = BUILDING_STATE_IN_USE;
+        b->size = 1;
+        b->fire_duration = 8;
+        int image_id = k ? image_group(GROUP_TERRAIN_RUBBLE_GENERAL) + 9 * (k - 1) : image_group(GROUP_TERRAIN_RUBBLE_TENT);
+        map_building_tiles_add(b->id, px, py, 1, image_id, TERRAIN_BUILDING);
+        mesh model;
+        mesh_init(&model);
+        models_burning_ruin(&model, k, 7);
+        int stones = model.count / 3, detail = 0;
+        for (int i = 0; i < stones; i++) {
+            detail += model.flags[i] & MESH_DETAIL;
+        }
+        mesh_clear(&model);
+        model_ruin_fire(&model, k, 7, 3, 0);
+        int flames = model.count / 3;
+        mesh_clear(&model);
+        model_ruin_fire(&model, k, 7, 3, 1);
+        printf("  triangles of fire %d: ruin %d, without detail %d, flames %d, from afar %d\n", k, stones, stones - detail, flames, model.count / 3);
+        mesh_free(&model);
+        char name[32];
+        snprintf(name, sizeof(name), "fire-%d", k);
+        scene3d_set_solo_building(b->id);
+        scene3d_invalidate();
+        scene3d_update();
+        if (getenv("RENDER3D_LOOK_HOUSE")) {
+            look_at_plot(dir, name, px, py, 1);
+        } else {
+            compare_name = name;
+            compare_building(b, dir);
+            compare_name = 0;
+        }
+        map_building_tiles_remove(b->id, px, py);
+        b->state = BUILDING_STATE_UNUSED;
+    }
 }
 
 /**
@@ -1653,6 +1731,14 @@ static int compare_buildings(const char *file, const char *dir, const char *list
     scene3d_update();
     if (getenv("RENDER3D_WALLS")) {
         compare_walls(dir);
+        return 1;
+    }
+    if (getenv("RENDER3D_BRIDGE")) {
+        look_at_bridges(dir);
+        return 1;
+    }
+    if (getenv("RENDER3D_FIRES")) {
+        compare_fires(dir);
         return 1;
     }
     if (getenv("RENDER3D_HOUSES")) {

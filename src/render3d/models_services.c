@@ -1,5 +1,6 @@
 // Health, education, prefecture, engineers, water supply, native buildings and ruins
 
+#include "models_ruins.h"
 #include "models_internal.h"
 #include "models_person.h"
 
@@ -238,9 +239,6 @@ static float pediment_roof(mesh *m, float x0, float z0, float x1, float z1, floa
 // ---------------------------------------------------------------------------------------------
 // Colours
 
-#define CHARRED 0x2c2622
-#define SOOT 0x4e4740
-#define EMBER 0xd0582a
 
 // ---------------------------------------------------------------------------------------------
 // Health
@@ -1278,50 +1276,6 @@ static void academy(mesh *m, unsigned int seed)
 // ---------------------------------------------------------------------------------------------
 // Ruins
 
-static void burning_ruin(mesh *m, const building *b)
-{
-    unsigned int seed = (unsigned int) b->id;
-    mesh_flat(m, 0.03f, 0.03f, 0.97f, 0.97f, 0.008f, CHARRED);
-    // broken walls, blackened by smoke
-    for (int f = 0; f < 4; f++) {
-        vec3 n = face_n(f);
-        float fx = 0.5f + n.x * 0.38f, fz = 0.5f + n.z * 0.38f;
-        float s = -0.38f;
-        for (int k = 0; s < 0.38f && k < 5; k++) {
-            float len = 0.1f + 0.14f * rnd(seed, f * 10 + k);
-            float s1 = fminf(s + len, 0.38f);
-            float h = rnd(seed, f * 10 + k + 5) < 0.3f ? 0 : 0.04f + 0.2f * rnd(seed, f * 10 + k + 7);
-            if (h > 0) {
-                wbox(m, fx, fz, f, s, s1, 0, h, -0.06f, 0, SOOT, CHARRED);
-            }
-            s = s1;
-        }
-    }
-    // fallen beams, ash heaps, embers and broken roof tiles
-    for (int i = 0; i < 3; i++) {
-        float x = 0.25f + 0.5f * rnd(seed, i + 30), z = 0.25f + 0.5f * rnd(seed, i + 33);
-        float a = rnd(seed, i + 36) * 6.28f;
-        beam(m, v3(x - cosf(a) * 0.2f, 0.02f, z - sinf(a) * 0.2f), v3(x + cosf(a) * 0.2f, 0.06f + 0.08f * rnd(seed, i),
-            z + sinf(a) * 0.2f), 0.018f, 0x231d19);
-    }
-    for (int i = 0; i < 2; i++) {
-        float x = 0.3f + 0.4f * rnd(seed, i + 40), z = 0.3f + 0.4f * rnd(seed, i + 42);
-        float pr[] = { 0.12f, 0.08f, 0.0f };
-        float ph[] = { 0, 0.04f, 0.06f };
-        shape_lathe(m, x, 0.008f, z, pr, ph, 3, 6, i ? 0x5a5450 : 0x6a625a, 0);
-    }
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 8; i++) {
-        float x = 0.15f + 0.7f * rnd(seed, i + 50), z = 0.15f + 0.7f * rnd(seed, i + 60);
-        if (i < 4) {
-            mesh_box_c(m, x, z, 0.015f, 0.01f, 0.008f, 0.02f, EMBER, 0xe8782e);
-        } else {
-            mesh_box_c(m, x, z, 0.025f, 0.018f, 0.008f, 0.016f, TERRACOTTA_DARK, TERRACOTTA);
-        }
-    }
-    mesh_set_detail(m, old);
-}
-
 static void rubble_building(mesh *m, const building *b)
 {
     unsigned int seed = (unsigned int) b->id;
@@ -1405,7 +1359,7 @@ int models_services(mesh *out, const building *b)
         case BUILDING_RESERVOIR: models_reservoir(out, seed); return MODEL_FIXED;
         case BUILDING_FOUNTAIN: models_fountain(out, models_fountain_kind(b), seed); return MODEL_FIXED;
         case BUILDING_WELL: models_well(out, seed); return MODEL_FIXED;
-        case BUILDING_BURNING_RUIN: burning_ruin(out, b); return MODEL_ROTATABLE;
+        case BUILDING_BURNING_RUIN: models_burning_ruin(out, model_ruin_kind(b), seed); return MODEL_FIXED;
         default:
             if (b->state == BUILDING_STATE_RUBBLE) {
                 rubble_building(out, b);
