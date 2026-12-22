@@ -92,6 +92,8 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
+          # keeps the downloaded libraries between builds: Maven refuses them (429) when it is asked too often
+          cache: gradle
       - name: Download SDL sources
         run: |
           mkdir -p deps
@@ -105,18 +107,28 @@ jobs:
           ANDROID_KEYSTORE_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_KEY_PASSWORD }}
         run: |
           mkdir -p deploy
+          # Runs Gradle; when a server refuses a download, waits and tries again (any other failure ends it)
+          gradle() {
+            for wait in 60 120 240 0; do
+              if (set -o pipefail; cd android && TERM=dumb ./gradlew "$1" 2>&1 | tee "$RUNNER_TEMP/gradle.log"); then return 0; fi
+              grep -qE "status code (429|5[0-9][0-9])" "$RUNNER_TEMP/gradle.log" || return 1
+              [ "$wait" = 0 ] && return 1
+              echo "A download was refused: trying again in $wait seconds"
+              sleep "$wait"
+            done
+          }
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ]; then
             if [ -z "$ANDROID_KEYSTORE_KEY_PASSWORD" ]; then
               export ANDROID_KEYSTORE_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
             fi
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/julius.keystore
             echo "Signing with the repository's release key"
-            (cd android && TERM=dumb ./gradlew assembleRelease)
+            gradle assembleRelease
             cp android/julius/build/outputs/apk/release/*-release.apk deploy/$APK_NAME
             rm -f android/julius.keystore
           else
             echo "::warning::No ANDROID_KEYSTORE_* secrets: building a debug APK signed with a random key"
-            (cd android && TERM=dumb ./gradlew assembleDebug)
+            gradle assembleDebug
             cp android/julius/build/outputs/apk/debug/*.apk deploy/$APK_NAME
           fi
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
