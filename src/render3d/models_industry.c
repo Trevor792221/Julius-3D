@@ -38,20 +38,6 @@ static void wquad(mesh *m, float x, float z, shape_face face, float s0, float s1
         wp(x, z, face, s0, y1, d), in, c);
 }
 
-/** Dark arched opening (no frame) on a wall */
-static void arch_opening(mesh *m, float x, float z, shape_face face, float y, float w, float h, color_t c)
-{
-    float hw = w / 2, spring = y + h - hw;
-    wquad(m, x, z, face, -hw, hw, y, spring, 0.004f, c);
-    vec3 in = wp(x, z, face, 0, spring, -1);
-    for (int i = 0; i < 4; i++) {
-        float a0 = PI_F * (float) i / 4, a1 = PI_F * (float) (i + 1) / 4;
-        mesh_tri_out(m, wp(x, z, face, 0, spring, 0.004f),
-            wp(x, z, face, hw * cosf(a0), spring + hw * sinf(a0), 0.004f),
-            wp(x, z, face, hw * cosf(a1), spring + hw * sinf(a1), 0.004f), in, c);
-    }
-}
-
 /** Window with a stone sill and lintel, and open shutters unless shutter is 0 */
 static void window(mesh *m, float x, float z, float y, float w, float h, shape_face face, color_t shutter)
 {
@@ -83,16 +69,6 @@ static void walls(mesh *m, float x0, float z0, float x1, float z1, float y0, flo
     mesh_quad_out(m, v3(x0, y0, z1), v3(x1, y0, z1), v3(x1, y1, z1), v3(x0, y1, z1), in, c);
     mesh_quad_out(m, v3(x0, y0, z0), v3(x0, y0, z1), v3(x0, y1, z1), v3(x0, y1, z0), in, c);
     mesh_quad_out(m, v3(x1, y0, z0), v3(x1, y0, z1), v3(x1, y1, z1), v3(x1, y1, z0), in, c);
-}
-
-/** Walls on a stone plinth with a roof that has eaves. Returns the top. */
-static float block(mesh *m, float x0, float z0, float x1, float z1, float y, float wall_h, color_t wall,
-    color_t roof, shape_roof_type type, float roof_h)
-{
-    const float plinth = 0.05f, p = 0.012f;
-    mesh_box(m, x0 - p, y, z0 - p, x1 + p, y + plinth, z1 + p, STONE_DARK, STONE);
-    walls(m, x0, z0, x1, z1, y + plinth, y + wall_h, wall);
-    return shape_roof(m, x0, z0, x1, z1, y + wall_h, roof_h, type, 0.045f, roof, wall);
 }
 
 /** Smooth tube (or cone) from a to b; cap colours of 0 leave the ends open */
@@ -199,33 +175,6 @@ static void lump(mesh *m, float cx, float y, float cz, float rx, float ry, float
     }
 }
 
-/** Larger rocky mound */
-static void mound(mesh *m, float cx, float cz, float rx, float rz, float h, color_t c, unsigned int seed)
-{
-    vec3 r0[8], r1[8], r2[8];
-    for (int i = 0; i < 8; i++) {
-        float a = 2 * PI_F * ((float) i + 0.3f * rnd(seed, i)) / 8;
-        float j0 = 0.9f + 0.14f * rnd(seed, i + 10);
-        r0[i] = v3(cx + cosf(a) * rx * j0, 0, cz + sinf(a) * rz * j0);
-        float a1 = a + PI_F / 8;
-        float j1 = 0.6f + 0.16f * rnd(seed, i + 20);
-        r1[i] = v3(cx + cosf(a1) * rx * j1, h * (0.42f + 0.16f * rnd(seed, i + 30)), cz + sinf(a1) * rz * j1);
-        float j2 = 0.24f + 0.12f * rnd(seed, i + 40);
-        r2[i] = v3(cx + cosf(a) * rx * j2, h * (0.8f + 0.12f * rnd(seed, i + 50)), cz + sinf(a) * rz * j2);
-    }
-    vec3 top = v3(cx, h, cz), in = v3(cx, h * 0.3f, cz);
-    for (int i = 0; i < 8; i++) {
-        int j = (i + 1) % 8;
-        color_t a = color_vary(c, seed + (unsigned int) i * 5, 0.08f);
-        color_t b = color_vary(c, seed + (unsigned int) i * 5 + 1, 0.08f);
-        mesh_tri_out(m, r0[i], r0[j], r1[i], in, a);
-        mesh_tri_out(m, r1[i], r0[j], r1[j], in, b);
-        mesh_tri_out(m, r1[i], r2[j], r2[i], in, b);
-        mesh_tri_out(m, r1[i], r1[j], r2[j], in, a);
-        mesh_tri_out(m, r2[i], r2[j], top, in, color_scale(a, 1.05f));
-    }
-}
-
 /** Octahedron: fruit, grapes, olives, chickens, cabbages */
 static void gem(mesh *m, float x, float y, float z, float rx, float ry, color_t c)
 {
@@ -312,11 +261,6 @@ static void barrel(mesh *m, float x, float z, float y, float r, float h, color_t
 static void log_x(mesh *m, float x0, float x1, float y, float z, float r, color_t bark)
 {
     tube(m, v3(x0, y, z), v3(x1, y, z), r, r, 6, bark, 0xc8a46e, 0xc8a46e);
-}
-
-static void log_z(mesh *m, float z0, float z1, float y, float x, float r, color_t bark)
-{
-    tube(m, v3(x, y, z0), v3(x, y, z1), r, r, 6, bark, 0xc8a46e, 0xc8a46e);
 }
 
 /**
@@ -557,7 +501,6 @@ static void pig(mesh *m, float x, float z, int along_z, int dir, float s, color_
 // stage (0 to 4) like the crop pictures.
 
 #define FARM_SOIL 0x5e4430
-#define FARM_TIMBER 0x4c4034
 
 static float stalk_height(int stage)
 {
@@ -633,54 +576,12 @@ static void wheat_tile(mesh *m, float x0, float z0, float x1, float z1, int stag
     }
 }
 
-/** Squash plant: a mound of big leaves with yellow fruit lying around it as it ripens */
-static void squash_plant(mesh *m, float x, float z, int stage, unsigned int seed)
-{
-    static const float R[5] = { 0, 0.07f, 0.12f, 0.17f, 0.19f };
-    float r = R[stage];
-    color_t leaf = color_vary(stage < 2 ? 0x6ab83e : 0x3e7a2a, seed, 0.06f);
-    mesh_blob(m, x, 0.01f + r * 0.35f, z, r, r * 0.8f, r, leaf);
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 4; i++) {
-        float a = 2 * PI_F * ((float) i + rnd(seed, i)) / 4;
-        mesh_blob(m, x + cosf(a) * r * 0.85f, 0.01f + r * 0.3f, z + sinf(a) * r * 0.85f, r * 0.5f, r * 0.42f, r * 0.5f,
-            color_vary(stage < 2 ? 0x7cc848 : 0x4a8a30, seed + i + 3, 0.07f));
-    }
-    if (stage >= 2) {
-        // curling vine stems on stakes
-        for (int i = 0; i < 2; i++) {
-            float a = PI_F * (0.25f + i) + rnd(seed, 9 + i);
-            vec3 f = v3(x + cosf(a) * r * 0.9f, 0.01f, z + sinf(a) * r * 0.9f);
-            vec3 t = v3(x + cosf(a) * r * 0.6f, r * 1.7f, z + sinf(a) * r * 0.6f);
-            beam(m, f, t, 0.008f, 0.008f, 0x8ab040);
-            gem(m, t.x, t.y, t.z, 0.035f, 0.02f, 0x5a9a36);
-        }
-    }
-    mesh_set_detail(m, old);
-    if (stage >= 3) {
-        int n = stage == 3 ? 2 : 4;
-        float fs = stage == 3 ? 0.04f : 0.075f;
-        for (int i = 0; i < n; i++) {
-            float a = 2 * PI_F * ((float) i + 0.5f + 0.5f * rnd(seed, 15 + i)) / n;
-            float fx = x + cosf(a) * r * 0.95f, fz = z + sinf(a) * r * 0.95f;
-            int along_x = (hash(seed + i) >> 3) & 1;
-            mesh_blob(m, fx, 0.01f + fs * 0.6f, fz, along_x ? fs * 1.5f : fs, fs * 0.75f, along_x ? fs : fs * 1.5f,
-                color_vary(0xe8d23c, seed + i + 20, 0.05f));
-        }
-    }
-}
-
 static void vegetable_tile(mesh *m, float x0, float z0, float x1, float z1, int stage, unsigned int seed)
 {
     if (stage == 0) {
         ploughed(m, x0, z0, x1, z1, seed);
-        return;
-    }
-    mesh_flat(m, x0, z0, x1, z1, 0.01f, color_vary(0x34521e, seed, 0.04f));
-    for (int i = 0; i < 4; i++) {
-        float x = x0 + (x1 - x0) * (0.27f + 0.46f * (i & 1)) + (rnd(seed, i) - 0.5f) * 0.06f;
-        float z = z0 + (z1 - z0) * (0.27f + 0.46f * (i >> 1)) + (rnd(seed, i + 4) - 0.5f) * 0.06f;
-        squash_plant(m, x, z, stage, seed + (unsigned int) i * 17);
+    } else {
+        models_vegetables(m, x0, z0, stage, seed);
     }
 }
 
@@ -821,64 +722,6 @@ static void orchard_tile(mesh *m, float x0, float z0, float x1, float z1, int st
     }
     mesh_set_detail(m, old);
     orchard_tree(m, x, z, stage, olive, seed);
-}
-
-/** Vine pergola: four stout posts with beams and cross-pieces on top; the vines climb as they grow */
-static void vines_tile(mesh *m, float x0, float z0, float x1, float z1, int stage, unsigned int seed)
-{
-    mesh_flat(m, x0, z0, x1, z1, 0.008f, color_vary(0xc4a862, seed, 0.04f));
-    const float top = 0.6f, pw = 0.05f;
-    float px[2] = { x0 + 0.24f, x1 - 0.24f }, pz[2] = { z0 + 0.24f, z1 - 0.24f };
-    color_t wood = color_vary(FARM_TIMBER, seed, 0.05f);
-    for (int i = 0; i < 4; i++) {
-        mesh_box_c(m, px[i & 1], pz[i >> 1], pw, pw, 0, top, wood, wood);
-    }
-    // beams along x over the posts, cross-pieces along z on them
-    for (int j = 0; j < 2; j++) {
-        mesh_box(m, x0 + 0.08f, top, pz[j] - 0.045f, x1 - 0.08f, top + 0.08f, pz[j] + 0.045f, color_scale(wood, 0.92f), wood);
-    }
-    for (int i = 0; i < 3; i++) {
-        float x = x0 + 0.16f + (x1 - x0 - 0.32f) * i / 2;
-        mesh_box(m, x - 0.035f, top + 0.08f, z0 + 0.1f, x + 0.035f, top + 0.13f, z1 - 0.1f, color_scale(wood, 0.92f), wood);
-    }
-    if (stage == 0) {
-        // an empty pergola: a few tendrils at the foot of the posts
-        return;
-    }
-    color_t leaf = stage < 3 ? 0x4e9a36 : 0x2e7a2a;
-    int old = mesh_set_detail(m, 1);
-    // leaves climbing the posts
-    for (int i = 0; i < 4; i++) {
-        if (stage == 1 && i != 0) {
-            continue;
-        }
-        float climb = stage == 1 ? 0.35f : top;
-        for (int k = 0; k < 4; k++) {
-            float y = 0.08f + (climb - 0.08f) * k / 3;
-            float a = rnd(seed, i * 8 + k) * 2 * PI_F;
-            gem(m, px[i & 1] + cosf(a) * pw * 1.6f, y, pz[i >> 1] + sinf(a) * pw * 1.6f, 0.06f, 0.05f,
-                color_vary(leaf, seed + (unsigned int) (i * 8 + k), 0.08f));
-        }
-    }
-    mesh_set_detail(m, old);
-    if (stage >= 3) {
-        // the canopy over the beams, hanging down the sides
-        int n = stage == 3 ? 3 : 6;
-        for (int i = 0; i < n; i++) {
-            float x = x0 + 0.2f + (x1 - x0 - 0.4f) * (float) (i % 3) / 2;
-            float z = pz[i / 3 % 2];
-            mesh_blob(m, x, top + 0.06f, z, 0.17f, 0.1f, 0.15f, color_vary(leaf, seed + 30 + i, 0.07f));
-        }
-        if (stage == 4) {
-            old = mesh_set_detail(m, 1);
-            for (int i = 0; i < 16; i++) {
-                float x = x0 + 0.12f + (x1 - x0 - 0.24f) * rnd(seed, 40 + i);
-                float z = pz[i & 1] + ((i >> 1) & 1 ? 0.15f : -0.15f);
-                mesh_cone(m, x, z, 0.045f, top, top - 0.18f, 5, color_vary(0x5a2a78, seed + i, 0.08f));
-            }
-            mesh_set_detail(m, old);
-        }
-    }
 }
 
 /** Stout pen fence: posts with three rails */
@@ -1107,7 +950,7 @@ static void farm(mesh *m, const building *b)
                 orchard_tile(m, x0, z0, x1, z1, stage, b->type == BUILDING_OLIVE_FARM, ts);
                 break;
             case BUILDING_VINES_FARM:
-                vines_tile(m, x0, z0, x1, z1, stage, ts);
+                models_vines(m, x0, z0, stage, ts);
                 break;
             case BUILDING_PIG_FARM:
             default:
@@ -1122,222 +965,6 @@ static void farm(mesh *m, const building *b)
 
 // The raw material buildings as the game draws them. The quarry and the clay pit are dug into the
 // ground: they draw their own ground (model_has_own_ground) with the pit below it.
-
-/** Ground of a 2x2 site with a rectangular hole x0..x1, z0..z1 */
-static void ground_around(mesh *m, float x0, float z0, float x1, float z1, float y, color_t c, unsigned int seed)
-{
-    mesh_flat(m, 0, 0, 2, z0, y, color_vary(c, seed, 0.03f));
-    mesh_flat(m, 0, z1, 2, 2, y, color_vary(c, seed + 1, 0.03f));
-    mesh_flat(m, 0, z0, x0, z1, y, color_vary(c, seed + 2, 0.03f));
-    mesh_flat(m, x1, z0, 2, z1, y, color_vary(c, seed + 3, 0.03f));
-}
-
-/** Pit wall from a to b (on the rim), down to `floor`, in rough vertical strips; `out` points into the pit */
-static void pit_wall(mesh *m, vec3 a, vec3 b, float floor, vec3 out, color_t c, color_t streak, unsigned int seed)
-{
-    const int strips = 7;
-    for (int i = 0; i < strips; i++) {
-        vec3 p = v3_lerp(a, b, (float) i / strips), q = v3_lerp(a, b, (float) (i + 1) / strips);
-        vec3 mid = v3_lerp(p, q, 0.5f);
-        vec3 in = v3(mid.x - out.x, (a.y + floor) / 2, mid.z - out.z);
-        color_t col = (hash(seed + (unsigned int) i) & 3) == 0 ? streak : color_vary(c, seed + (unsigned int) i, 0.08f);
-        mesh_quad_out(m, v3(p.x, floor, p.z), v3(q.x, floor, q.z), v3(q.x, a.y, q.z), v3(p.x, a.y, p.z), in, col);
-    }
-}
-
-/** A pit x0..x1, z0..z1 from y = 0 down to -depth, with its walls and floor */
-static void pit(mesh *m, float x0, float z0, float x1, float z1, float depth, color_t wall, color_t streak,
-    color_t floor, unsigned int seed)
-{
-    float y = 0.006f;
-    pit_wall(m, v3(x0, y, z0), v3(x1, y, z0), -depth, v3(0, 0, 1), wall, streak, seed);
-    pit_wall(m, v3(x0, y, z0), v3(x0, y, z1), -depth, v3(1, 0, 0), color_scale(wall, 0.92f), streak, seed + 10);
-    pit_wall(m, v3(x0, y, z1), v3(x1, y, z1), -depth, v3(0, 0, -1), color_scale(wall, 0.85f), streak, seed + 20);
-    pit_wall(m, v3(x1, y, z0), v3(x1, y, z1), -depth, v3(-1, 0, 0), color_scale(wall, 0.8f), streak, seed + 30);
-    mesh_flat(m, x0, z0, x1, z1, -depth, floor);
-}
-
-static void ladder(mesh *m, vec3 foot, vec3 top, float half_width, color_t c)
-{
-    vec3 d = v3_sub(top, foot);
-    vec3 side = v3_scale(v3_normalize(v3(-d.z, 0, d.x)), half_width);
-    beam(m, v3_sub(foot, side), v3_sub(top, side), 0.02f, 0.02f, c);
-    beam(m, v3_add(foot, side), v3_add(top, side), 0.02f, 0.02f, c);
-    int old = mesh_set_detail(m, 1);
-    int rungs = (int) (v3_length(d) / 0.07f);
-    for (int i = 1; i < rungs; i++) {
-        vec3 p = v3_lerp(foot, top, (float) i / rungs);
-        beam(m, v3_sub(p, side), v3_add(p, side), 0.012f, 0.012f, color_scale(c, 0.9f));
-    }
-    mesh_set_detail(m, old);
-}
-
-static void marble_quarry(mesh *m, unsigned int seed)
-{
-    const float px0 = 0.55f, pz0 = 0.55f, px1 = 1.7f, pz1 = 1.65f, depth = 0.42f;
-    ground_around(m, px0, pz0, px1, pz1, 0.006f, 0x7a9a38, seed);
-    pit(m, px0, pz0, px1, pz1, depth, 0x625f58, 0xa4a096, 0x6a665e, seed + 5);
-    // rough outcrops of rock along the walls
-    for (int i = 0; i < 6; i++) {
-        float t = (i + 0.5f) / 6;
-        lump(m, px0 + (px1 - px0) * t, -depth, pz0 + 0.04f, 0.1f, 0.2f + 0.15f * rnd(seed, 80 + i), 0.06f, 0x5a5852, seed + 80 + i);
-        lump(m, px0 + 0.04f, -depth, pz0 + (pz1 - pz0) * t, 0.06f, 0.18f + 0.15f * rnd(seed, 90 + i), 0.1f, 0x55534d, seed + 90 + i);
-    }
-    // rubble on the floor and a block half cut out of the north wall
-    lump(m, 0.8f, -depth, 1.4f, 0.12f, 0.08f, 0.1f, 0x7a7870, seed + 6);
-    lump(m, 1.45f, -depth, 1.35f, 0.1f, 0.06f, 0.12f, 0x6e6c66, seed + 7);
-    mesh_box(m, 1.1f, -depth, pz0, 1.36f, -depth + 0.16f, pz0 + 0.14f, 0xd8d2c6, 0xe8e4dc);
-    // grass and rubble patches on the rim
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 8; i++) {
-        float x = 0.1f + 1.8f * rnd(seed, 40 + i), z = 0.1f + 1.8f * rnd(seed, 50 + i);
-        if (x > px0 - 0.05f && x < px1 + 0.05f && z > pz0 - 0.05f && z < pz1 + 0.05f) {
-            continue;
-        }
-        gem(m, x, 0.02f, z, 0.06f, 0.025f, (i & 1) ? 0x5e8a2e : 0xa8a494);
-    }
-    mesh_set_detail(m, old);
-    // fence posts along the near rim
-    for (int i = 0; i < 6; i++) {
-        post(m, px0 + 0.1f + (px1 - px0 - 0.1f) * i / 5, pz1 + 0.04f, 0, 0.12f, 0.012f, 0xa07850);
-        if (i < 5) {
-            post(m, px1 + 0.04f, pz0 + 0.1f + (pz1 - pz0 - 0.2f) * i / 4, 0, 0.12f, 0.012f, 0xa07850);
-        }
-    }
-    // a long ladder from the floor up to the north-west corner
-    ladder(m, v3(1.0f, -depth, 1.0f), v3(px0 + 0.02f, 0.14f, pz0 + 0.02f), 0.05f, 0xd0a070);
-    // the treadwheel crane on the north side, its jib over the pit
-    {
-        float cx = 1.5f, cz = 0.3f, r = 0.3f;
-        vec3 axle = v3(cx, r + 0.04f, cz);
-        for (int s = -1; s <= 1; s += 2) {
-            float x = cx + s * 0.1f;
-            beam(m, v3(x, 0, cz - 0.18f), v3(x, axle.y, cz), 0.03f, 0.03f, WOOD_DARK);
-            beam(m, v3(x, 0, cz + 0.18f), v3(x, axle.y, cz), 0.03f, 0.03f, WOOD_DARK);
-        }
-        vec3 tip = v3(1.18f, 0.78f, 0.98f);
-        beam(m, v3(cx - 0.14f, 0, pz0 - 0.04f), tip, 0.035f, 0.035f, 0x7a5434);
-        beam(m, v3(cx + 0.1f, 0, pz0 - 0.04f), tip, 0.035f, 0.035f, 0x7a5434);
-        old = mesh_set_detail(m, 1);
-        beam(m, tip, axle, 0.008f, 0.008f, 0x8a7a5a);
-        mesh_set_detail(m, old);
-    }
-    // cut blocks stacked in the west corner, grey rocks at the back, a block on a sledge
-    static const float BX[5] = { 0.2f, 0.4f, 0.24f, 0.16f, 0.36f }, BZ[5] = { 1.5f, 1.4f, 1.74f, 1.15f, 1.85f };
-    for (int i = 0; i < 5; i++) {
-        float hx = 0.08f + 0.03f * rnd(seed, 60 + i), hz = 0.06f + 0.02f * rnd(seed, 65 + i);
-        float h = 0.09f + 0.04f * rnd(seed, 70 + i);
-        color_t c = i == 3 ? 0x9a968c : color_vary(0xe6ded0, seed + i, 0.03f);
-        mesh_box_c(m, BX[i], BZ[i], hx, hz, 0, h, color_scale(c, 0.9f), c);
-        if (i == 1) {
-            mesh_box_c(m, BX[i] + 0.02f, BZ[i], hx * 0.8f, hz * 0.8f, h, h + 0.08f, 0xd8c8c4, 0xe8dcd8);
-        }
-    }
-    lump(m, 0.25f, 0, 0.18f, 0.12f, 0.1f, 0.1f, 0xb4b0a6, seed + 8);
-    lump(m, 0.45f, 0, 0.12f, 0.1f, 0.08f, 0.09f, 0xc4c0b6, seed + 9);
-    log_z(m, 0.16f, 0.46f, 0.02f, 1.74f, 0.02f, WOOD);
-    log_z(m, 0.16f, 0.46f, 0.02f, 1.9f, 0.02f, WOOD);
-    mesh_box(m, 1.7f, 0.04f, 0.14f, 1.96f, 0.055f, 0.48f, WOOD_DARK, WOOD);
-    mesh_box(m, 1.72f, 0.055f, 0.18f, 1.94f, 0.21f, 0.44f, 0xd8c8c4, 0xece2de);
-}
-
-static void iron_mine(mesh *m, unsigned int seed)
-{
-    mesh_flat(m, 0.02f, 0.02f, 1.98f, 1.98f, 0.006f, 0x6e8a36);
-    mesh_flat(m, 0.2f, 0.2f, 1.85f, 1.8f, 0.008f, 0x6e604e);
-    // the rocky hill, highest at the back, with a lower spur to the east
-    mound(m, 0.78f, 0.72f, 0.66f, 0.6f, 0.64f, 0x6e5a4e, seed);
-    mound(m, 1.12f, 0.98f, 0.52f, 0.46f, 0.46f, 0x76645a, seed + 1);
-    mound(m, 0.5f, 1.2f, 0.36f, 0.4f, 0.34f, 0x6a584c, seed + 2);
-    mound(m, 1.58f, 0.68f, 0.38f, 0.46f, 0.36f, 0x6e5e52, seed + 6);
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 12; i++) {
-        float a = 2 * PI_F * rnd(seed, 10 + i), r = 0.2f + 0.5f * rnd(seed, 20 + i);
-        float x = 0.9f + cosf(a) * r, z = 0.85f + sinf(a) * r;
-        lump(m, x, 0.12f, z, 0.1f, 0.1f + 0.1f * rnd(seed, 30 + i), 0.09f, (i & 1) ? 0x54483e : 0x8a7a6c, seed + 40 + i);
-    }
-    mesh_set_detail(m, old);
-    // the stone-framed adit on the south face, timber props and a tilted lintel
-    const float ex = 1.27f, ez = 1.46f;
-    mesh_box(m, ex - 0.22f, 0, ez - 0.4f, ex + 0.22f, 0.42f, ez, 0x8a8680, 0x7a6a5c);
-    arch_opening(m, ex, ez, FACE_SOUTH, 0.02f, 0.26f, 0.34f, 0x1c1a18);
-    post(m, ex - 0.15f, ez + 0.02f, 0, 0.34f, 0.02f, 0x8a6a44);
-    post(m, ex + 0.15f, ez + 0.02f, 0, 0.34f, 0.02f, 0x8a6a44);
-    beam(m, v3(ex - 0.22f, 0.32f, ez + 0.04f), v3(ex + 0.02f, 0.62f, ez - 0.1f), 0.07f, 0.04f, 0xd0a868);
-    mesh_box(m, ex - 0.16f, 0, ez, ex + 0.16f, 0.02f, ez + 0.12f, 0x5a564e, 0x6a665e);
-    // the chute down which the ore runs
-    mesh_quad_out(m, v3(ex - 0.07f, 0.15f, ez - 0.02f), v3(ex + 0.07f, 0.15f, ez - 0.02f), v3(ex + 0.07f, 0.03f, ez + 0.3f),
-        v3(ex - 0.07f, 0.03f, ez + 0.3f), v3(ex, -1, ez), WOOD);
-    for (int k = -1; k <= 1; k += 2) {
-        beam(m, v3(ex + 0.08f * k, 0.17f, ez - 0.02f), v3(ex + 0.08f * k, 0.05f, ez + 0.3f), 0.02f, 0.05f, WOOD_DARK);
-    }
-    heap(m, ex, ez + 0.4f, 0.008f, 0.13f, 0.07f, 0x5a4a44);
-    // a couple of pale boulders and the ore heap
-    lump(m, 0.26f, 0, 0.98f, 0.1f, 0.12f, 0.1f, 0xd8d4c8, seed + 3);
-    lump(m, 1.0f, 0, 1.62f, 0.1f, 0.1f, 0.09f, 0xd0ccc0, seed + 4);
-    heap(m, 1.62f, 1.5f, 0.008f, 0.14f, 0.1f, 0x5a4a44);
-    // bushes on and around the hill
-    static const float SX[9] = { 0.84f, 0.66f, 0.74f, 1.55f, 1.75f, 1.66f, 1.4f, 0.36f, 1.82f };
-    static const float SZ[9] = { 1.38f, 1.28f, 1.5f, 1.12f, 0.78f, 0.48f, 0.4f, 0.64f, 1.02f };
-    static const float SY[9] = { 0.04f, 0.1f, 0.02f, 0.06f, 0.08f, 0.22f, 0.3f, 0.12f, 0.02f };
-    for (int i = 0; i < 9; i++) {
-        mesh_blob(m, SX[i], SY[i] + 0.05f, SZ[i], 0.11f, 0.08f, 0.1f, color_vary(0x2e6a26, seed + 50 + i, 0.08f));
-    }
-}
-
-static void timber_yard(mesh *m, unsigned int seed)
-{
-    mesh_flat(m, 0.02f, 0.02f, 1.98f, 1.98f, 0.006f, 0x7e9a48);
-    mesh_flat(m, 0.2f, 0.25f, 1.8f, 1.85f, 0.008f, color_vary(0xa4a486, seed, 0.03f));
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 10; i++) {
-        float x = 0.25f + 1.5f * rnd(seed, 10 + i), z = 0.3f + 1.5f * rnd(seed, 20 + i);
-        gem(m, x, 0.012f, z, 0.03f, 0.008f, (i & 1) ? 0xc8a878 : 0x8a9a5a); // sawdust and tufts
-    }
-    mesh_set_detail(m, old);
-    // the open shelter with a pyramid thatch roof
-    color_t thatch = color_vary(0x7a5a44, seed + 1, 0.05f);
-    const float sx0 = 0.35f, sz0 = 0.28f, sx1 = 0.95f, sz1 = 0.9f, eave = 0.45f;
-    for (int i = 0; i < 4; i++) {
-        post(m, (i & 1) ? sx1 - 0.03f : sx0 + 0.03f, (i & 2) ? sz1 - 0.03f : sz0 + 0.03f, 0, eave, 0.022f, 0xa07850);
-    }
-    shape_roof(m, sx0, sz0, sx1, sz1, eave, 0.32f, SHAPE_ROOF_HIP, 0.08f, thatch, WOOD_DARK);
-    log_x(m, sx0 + 0.08f, sx1 - 0.08f, 0.04f, 0.5f, 0.04f, 0x6a4a30);
-    log_x(m, sx0 + 0.08f, sx1 - 0.08f, 0.04f, 0.6f, 0.04f, 0x6a4a30);
-    log_x(m, sx0 + 0.1f, sx1 - 0.1f, 0.11f, 0.55f, 0.04f, 0x6a4a30);
-    // the hut on the east
-    block(m, 1.32f, 0.1f, 1.88f, 0.66f, 0, 0.36f, color_vary(0x5e4432, seed + 2, 0.05f), color_vary(0x7a5a44, seed + 3, 0.05f),
-        SHAPE_ROOF_GABLE_X, 0.2f);
-    wquad(m, 1.6f, 0.66f, FACE_SOUTH, -0.08f, 0.08f, 0.05f, 0.28f, 0.004f, 0x1e1812);
-    // the stack of sawn planks, stepping up to the back
-    static const float STEP_Z[4] = { 0.7f, 0.9f, 1.1f, 1.28f }, STEP_H[3] = { 0.4f, 0.34f, 0.28f };
-    for (int s = 0; s < 3; s++) {
-        mesh_box(m, 1.28f, 0, STEP_Z[s], 1.9f, STEP_H[s], STEP_Z[s + 1], color_vary(0xc89a6c, seed + 4 + s, 0.03f),
-            color_vary(0xdcb488, seed + 7 + s, 0.03f));
-    }
-    old = mesh_set_detail(m, 1);
-    for (int r = 1; r < 6; r++) {
-        float y = 0.28f * r / 6;
-        mesh_box(m, 1.28f, y - 0.004f, 1.28f, 1.9f, y + 0.004f, 1.284f, 0x8a6648, 0x8a6648);
-        mesh_box(m, 1.9f, y - 0.004f, 0.7f, 1.904f, y + 0.004f, 1.28f, 0x8a6648, 0x8a6648);
-    }
-    mesh_set_detail(m, old);
-    // a log on trestles with a long saw, logs piled on the west, sacks of sawdust
-    for (int s = 0; s < 2; s++) {
-        float x = 0.8f + 0.36f * s;
-        beam(m, v3(x - 0.06f, 0, 1.3f), v3(x, 0.2f, 1.3f), 0.025f, 0.025f, WOOD_DARK);
-        beam(m, v3(x + 0.06f, 0, 1.3f), v3(x, 0.2f, 1.3f), 0.025f, 0.025f, WOOD_DARK);
-    }
-    log_x(m, 0.7f, 1.28f, 0.24f, 1.3f, 0.05f, 0x6a4a30);
-    log_x(m, 0.6f, 0.98f, 0.04f, 1.62f, 0.04f, 0x6a4a30);
-    for (int i = 0; i < 3; i++) {
-        log_x(m, 0.14f, 0.62f, 0.04f, 0.86f + 0.09f * i, 0.045f, 0x7a4e30);
-    }
-    log_x(m, 0.16f, 0.6f, 0.12f, 0.9f, 0.045f, 0x7a4e30);
-    log_x(m, 0.16f, 0.6f, 0.12f, 0.99f, 0.045f, 0x7a4e30);
-    sack(m, 0.26f, 1.45f, 0.008f, 0.1f, 0xe8e4dc);
-    sack(m, 0.36f, 1.52f, 0.008f, 0.08f, 0xdcd8d0);
-}
 
 // The clay pit: where its floor is, and the crane that lifts the clay (the bucket is a moving part)
 #define CLAY_DEPTH 0.36f
@@ -1839,9 +1466,9 @@ int models_industry(mesh *out, const building *b)
         case BUILDING_OLIVE_FARM: case BUILDING_VINES_FARM: case BUILDING_PIG_FARM:
             farm(out, b);
             return MODEL_FIXED;
-        case BUILDING_MARBLE_QUARRY: marble_quarry(out, seed); return MODEL_FIXED;
-        case BUILDING_IRON_MINE: iron_mine(out, seed); return MODEL_FIXED;
-        case BUILDING_TIMBER_YARD: timber_yard(out, seed); return MODEL_FIXED;
+        case BUILDING_MARBLE_QUARRY: models_marble_quarry(out, seed); return MODEL_FIXED;
+        case BUILDING_IRON_MINE: models_iron_mine(out, seed); return MODEL_FIXED;
+        case BUILDING_TIMBER_YARD: models_timber_yard(out, seed); return MODEL_FIXED;
         case BUILDING_CLAY_PIT: clay_pit(out, seed); return MODEL_FIXED;
         case BUILDING_WINE_WORKSHOP: models_wine_workshop(out, seed); return MODEL_FIXED;
         case BUILDING_OIL_WORKSHOP: models_oil_workshop(out, seed); return MODEL_FIXED;
@@ -1879,48 +1506,6 @@ void models_raw_material(mesh *m, int resource, unsigned int seed)
     }
 }
 
-static void marble_quarry_moving(mesh *m, float t)
-{
-    // up out of the pit with a block, a pause, down again
-    float up = models_ease(t, 0.05f, 0.45f) - models_ease(t, 0.55f, 0.95f);
-    const float cx = 1.5f, cz = 0.3f, r = 0.3f;
-    models_treadwheel(m, v3(cx, r + 0.04f, cz), r, 0.12f, up * 7.0f, 0x9a6a46);
-    vec3 tip = v3(1.18f, 0.78f, 0.98f);
-    float y = -0.41f + 0.72f * up;
-    int old = mesh_set_detail(m, 1);
-    wheel_ring(m, tip, 0, 0.035f, 0.012f, 0.024f, 8, 0x6a5a4a);
-    beam(m, tip, v3(tip.x, y + 0.24f, tip.z), 0.01f, 0.01f, 0xd8ccb0);
-    for (int k = -1; k <= 1; k += 2) {
-        // the sling round the block
-        beam(m, v3(tip.x, y + 0.24f, tip.z), v3(tip.x + k * 0.07f, y + 0.15f, tip.z), 0.008f, 0.008f, 0xd8ccb0);
-        mesh_box(m, tip.x + k * 0.07f - 0.006f, y - 0.004f, tip.z - 0.075f, tip.x + k * 0.07f + 0.006f, y + 0.154f, tip.z + 0.075f, 0xb8a880, 0xc8b890);
-    }
-    mesh_set_detail(m, old);
-    mesh_box_c(m, tip.x, tip.z, 0.11f, 0.07f, y, y + 0.15f, 0xdcd6ca, 0xf0ece4);
-}
-
-static void iron_mine_moving(mesh *m, float t)
-{
-    // ore tumbles out of the mouth of the mine and down the chute
-    const float ex = 1.27f, ez = 1.46f;
-    for (int i = 0; i < 22; i++) {
-        float f = (float) i / 22 + t;
-        f -= floorf(f);
-        float x = ex + 0.1f * (rnd(7u, i) - 0.5f), z, y;
-        if (f < 0.75f) {
-            float g = f / 0.75f;
-            z = ez - 0.06f + 0.38f * g;
-            y = 0.18f - 0.13f * g + 0.02f * fabsf(sinf(PI_F * (g * 4 + rnd(9u, i))));
-        } else {
-            float g = (f - 0.75f) / 0.25f; // off the end, onto the heap
-            z = ez + 0.32f + 0.09f * g;
-            y = 0.05f + 0.03f * sinf(PI_F * g);
-        }
-        static const color_t ORE[4] = { 0x8a8e94, 0x5e6066, 0xb4b8bc, 0x74685e };
-        gem(m, x, y + 0.01f, z, 0.018f + 0.012f * rnd(11u, i), 0.016f, ORE[i & 3]);
-    }
-}
-
 static void clay_pit_moving(mesh *m, float t)
 {
     // the bucket on its rope: full of clay on the way up
@@ -1947,46 +1532,6 @@ static void clay_pit_moving(mesh *m, float t)
     float pr[] = { 0.085f, 0.115f, 0.115f, 0.098f, 0.09f };
     float ph[] = { 0, 0.17f, 0.18f, 0.18f, 0.12f };
     shape_lathe(m, x, y, z, pr, ph, 5, 12, wood, 1);
-}
-
-static void timber_yard_moving(mesh *m, float t)
-{
-    // two men draw a long saw to and fro across the log
-    const float x = 1.0f, z = 1.3f, y = 0.27f, s = 0.09f * sinf(2 * PI_F * t);
-    const float half = 0.3f;
-    vec3 a = v3(x, y, z + s - half), b = v3(x, y, z + s + half);
-    for (int side = -1; side <= 1; side += 2) {
-        vec3 in = v3(x - side, y, z);
-        mesh_quad_out(m, a, b, v3(x, y + 0.055f, b.z), v3(x, y + 0.055f, a.z), in, 0xc8ccd0);
-        int old = mesh_set_detail(m, 1);
-        for (int i = 0; i < 20; i++) {
-            float z0 = a.z + 2 * half * i / 20, z1 = a.z + 2 * half * (i + 1) / 20;
-            mesh_tri_out(m, v3(x, y, z0), v3(x, y, z1), v3(x, y - 0.018f, (z0 + z1) / 2), in, 0x9aa0a6);
-        }
-        mesh_set_detail(m, old);
-    }
-    for (int k = -1; k <= 1; k += 2) {
-        float hz = z + s + k * half;
-        beam(m, v3(x, y - 0.02f, hz), v3(x, y + 0.12f, hz), 0.022f, 0.022f, 0xa86a3a);
-        // the man at this end leans back as he pulls
-        float pull = k * s / 0.09f;
-        const float h = 0.42f, mz = z + k * 0.52f, reach = fabsf(mz - hz) / h;
-        person p = person_living(PERSON_LOIN, HEAD_CURLS, k > 0 ? 0xe0d4b8 : 0xb8543a);
-        p.hand_r = v3(reach, (y + 0.09f - 0.01f) / h, 0.02f);
-        p.hand_l = v3(reach, (y + 0.03f - 0.01f) / h, -0.02f);
-        p.bend = 0.34f - 0.22f * pull;
-        p.foot_l = v3(0.13f, 0, -0.07f);
-        p.foot_r = v3(-0.1f, 0, 0.08f);
-        person_build(m, x, 0.01f, mz, h, k > 0 ? PI_F : 0, &p);
-    }
-    // sawdust falls
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 10; i++) {
-        float f = i / 10.0f + 2 * t;
-        f -= floorf(f);
-        gem(m, x + 0.05f * (rnd(3u, i) - 0.5f), 0.19f * (1 - f * f) + 0.01f, z + 0.1f * (rnd(5u, i) - 0.5f), 0.007f, 0.006f, 0xe8cc98);
-    }
-    mesh_set_detail(m, old);
 }
 
 static void market_moving(mesh *m, int state, float t)
@@ -2121,10 +1666,10 @@ static void warehouse_moving(mesh *m, int state, float t)
 void models_industry_moving(mesh *out, const building *b, int state, float t)
 {
     switch (b->type) {
-        case BUILDING_MARBLE_QUARRY: marble_quarry_moving(out, t); break;
-        case BUILDING_IRON_MINE: if (state & MODEL_WORKING) iron_mine_moving(out, t); break;
+        case BUILDING_MARBLE_QUARRY: models_marble_quarry_moving(out, t); break;
+        case BUILDING_IRON_MINE: if (state & MODEL_WORKING) models_iron_mine_moving(out, t); break;
         case BUILDING_CLAY_PIT: if (state & MODEL_WORKING) clay_pit_moving(out, t); break;
-        case BUILDING_TIMBER_YARD: if (state & MODEL_WORKING) timber_yard_moving(out, t); break;
+        case BUILDING_TIMBER_YARD: if (state & MODEL_WORKING) models_timber_yard_moving(out, t); break;
         case BUILDING_WINE_WORKSHOP: models_wine_workshop_moving(out, state, t); break;
         case BUILDING_OIL_WORKSHOP: models_oil_workshop_moving(out, state, t); break;
         case BUILDING_WEAPONS_WORKSHOP: models_weapons_workshop_moving(out, state, t); break;

@@ -1,7 +1,8 @@
 ### New in this beta
-- **Barracks, gladiator school, actor colony and chariot maker** rebuilt from the original art: a watch tower and palisade by the barracks, a sunken fighting pit, the round arcade of the actors, a gallery and big-wheeled chariots
+- **Quarry, iron mine, timber yard, vegetable and vine farms** rebuilt from the original art: a deep pit under a big treadwheel, a hill with its timbered gallery, stacks of sawn planks, big yellow squashes and vines heavy with grapes
 
 ### Also rebuilt from the original art in recent betas
+* **Barracks, gladiator school, actor colony and chariot maker** rebuilt from the original art: a watch tower and palisade by the barracks, a sunken fighting pit, the round arcade of the actors, a gallery and big-wheeled chariots
 * **Shipyard, dock and wharf**: rebuilt from the original pictures of all four sides, with the ship on its slipway, the cranes, the stores with their gallery, stairs, nets and ropes; the shore now falls away under their decks
 * **Doctor, barber, prefecture and engineers' post**: rebuilt from the original pictures, with their arches, canopy, barrel roof, pilasters, lamp and banners
 * **The five workshops are rebuilt from the original art.** The wine maker has its treading vat on a timber stage, a store full of jars and a tub that catches the must. The oil maker's pink upper floor stands on arches over red-banded jars, with a working screw press. The smithy has its long trough of glowing iron with spears behind it, the furniture maker a saw on a plank and new chairs coming out of the hall, and the potter a stone kiln, shelves of painted pots and a wheel. The forge and the kiln light up their yards at night.
