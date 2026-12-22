@@ -368,85 +368,6 @@ static int god_of(int type)
     }
 }
 
-static void acroterion(mesh *m, float x, float y, float z, float s, color_t c)
-{
-    int old = mesh_set_detail(m, 1);
-    mesh_box_c(m, x, z, s * 0.5f, s * 0.5f, y, y + s * 0.35f, MARBLE_SHADE, MARBLE);
-    mesh_cone(m, x, z, s * 0.45f, y + s * 0.35f, y + s * 1.4f, 6, c);
-    mesh_set_detail(m, old);
-}
-
-/**
- * A small temple's shrine: four columns across the front with their middle at (fx, fz), the cella
- * `depth` behind them, stairs between two blocks before them. Built facing +z, then turned by
- * `angle`. With an apse the back is round.
- */
-static void shrine(mesh *m, float fx, float fz, float angle, float width, float depth, color_t wall, color_t cella,
-    color_t roof, int apse)
-{
-    int first = m->count;
-    color_t shade = color_scale(wall, 0.88f);
-    const float hw = width / 2, y_pod = 0.3f, y_top = 1.12f, y_ent = 1.19f, ridge = 1.4f, reach = 0.36f;
-    float back = fz - depth, body = apse ? back + hw * 0.6f : back;
-    // podium with a moulding at its foot and its top, the stairs and the blocks beside them
-    mesh_box(m, fx - hw - 0.1f, 0.04f, body - 0.1f, fx + hw + 0.1f, 0.12f, fz + 0.06f, shade, wall);
-    mesh_box(m, fx - hw - 0.06f, 0.12f, body - 0.06f, fx + hw + 0.06f, y_pod - 0.05f, fz + 0.04f, shade, wall);
-    mesh_box(m, fx - hw - 0.09f, y_pod - 0.05f, body - 0.09f, fx + hw + 0.09f, y_pod, fz + 0.07f, shade, wall);
-    for (int side = 0; side < 2; side++) {
-        float x = side ? fx + hw - 0.03f : fx - hw - 0.09f;
-        mesh_box(m, x, 0.04f, fz + 0.07f, x + 0.12f, y_pod - 0.1f, fz + reach, shade, wall);
-        mesh_box(m, x - 0.01f, y_pod - 0.1f, fz + 0.07f, x + 0.13f, y_pod - 0.06f, fz + reach + 0.01f, shade, wall);
-    }
-    shape_stairs(m, fx - hw + 0.03f, fz + 0.07f, fx + hw - 0.03f, fz + reach, 0.04f, y_pod, FACE_SOUTH, 6, wall);
-    // the cella behind the porch, a tall dark doorway
-    float zp = fz - depth * 0.3f;
-    mesh_box(m, fx - hw, y_pod, body, fx + hw, y_top, zp, cella, wall);
-    wall_quad(m, fx, zp, FACE_SOUTH, -hw * 0.42f, hw * 0.42f, y_pod, y_top - 0.12f, 0.004f, 0x201c1a);
-    wall_box(m, fx, zp, FACE_SOUTH, -hw * 0.5f, hw * 0.5f, y_top - 0.12f, y_top - 0.08f, 0, 0.02f, wall, wall);
-    static const float CX[4] = { -0.88f, -0.42f, 0.42f, 0.88f };
-    for (int i = 0; i < 4; i++) {
-        column(m, fx + CX[i] * hw, fz - 0.03f, y_pod, y_top, 0.036f, COL_IONIC, wall);
-    }
-    for (int side = 0; side < 2; side++) {
-        // the pilasters at the corners of the cella
-        float x = side ? fx + hw - 0.05f : fx - hw - 0.008f;
-        mesh_box(m, x, y_pod, zp - 0.05f, x + 0.058f, y_top, zp + 0.008f, wall, wall);
-    }
-    // entablature, tiled roof with pale edges
-    mesh_box(m, fx - hw - 0.02f, y_top, body - 0.02f, fx + hw + 0.02f, y_ent, fz + 0.02f, shade, wall);
-    shape_roof(m, fx - hw - 0.03f, body - 0.03f, fx + hw + 0.03f, fz + 0.03f, y_ent, ridge - y_ent, SHAPE_ROOF_GABLE_Z,
-        0.03f, roof, color_scale(wall, 0.8f));
-    if (apse) {
-        // half a drum with half a cone on it
-        const int n = 8;
-        vec3 in = v3(fx, y_ent, body);
-        for (int i = 0; i < n; i++) {
-            float a0 = PI_F + PI_F * i / n, a1 = PI_F + PI_F * (i + 1) / n;
-            float xa = fx + cosf(a0) * hw, za = body + sinf(a0) * hw * 0.6f;
-            float xb = fx + cosf(a1) * hw, zb = body + sinf(a1) * hw * 0.6f;
-            mesh_quad_out(m, v3(xa, 0.04f, za), v3(xb, 0.04f, zb), v3(xb, y_top, zb), v3(xa, y_top, za), in, cella);
-            float ea = fx + cosf(a0) * (hw + 0.05f), fa = body + sinf(a0) * (hw * 0.6f + 0.05f);
-            float eb = fx + cosf(a1) * (hw + 0.05f), fb = body + sinf(a1) * (hw * 0.6f + 0.05f);
-            mesh_quad_out(m, v3(ea, y_top, fa), v3(eb, y_top, fb), v3(eb, y_ent, fb), v3(ea, y_ent, fa), in, wall);
-            mesh_tri_out(m, v3(ea, y_ent, fa), v3(eb, y_ent, fb), v3(fx, ridge, body), v3(fx, 0, body + 0.2f), roof);
-        }
-    }
-    float zb = body - 0.05f, zf = fz + 0.055f, ex = hw + 0.055f;
-    for (int side = 0; side < 2; side++) {
-        float s = side ? 1 : -1;
-        beam(m, v3(fx + s * ex, y_ent, zf), v3(fx, ridge + 0.015f, zf), 0.022f, wall);
-        if (!apse) {
-            beam(m, v3(fx + s * ex, y_ent, zb), v3(fx, ridge + 0.015f, zb), 0.022f, wall);
-        }
-        beam(m, v3(fx + s * ex, y_ent, zb), v3(fx + s * ex, y_ent, zf), 0.016f, wall);
-    }
-    beam(m, v3(fx, ridge + 0.01f, zb), v3(fx, ridge + 0.01f, zf), 0.016f, wall);
-    int old = mesh_set_detail(m, 1);
-    acroterion(m, fx, ridge + 0.02f, zf, 0.06f, GOLD);
-    mesh_set_detail(m, old);
-    mesh_rotate(m, first, angle, fx, fz);
-}
-
 /** Mirrors the triangles from `first` on left to right about the plane x = px */
 static void mirror_x(mesh *m, int first, float px)
 {
@@ -481,180 +402,31 @@ void mars_statue(mesh *m, float x, float z, float y, float h, color_t c)
         mesh_quad_out(m, a, b, b1, a1, v3(cx, y, z - 1), c);
         mesh_quad_out(m, a, b, b1, a1, v3(cx, y, z + 2), MARBLE_SHADE);
     }
+    int old = mesh_set_detail(m, 1);
     mesh_blob(m, cx, y + 0.44f * k, z + 0.23f * k, 0.05f * k, 0.07f * k, 0.03f * k, MARBLE_SHADE);
-}
-
-/** Flat disc on the south side of a block */
-static void sign_disc(mesh *m, float cx, float cy, float z, float r, color_t c)
-{
-    const int n = 14;
-    for (int i = 0; i < n; i++) {
-        float a0 = 2 * PI_F * i / n, a1 = 2 * PI_F * (i + 1) / n;
-        mesh_tri_out(m, v3(cx, cy, z), v3(cx + cosf(a0) * r, cy + sinf(a0) * r, z), v3(cx + cosf(a1) * r, cy + sinf(a1) * r, z),
-            v3(cx, cy, z - 1), c);
-    }
-}
-
-void sign_block(mesh *m, float cx, float zf, float y0, float angle, float w, float d, float h, color_t stone, int god)
-{
-    int first = m->count;
-    color_t shade = color_scale(stone, 0.86f);
-    const float hw = w / 2, z0 = zf - d;
-    mesh_box(m, cx - hw - 0.03f, y0 + 0.04f, z0 - 0.03f, cx + hw + 0.03f, y0 + 0.14f, zf + 0.03f, shade, stone);
-    mesh_box(m, cx - hw, y0 + 0.14f, z0, cx + hw, y0 + h - 0.07f, zf, stone, stone);
-    mesh_box(m, cx - hw - 0.035f, y0 + h - 0.07f, z0 - 0.035f, cx + hw + 0.035f, y0 + h, zf + 0.035f, shade, color_scale(stone, 1.06f));
-    float y = y0 + (0.14f + h - 0.07f) / 2, z = zf + 0.012f;
-    if (god == GOD_CERES) {
-        const color_t green = 0x3f7a1e;
-        beam(m, v3(cx - 0.16f, y - 0.14f, z), v3(cx + 0.02f, y + 0.04f, z), 0.01f, 0x4a6a2a);
-        for (int i = 0; i < 2; i++) {
-            // two leaves
-            float lx = i ? cx - 0.08f : cx + 0.02f, ly = i ? y - 0.05f : y + 0.02f, s = i ? 0.6f : 1.0f;
-            vec3 a = v3(lx, ly, z), b = v3(lx + 0.09f * s, ly - 0.03f * s, z), c = v3(lx + 0.2f * s, ly + 0.09f * s, z),
-                 e = v3(lx + 0.07f * s, ly + 0.08f * s, z);
-            mesh_quad_out(m, a, b, c, e, v3(lx, ly, z - 1), green);
+    // a rim round it and bolts of lightning from the boss to the corners
+    for (int i = 0; i < 4; i++) {
+        float t0 = i / 4.0f * 2 - 1, t1 = (i + 1) / 4.0f * 2 - 1, za = z + (0.236f - 0.08f * t0 * t0) * k, zb = z + (0.236f - 0.08f * t1 * t1) * k;
+        for (int e = 0; e < 2; e++) {
+            float ye = e ? y1 - 0.012f * k : y0 + 0.012f * k;
+            beam(m, v3(cx + t0 * 0.17f * k, ye, za), v3(cx + t1 * 0.17f * k, ye, zb), 0.024f * k, c);
         }
-        sign_disc(m, cx - 0.06f, y + 0.08f, z, 0.035f, 0x2a2420);
-    } else if (god == GOD_NEPTUNE) {
-        const color_t hull = 0x7a4426;
-        for (int i = 0; i < 6; i++) {
-            // a hull like a sickle
-            float t0 = i / 6.0f * 2 - 1, t1 = (i + 1) / 6.0f * 2 - 1;
-            float b0 = y - 0.14f + 0.13f * t0 * t0, b1 = y - 0.14f + 0.13f * t1 * t1;
-            float w0 = 0.07f * (1 - t0 * t0) + 0.02f, w1 = 0.07f * (1 - t1 * t1) + 0.02f;
-            mesh_quad_out(m, v3(cx + t0 * 0.21f, b0, z), v3(cx + t1 * 0.21f, b1, z), v3(cx + t1 * 0.21f, b1 + w1, z),
-                v3(cx + t0 * 0.21f, b0 + w0, z), v3(cx, y, z - 1), hull);
+        float sx = i & 1 ? 1.0f : -1.0f, sy = i & 2 ? 1.0f : -1.0f, mid = y + 0.44f * k;
+        const vec3 q[4] = { v3(cx + sx * 0.03f * k, mid + sy * 0.06f * k, z + 0.24f * k), v3(cx + sx * 0.085f * k, mid + sy * 0.14f * k, z + 0.225f * k), v3(cx + sx * 0.05f * k, mid + sy * 0.19f * k, z + 0.236f * k),
+            v3(cx + sx * 0.13f * k, mid + sy * 0.33f * k, z + 0.2f * k) };
+        for (int n = 0; n < 3; n++) {
+            beam(m, q[n], q[n + 1], 0.017f * k, MARBLE_SHADE);
         }
-        beam(m, v3(cx - 0.02f, y - 0.08f, z), v3(cx - 0.02f, y + 0.16f, z), 0.012f, hull);
-        mesh_tri_out(m, v3(cx, y + 0.15f, z), v3(cx + 0.13f, y - 0.01f, z), v3(cx, y - 0.01f, z), v3(cx, y, z - 1), 0xb88a5c);
-    } else if (god == GOD_MERCURY) {
-        sign_disc(m, cx, y, z, 0.22f, 0x8a4a14);
-        sign_disc(m, cx, y, z + 0.004f, 0.195f, 0xc87a22);
-        // a head in profile
-        static const float HEAD[13][2] = { { 0.035f, 0.13f }, { -0.03f, 0.125f }, { -0.065f, 0.085f }, { -0.07f, 0.055f },
-            { -0.1f, 0.02f }, { -0.07f, 0.01f }, { -0.075f, -0.035f }, { -0.03f, -0.05f }, { -0.04f, -0.12f },
-            { 0.07f, -0.12f }, { 0.05f, -0.03f }, { 0.085f, 0.03f }, { 0.08f, 0.09f } };
-        for (int i = 0; i < 13; i++) {
-            const float *a = HEAD[i], *b = HEAD[(i + 1) % 13];
-            mesh_tri_out(m, v3(cx + 0.01f, y + 0.03f, z + 0.008f), v3(cx + a[0], y + a[1], z + 0.008f), v3(cx + b[0], y + b[1], z + 0.008f),
-                v3(cx, y, z - 1), 0x7a4214);
-        }
-        beam(m, v3(cx - 0.05f, y + 0.08f, z + 0.008f), v3(cx + 0.075f, y + 0.055f, z + 0.008f), 0.008f, 0xe09a3a);
     }
-    mesh_rotate(m, first, angle, cx, zf);
-}
-
-/**
- * Small temple as the game draws it: a little shrine on a pink-paved yard with gravel round it, and
- * the god's sign before it: Ceres' sprig, Neptune's ship and Mercury's coin on a block, Mars with
- * his shield and Venus as tall statues.
- */
-static void small_temple(mesh *m, int god, unsigned int seed)
-{
-    static const color_t ROOFS[5] = { 0x2c5a3a, 0x465a88, 0xdc9a24, 0x46464e, 0xc8402c };
-    static const color_t WALLS[5] = { 0xe4dec8, 0xe0e6ea, 0xe8dcc0, 0xe6c8b8, 0xdcd4d0 };
-    static const color_t CELLAS[5] = { 0xa89e8a, 0x747a80, 0x6e6450, 0xd8b4a4, 0xaca4a2 };
-    color_t marble = color_vary(WALLS[god], seed, 0.02f);
-    color_t cella = color_vary(CELLAS[god], seed + 5, 0.03f);
-    cella = god == GOD_MARS ? PATTERN_COLOR(PATTERN_MARBLE, cella) : PATTERN_COLOR(PATTERN_ROCK, cella);
-    color_t roof = PATTERN_COLOR(PATTERN_ROOF_TILES, color_vary(ROOFS[god], seed + 1, 0.04f));
-    color_t gravel = COBBLES(color_vary(0xa89c80, seed + 2, 0.03f));
-    color_t brick = COBBLES(color_vary(0xd88e6c, seed + 3, 0.03f));
-    mesh_box(m, 0.03f, 0, 0.03f, 1.97f, 0.03f, 1.97f, gravel, gravel);
-    if (god == GOD_CERES || god == GOD_VENUS) {
-        // a round yard with a kerb
-        mesh_cylinder(m, 1, 1, 0.94f, 0, 0.036f, 24, 0xc8bc98, 0xc8bc98);
-        mesh_cylinder(m, 1, 1, 0.9f, 0, 0.04f, 24, brick, brick);
-    } else {
-        mesh_box(m, 0.2f, 0.03f, 0.08f, 1.8f, 0.04f, 1.92f, brick, brick);
-        mesh_box(m, 0.08f, 0.03f, 0.2f, 1.92f, 0.04f, 1.8f, brick, brick);
+    for (int e = -1; e <= 1; e += 2) {
+        beam(m, v3(cx + e * 0.168f * k, y0, z + 0.158f * k), v3(cx + e * 0.168f * k, y1, z + 0.158f * k), 0.024f * k, c);
     }
-    color_t white = PATTERN_COLOR(PATTERN_MARBLE, 0xf0ece6);
-    switch (god) {
-        case GOD_CERES:
-            shrine(m, 0.85f, 0.88f, 1.01f, 0.7f, 0.76f, marble, cella, roof, 0);
-            sign_block(m, 1.68f, 1.33f, 0, 1.01f, 0.58f, 0.3f, 0.6f, color_vary(0xe0dac4, seed + 4, 0.02f), god);
-            break;
-        case GOD_NEPTUNE:
-            shrine(m, 0.98f, 0.86f, 0.195f, 0.7f, 0.72f, marble, cella, roof, 0);
-            sign_block(m, 1.14f, 1.8f, 0, 0.2f, 0.56f, 0.32f, 0.62f, color_vary(0xc4dce8, seed + 4, 0.02f), god);
-            break;
-        case GOD_MERCURY:
-            shrine(m, 1.06f, 0.82f, 0.02f, 0.68f, 0.72f, marble, cella, roof, 0);
-            sign_block(m, 0.93f, 1.9f, 0, 0, 0.54f, 0.42f, 0.66f, color_vary(0xe4d8bc, seed + 4, 0.02f), god);
-            break;
-        case GOD_MARS: {
-            shrine(m, 0.8f, 0.95f, PI_F / 2, 0.72f, 0.7f, marble, cella, roof, 0);
-            pedestal(m, 1.6f, 0.86f, 0.04f, 0.26f, 0.25f, 0.3f, marble);
-            mars_statue(m, 1.6f, 0.82f, 0.34f, 1.4f, white);
-            break;
-        }
-        default:
-            shrine(m, 0.84f, 0.98f, 1.167f, 0.7f, 0.74f, marble, cella, roof, 1);
-            pedestal(m, 1.54f, 0.92f, 0.04f, 0.23f, 0.23f, 0.32f, marble);
-            statue_fig(m, 1.54f, 0.92f, 0.36f, 1.38f, white, POSE_VENUS, 2, MARBLE_SHADE);
-            break;
-    }
+    mesh_set_detail(m, old);
 }
 
 
 // ---------------------------------------------------------------------------------------------
 // Oracle
-
-/** Stone column with a bowl of fire on top */
-static void torch_column(mesh *m, float x, float z, float h, color_t stone)
-{
-    mesh_box_c(m, x, z, 0.07f, 0.07f, 0, 0.06f, color_scale(stone, 0.85f), stone);
-    mesh_cylinder(m, x, z, 0.05f, 0.06f, h, 8, stone, stone);
-    float br[] = { 0.04f, 0.09f, 0.1f, 0.0f };
-    float bh[] = { 0, 0.06f, 0.08f, 0.08f };
-    shape_lathe(m, x, h, z, br, bh, 4, 8, color_scale(stone, 0.8f), 0);
-}
-
-static void oracle(mesh *m, unsigned int seed)
-{
-    // as the game draws it: a round drum of brown stone with arched openings between grey piers,
-    // a thick rim and a golden dome, on round steps; torches burn on columns at the front
-    const float c = 1.0f;
-    color_t stone = color_vary(0x9a8c7c, seed, 0.03f);
-    color_t pier = color_vary(0x7c8890, seed + 1, 0.03f);
-    color_t cream = color_vary(0xd8ccb0, seed + 2, 0.02f);
-    mesh_box(m, 0.04f, 0, 0.04f, 1.96f, 0.02f, 1.96f, color_vary(0xc89c88, seed + 3, 0.03f), color_vary(0xc89c88, seed + 3, 0.03f));
-    float pr[] = { 0.92f, 0.92f, 0.83f, 0.83f, 0.74f, 0.74f, 0.66f };
-    float ph[] = { 0.02f, 0.07f, 0.07f, 0.12f, 0.12f, 0.17f, 0.17f };
-    shape_lathe(m, c, 0, c, pr, ph, 7, 24, cream, 0);
-    const float r = 0.6f, y0 = 0.17f, y1 = 0.84f;
-    mesh_cylinder(m, c, c, r, y0, y1, 20, stone, 0);
-    const int bays = 8;
-    for (int i = 0; i < bays; i++) {
-        float a = 2 * PI_F * (i + 0.5f) / bays;
-        shape_drum_arch(m, c, c, r + 0.004f, a, 0.22f, y0, y0 + 0.36f, 0x2a2622);
-        float b = 2 * PI_F * i / bays;
-        shape_sector_block(m, c, c, r - 0.02f, r + 0.05f, b - 0.09f, b + 0.09f, y0, y1 - 0.08f, pier, pier);
-        // arch rings
-        float ca = cosf(a), sa = sinf(a);
-        vec3 t = v3(-sa, 0, ca), o = v3(c + ca * (r + 0.02f), 0, c + sa * (r + 0.02f));
-        int old = mesh_set_detail(m, 1);
-        for (int k = 0; k < 6; k++) {
-            float b0 = PI_F * k / 6, b1 = PI_F * (k + 1) / 6, hw = 0.125f;
-            beam(m, v3(o.x + t.x * hw * cosf(b0), y0 + 0.36f + hw * sinf(b0), o.z + t.z * hw * cosf(b0)),
-                v3(o.x + t.x * hw * cosf(b1), y0 + 0.36f + hw * sinf(b1), o.z + t.z * hw * cosf(b1)), 0.03f, pier);
-        }
-        mesh_set_detail(m, old);
-    }
-    // the thick rounded rim and the golden dome
-    float rr[] = { r, r + 0.07f, r + 0.1f, r + 0.08f, r - 0.04f };
-    float rh[] = { 0, 0.03f, 0.08f, 0.14f, 0.16f };
-    shape_lathe(m, c, y1 - 0.08f, c, rr, rh, 5, 24, cream, 2);
-    float dr[] = { 0.56f, 0.54f, 0.48f, 0.38f, 0.24f, 0.08f, 0.0f };
-    float dh[] = { 0, 0.12f, 0.27f, 0.42f, 0.54f, 0.6f, 0.61f };
-    shape_lathe(m, c, y1 - 0.01f, c, dr, dh, 7, 20, color_vary(0xc89a34, seed + 4, 0.03f), 1);
-    // torches and bushes at the front
-    torch_column(m, 0.3f, 1.78f, 0.62f, pier);
-    torch_column(m, 1.32f, 1.82f, 0.62f, pier);
-    bush(m, 0.28f, 1.36f, 0.12f, 0, seed + 5);
-    bush(m, 1.66f, 1.66f, 0.12f, 0, seed + 6);
-}
 
 // ---------------------------------------------------------------------------------------------
 // Statues
@@ -1467,14 +1239,14 @@ int models_religion(mesh *out, const building *b)
         case BUILDING_SMALL_TEMPLE_CERES: case BUILDING_SMALL_TEMPLE_NEPTUNE:
         case BUILDING_SMALL_TEMPLE_MERCURY: case BUILDING_SMALL_TEMPLE_MARS:
         case BUILDING_SMALL_TEMPLE_VENUS:
-            small_temple(out, god_of(b->type), seed);
+            models_small_temple(out, god_of(b->type), seed);
             return MODEL_FIXED;
         case BUILDING_LARGE_TEMPLE_CERES: case BUILDING_LARGE_TEMPLE_NEPTUNE:
         case BUILDING_LARGE_TEMPLE_MERCURY: case BUILDING_LARGE_TEMPLE_MARS:
         case BUILDING_LARGE_TEMPLE_VENUS:
             models_large_temple(out, god_of(b->type), seed);
             return MODEL_FIXED;
-        case BUILDING_ORACLE: oracle(out, seed); return MODEL_FIXED;
+        case BUILDING_ORACLE: models_oracle(out, seed); return MODEL_FIXED;
         case BUILDING_GOVERNORS_HOUSE: models_governors_house(out, seed); return MODEL_FIXED;
         case BUILDING_GOVERNORS_VILLA: models_governors_villa(out, seed); return MODEL_FIXED;
         case BUILDING_GOVERNORS_PALACE: governors_palace(out, seed); return MODEL_FIXED;
@@ -1497,8 +1269,8 @@ int models_religion(mesh *out, const building *b)
 void models_religion_moving(mesh *out, const building *b, int state, float t)
 {
     if (b->type == BUILDING_ORACLE) {
-        models_flames(out, 0.3f, 0.685f, 1.78f, 0.085f, 0.26f, t);
-        models_flames(out, 1.32f, 0.685f, 1.82f, 0.085f, 0.26f, t + 0.5f);
+        models_flames(out, 0.3f, 0.67f, 1.78f, 0.085f, 0.26f, t);
+        models_flames(out, 1.32f, 0.67f, 1.82f, 0.085f, 0.26f, t + 0.5f);
     } else {
         models_senate_moving(out, state, t);
     }

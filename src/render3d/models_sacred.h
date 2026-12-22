@@ -33,6 +33,9 @@ void mars_statue(mesh *m, float x, float z, float y, float h, color_t c);
  */
 void sign_block(mesh *m, float cx, float zf, float y, float angle, float w, float d, float h, color_t stone, int god);
 
+/** The small temples (2 by 2 tiles) and the oracle, in models_shrines.c */
+void models_small_temple(mesh *m, int god, unsigned int seed);
+void models_oracle(mesh *m, unsigned int seed);
 /** The large temples (3 by 3 tiles), in models_temples.c */
 void models_large_temple(mesh *m, int god, unsigned int seed);
 
