@@ -161,21 +161,17 @@ static void brick_pier(mesh *m, float x, float z, float half, float y0, float y1
     mesh_set_detail(m, old);
 }
 
+static const color_t LINEN[4] = { 0xdcc490, 0xccac70, 0xe8d8b0, 0xc09c5c };
+
 /** Tied sack of grain lying down, along yaw */
 static void sack(mesh *m, float x, float y, float z, float yaw, float len, float r, unsigned int seed)
 {
-    static const color_t LINEN[4] = { 0xdcc490, 0xccac70, 0xe8d8b0, 0xc09c5c };
     const color_t c = CLOTH(color_vary(LINEN[(int) (rnd(seed, 1) * 3.99f)], seed, 0.05f));
-    const float dx = cosf(yaw), dz = sinf(yaw);
-    vec3 p[5];
-    const float at[5] = { -0.5f, -0.3f, 0.05f, 0.34f, 0.42f }, w[5] = { 0.45f, 0.95f, 1.0f, 0.62f, 0.2f };
-    float radii[5];
-    for (int i = 0; i < 5; i++) {
-        p[i] = v3(x + dx * at[i] * len, y + r * (0.95f - (i == 0 ? 0.1f : (i > 2 ? 0.12f * (i - 2) : 0))), z + dz * at[i] * len);
-        radii[i] = r * w[i];
-    }
-    person_tube(m, p, radii, 5, 8, c);
-    person_ball(m, v3(x + dx * len * 0.48f, y + r * 0.72f, z + dz * len * 0.48f), r * 0.36f, r * 0.42f, r * 0.36f, 6, 3, c, color_scale(c, 0.7f));
+    const int first = m->count;
+    person_ball(m, v3(-0.05f * len, r * 0.86f, 0), len * 0.45f, r * 0.9f, r, 9, 6, c, color_scale(c, 0.7f));
+    person_ball(m, v3(0.36f * len, r * 0.78f, 0), len * 0.15f, r * 0.36f, r * 0.42f, 6, 4, c, color_scale(c, 0.7f));
+    person_ball(m, v3(0.5f * len, r * 0.76f, 0), len * 0.05f, r * 0.42f, r * 0.46f, 6, 3, c, color_scale(c, 0.7f));
+    settle(m, first, -yaw, x, y, z);
 }
 
 /** The crate on its rope: bottom at y, turned by yaw; `full` of grain sacks */
@@ -325,6 +321,34 @@ void models_granary(mesh *m, unsigned int seed)
     }
 }
 
+/**
+ * Front half of a sack (or a loaf) in a bay looking along a: its middle at (d, s, y), half as long as `len`, r thick,
+ * lying `tilt` out of the level. Only the side that is seen: there are hundreds of them, and they are built anew
+ * with the hoist.
+ */
+static void half_sack(mesh *m, float a, float d, float s, float y, float len, float r, float tilt, int loaf, color_t c)
+{
+    enum { ALONG = 5, ROUND = 3 };
+    static const float SACK[ALONG + 1][2] = { { -1, 0.2f }, { -0.86f, 0.78f }, { -0.3f, 1 }, { 0.3f, 0.96f }, { 0.74f, 0.5f }, { 1, 0.34f } };
+    static const float LOAF[ALONG + 1][2] = { { -1, 0.05f }, { -0.7f, 0.7f }, { -0.25f, 0.98f }, { 0.25f, 0.98f }, { 0.7f, 0.7f }, { 1, 0.05f } };
+    const float (*shape)[2] = loaf ? LOAF : SACK;
+    vec3 p[ALONG + 1][ROUND + 1], n[ALONG + 1][ROUND + 1];
+    for (int i = 0; i <= ALONG; i++) {
+        for (int k = 0; k <= ROUND; k++) {
+            const float b = PI * (-0.42f + 0.92f * k / ROUND), w = r * shape[i][1];
+            const float out = w * cosf(b), up = w * sinf(b), at = shape[i][0] * len;
+            p[i][k] = on_bay(a, d + out, s + at, y + up + at * tilt);
+            const vec3 middle = on_bay(a, d - 0.2f * r, s + at * 0.75f, y + at * tilt);
+            n[i][k] = v3_normalize(v3_sub(p[i][k], middle));
+        }
+    }
+    for (int i = 0; i < ALONG; i++) {
+        for (int k = 0; k < ROUND; k++) {
+            mesh_quad_smooth(m, p[i][k], p[i][k + 1], p[i + 1][k + 1], p[i + 1][k], n[i][k], n[i][k + 1], n[i + 1][k + 1], n[i + 1][k], k ? c : color_scale(c, 0.72f));
+        }
+    }
+}
+
 /** What is stored in bay i of a storey: sacks and loaves heaped up to the lintel */
 static void stored(mesh *m, int i, float r, float y0, float y1, unsigned int seed)
 {
@@ -340,12 +364,13 @@ static void stored(mesh *m, int i, float r, float y0, float y1, unsigned int see
             const unsigned int own = seed + (unsigned int) (k * 37 + c * 11);
             const float s = fmaxf(-l + w * 0.8f, fminf(l - w * 0.8f, -l + w + 2 * w * c + (k & 1 ? 0.55f : -0.35f) * w + (rnd(own, 5) - 0.5f) * 0.7f * w));
             const float y = bottom + h * k + (rnd(own, 6) - 0.4f) * h * 0.5f, r0 = h * (0.62f + 0.22f * rnd(own, 7));
-            const vec3 p = on_bay(a, d + 0.002f + 0.014f * rnd(own, 8), s, y);
-            sack(m, p.x, y, p.z, a + PI / 2 + (rnd(own, 4) < 0.5f ? PI : 0) + (rnd(own, 9) - 0.5f) * 0.7f, w * (1.7f + 0.6f * rnd(own, 1)), r0, own);
+            const float turned = rnd(own, 4) < 0.5f ? -1.0f : 1.0f;
+            half_sack(m, a, d + 0.004f + 0.012f * rnd(own, 8), s, y + r0 * 0.9f, turned * w * (0.9f + 0.3f * rnd(own, 1)), r0, (rnd(own, 9) - 0.5f) * 0.5f, 0,
+                CLOTH(color_vary(LINEN[(int) (rnd(own, 2) * 3.99f)], own, 0.06f)));
             if (rnd(own, 3) < 0.7f) {
                 const color_t color = GRAIN[(int) (rnd(own, 2) * 5.99f)];
                 const float b = h * (0.34f + 0.16f * rnd(own, 10));
-                person_ball(m, on_bay(a, d + 0.03f, fmaxf(-l + b, fminf(l - b, s + (rnd(own, 11) - 0.5f) * 2.4f * w)), y + h * 0.9f), b * 1.25f, b * 0.8f, b, 7, 4, color, color_scale(color, 0.55f));
+half_sack(m, a, d + 0.026f, fmaxf(-l + b, fminf(l - b, s + (rnd(own, 11) - 0.5f) * 2.4f * w)), y + h * 0.9f, b * 1.25f, b * 0.8f, 0, 1, color);
             }
         }
     }
