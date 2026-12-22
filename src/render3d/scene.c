@@ -7,7 +7,6 @@
 #include "core/time.h"
 #include "figure/action.h"
 #include "figure/figure.h"
-#include "map/aqueduct.h"
 #include "map/bridge.h"
 #include "map/building.h"
 #include "map/elevation.h"
@@ -859,6 +858,12 @@ static color_t corner_color(int cx, int cy, int pattern, color_t own)
     return ((color_t) (r / count) << 16) | ((color_t) (g / count) << 8) | (color_t) (b / count);
 }
 
+/** Whether a building stands: not one that is demolished but still on the map until the game goes on */
+static int is_standing(const building *b)
+{
+    return b->state == BUILDING_STATE_IN_USE || b->state == BUILDING_STATE_CREATED;
+}
+
 /** Whether a tile's ground is drawn by the building on it (a quarry's pit goes below the ground) */
 static int ground_in_model(int grid_offset)
 {
@@ -866,7 +871,7 @@ static int ground_in_model(int grid_offset)
         return 0;
     }
     building *b = building_main(building_get(map_building_at(grid_offset)));
-    if (!b->id || b->state != BUILDING_STATE_IN_USE || !model_has_own_ground(b->type)) {
+    if (!b->id || !is_standing(b) || !model_has_own_ground(b->type)) {
         return 0;
     }
     if ((overlay && !overlay->show_building(b)) || (solo_building && b->id != solo_building)) {
@@ -1184,7 +1189,8 @@ static void add_tile_features(chunk *c, int x, int y)
         feature_top = 0.8f;
         fit = 0;
     } else if (terrain & TERRAIN_AQUEDUCT) {
-        int has_water = map_aqueduct_at(grid_offset) > 0;
+        // its picture tells: what map_aqueduct_at() gives is its shape until the water is next worked out
+        int has_water = map_image_at(grid_offset) < image_group(GROUP_BUILDING_AQUEDUCT_NO_WATER);
         model_aqueduct(m, aqueduct_connections(x, y), has_water, 1.0f);
         feature_top = 1.0f;
         fit = 0;
@@ -1323,10 +1329,10 @@ static struct {
 
 static void add_buildings(void)
 {
-    int highest = building_get_highest_id();
-    for (int i = 1; i <= highest; i++) {
+    // all of them: the game updates its highest id once a day, too late for a building that was just placed
+    for (int i = 1; i < MAX_BUILDINGS; i++) {
         building *b = building_get(i);
-        if (b->state != BUILDING_STATE_IN_USE && b->state != BUILDING_STATE_CREATED) {
+        if (!is_standing(b)) {
             continue;
         }
         if (!inside(b->x, b->y)) {
@@ -1956,9 +1962,9 @@ void scene3d_update(void)
     }
     shadow_update();
     // tile tops of unchanged chunks were reset by compute_heights(): restore them
-    for (int i = 1; i <= building_get_highest_id(); i++) {
+    for (int i = 1; i < MAX_BUILDINGS; i++) {
         building *b = building_get(i);
-        if (b->state != BUILDING_STATE_IN_USE && b->state != BUILDING_STATE_CREATED) {
+        if (!is_standing(b)) {
             continue;
         }
         int size = b->size > 0 ? b->size : 1;
@@ -2373,7 +2379,7 @@ static void draw_chunk_dynamic(int cx, int cy, int draw_figures, int phase, vec3
                 if (overlay && overlay->column_height && b->x == x && b->y == y && !overlay->show_building(b)) {
                     draw_overlay_column(b, phase);
                 }
-                if (b->x == x && b->y == y && (!overlay || overlay->show_building(b)) &&
+                if (b->x == x && b->y == y && is_standing(b) && (!overlay || overlay->show_building(b)) &&
                     (!solo_building || b->id == solo_building || building_main(b)->id == solo_building)) {
                     draw_moving_parts(b, eye);
                 }
@@ -2649,7 +2655,8 @@ static int tile_lights(int x, int y, int festive, scene3d_light *out, int count,
     if (b->type == BUILDING_BURNING_RUIN) {
         count = add_light(out, count, max, x + 0.5f, ground + 0.5f, y + 0.5f, 3.5f, 1.0f, 0.45f, 0.12f,
             SCENE3D_LIGHT_FIRE);
-    } else if (b->type == BUILDING_FOUNTAIN || b->type == BUILDING_RESERVOIR) {
+    } else if ((b->type == BUILDING_FOUNTAIN || b->type == BUILDING_RESERVOIR) && b->has_water_access) {
+        // the glimmer of the water
         count = add_light(out, count, max, x + s * 0.5f, ground + 0.4f, y + s * 0.5f, 1.0f + 0.3f * s,
             0.3f, 0.55f, 0.72f, SCENE3D_LIGHT_COOL);
     } else if (has_braziers(b) && s >= 2) {

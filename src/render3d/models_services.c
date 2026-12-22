@@ -187,6 +187,14 @@ static void disc(mesh *m, float cx, float y, float cz, float r, int segments, co
     shape_lathe(m, cx, y, cz, pr, ph, 2, segments, c, 0);
 }
 
+/** A band round a drum, from y0 to y1, with a flat top that ends at the drum's wall */
+static void ledge(mesh *m, float cx, float cz, float outer, float inner, float y0, float y1, color_t c)
+{
+    float pr[] = { outer, outer, inner };
+    float ph[] = { 0, y1 - y0, y1 - y0 };
+    shape_lathe(m, cx, y0, cz, pr, ph, 3, 28, c, 0);
+}
+
 /** Small rounded shrub */
 static void shrub(mesh *m, float x, float z, float y, float r, float h, color_t c)
 {
@@ -1145,7 +1153,8 @@ static void reservoir(mesh *m, unsigned int seed)
         shape_sector_block(m, cx, cz, r - 0.02f, r + 0.09f, b - 0.06f, b + 0.06f, 0.5f, 0.6f, stone, light);
     }
     // a cornice, the banded upper wall, another cornice
-    mesh_cylinder(m, cx, cz, r + 0.06f, 0.6f, 0.66f, 28, light, light);
+    // (rings, not lids: the inside is open down to the floor)
+    ledge(m, cx, cz, r + 0.06f, r - 0.02f, 0.6f, 0.66f, light);
     mesh_cylinder(m, cx, cz, r - 0.02f, 0.66f, top - 0.1f, 28, stone, 0);
     int old = mesh_set_detail(m, 1);
     mesh_cylinder(m, cx, cz, r - 0.01f, 0.74f, 0.76f, 28, dark, 0);
@@ -1153,27 +1162,37 @@ static void reservoir(mesh *m, unsigned int seed)
         shape_drum_arch(m, cx, cz, r - 0.015f, 2 * PI_F * (i + 0.5f) / bays, 0.08f, 0.78f, 0.84f, arch);
     }
     mesh_set_detail(m, old);
-    mesh_cylinder(m, cx, cz, r + 0.04f, top - 0.1f, top - 0.04f, 28, light, light);
+    ledge(m, cx, cz, r + 0.04f, r - 0.02f, top - 0.1f, top - 0.04f, light);
     // the parapet ring and the water
     float pr[] = { r + 0.02f, r + 0.02f, r - 0.14f, r - 0.14f };
     float ph[] = { 0, 0.12f, 0.12f, 0.02f };
     shape_lathe(m, cx, top - 0.04f, cz, pr, ph, 4, 28, light, 0);
-    disc(m, cx, top - 0.2f, cz, r - 0.13f, 28, color_scale(stone, 0.62f)); // its floor; the water is a moving part
-    float wr[] = { r - 0.14f, r - 0.14f };
-    float wh[] = { 0, 0.2f };
-    shape_lathe(m, cx, top - 0.2f, cz, wr, wh, 2, 28, color_scale(stone, 0.75f), 0);
+    // the deep well inside, darker towards its floor: what is seen without water (which is a moving part)
+    const float floor = 0.13f, deep = top - 0.02f - floor;
+    disc(m, cx, floor, cz, r - 0.13f, 28, PATTERN_COLOR(PATTERN_MASONRY, color_scale(stone, 0.3f)));
+    const int courses = 4;
+    for (int i = 0; i < courses; i++) {
+        float wr[] = { r - 0.14f, r - 0.14f };
+        float wh[] = { deep / courses + (i == courses - 1 ? 0.03f : 0), 0 }; // downwards: it faces the middle
+        shape_lathe(m, cx, floor + deep * i / courses, cz, wr, wh, 2, 28,
+            PATTERN_COLOR(PATTERN_MASONRY, color_scale(stone, 0.36f + 0.12f * i)), 0);
+    }
     // the blocks of the inlets, from the edge of the land to the inner side of the rim
     for (int i = 0; i < 4; i++) {
-        const float half = 0.2f, near = 0.003f, far = MODEL_RESERVOIR_INLET, base = half + 0.03f;
+        // only their tops reach over the rim; below, they end inside its wall
+        const float half = 0.2f, near = 0.003f, far = MODEL_RESERVOIR_INLET, wall = far - 0.026f, base = half + 0.03f;
+        const float lip = MODEL_RESERVOIR_RIM - 0.1f;
         const float lo = cx - half, hi = cx + half, blo = cx - base, bhi = cx + base;
         color_t rough = PATTERN_COLOR(PATTERN_MASONRY, color_scale(stone, 1.04f));
         if (i & 1) {
-            float x0 = i == 1 ? 3 - far : near, x1 = i == 1 ? 3 - near : far;
-            mesh_box(m, x0, 0, lo, x1, MODEL_RESERVOIR_RIM, hi, rough, light);
+            float x0 = i == 1 ? 3 - wall : near, x1 = i == 1 ? 3 - near : wall;
+            mesh_box(m, x0, 0, lo, x1, lip, hi, rough, light);
+            mesh_box(m, i == 1 ? 3 - far : near, lip, lo, i == 1 ? 3 - near : far, MODEL_RESERVOIR_RIM, hi, rough, light);
             mesh_box(m, x0, 0, blo, x1, 0.14f, bhi, dark, light);
         } else {
-            float z0 = i == 2 ? 3 - far : near, z1 = i == 2 ? 3 - near : far;
-            mesh_box(m, lo, 0, z0, hi, MODEL_RESERVOIR_RIM, z1, rough, light);
+            float z0 = i == 2 ? 3 - wall : near, z1 = i == 2 ? 3 - near : wall;
+            mesh_box(m, lo, 0, z0, hi, lip, z1, rough, light);
+            mesh_box(m, lo, lip, i == 2 ? 3 - far : near, hi, MODEL_RESERVOIR_RIM, i == 2 ? 3 - near : far, rough, light);
             mesh_box(m, blo, 0, z0, bhi, 0.14f, z1, dark, light);
         }
     }

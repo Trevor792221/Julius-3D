@@ -31,6 +31,8 @@
 #include "map/image.h"
 #include "map/terrain.h"
 #include "map/property.h"
+#include "map/building_tiles.h"
+#include "map/tiles.h"
 #include "map/sprite.h"
 #include "platform/file_manager.h"
 #include "scenario/property.h"
@@ -462,6 +464,97 @@ static void check_aqueducts(void)
     CHECK(!bad, "aqueducts reach into reservoirs and leave the road below free (%d wrong)", bad);
 }
 
+/** The share of water blue in a picture of the land around a spot */
+static float blue_around(float x, float y, float distance)
+{
+    static color_t pixels[320 * 200];
+    camera3d camera;
+    int width, height, blue = 0;
+    map_grid_size(&width, &height);
+    camera3d_init(&camera, x, y, (float) (-3 * M_PI / 4));
+    camera.distance = distance;
+    camera.orbit_pitch = 1.2f;
+    camera3d_clamp(&camera, width, height);
+    view3d_render(pixels, 320, 0, 0, 320, 200, &camera, 0);
+    for (int i = 0; i < 320 * 200; i++) {
+        int red = pixels[i] >> 16 & 255, b = pixels[i] & 255;
+        blue += b > red + 40;
+    }
+    return blue / (320.0f * 200);
+}
+
+/**
+ * Builds a dry reservoir and aqueducts as a player does while the game is paused: they are there at once,
+ * and stay without water until the game fills them
+ */
+static void check_dry_water_supply(void)
+{
+    int width, height, px = -1, py = -1;
+    map_grid_size(&width, &height);
+    for (int y = 2; y < height - 9 && px < 0; y++) {
+        for (int x = 2; x < width - 13 && px < 0; x++) {
+            int free_land = 1;
+            for (int i = 0; i < 12 * 8 && free_land; i++) {
+                int offset = map_grid_offset(x + i % 12, y + i / 12);
+                free_land = !map_terrain_is(offset, TERRAIN_WATER | TERRAIN_BUILDING | TERRAIN_ROAD | TERRAIN_WALL | TERRAIN_AQUEDUCT |
+                    TERRAIN_ROCK | TERRAIN_ELEVATION | TERRAIN_ACCESS_RAMP | TERRAIN_GARDEN) && !map_elevation_at(offset);
+            }
+            px = free_land ? x : -1;
+            py = free_land ? y : -1;
+        }
+    }
+    if (px < 0) {
+        printf("  no free land for the dry reservoir\n");
+        return;
+    }
+    scene3d_invalidate();
+    scene3d_update();
+    int before = scene3d_static_triangle_count();
+    // the last building of the city: the game counts it only once a day
+    int x = px + 2, y = py + 2;
+    building *b = building_create(BUILDING_RESERVOIR, x, y);
+    map_building_tiles_add(b->id, x, y, 3, image_group(GROUP_BUILDING_RESERVOIR), TERRAIN_BUILDING);
+    scene3d_invalidate();
+    scene3d_update();
+    int more = scene3d_static_triangle_count() - before;
+    CHECK(more > 300, "a new reservoir is there at once, without water (%d triangles)", more);
+    float dry = blue_around(x + 1.5f, y + 1.5f, 5);
+    CHECK(dry < 0.002f, "it is empty (%.1f%% blue)", (double) dry * 100);
+    for (int i = 0; i < 5; i++) {
+        map_terrain_add(map_grid_offset(x + 3 + i, y + 1), TERRAIN_AQUEDUCT);
+    }
+    map_tiles_update_region_aqueducts(x + 2, y, x + 8, y + 2);
+    scene3d_invalidate();
+    scene3d_update();
+    dry = blue_around(x + 5.5f, y + 1.5f, 5);
+    CHECK(dry < 0.002f, "new aqueducts have no water yet (%.1f%% blue)", (double) dry * 100);
+    for (int i = 0; i < 5; i++) {
+        int offset = map_grid_offset(x + 3 + i, y + 1);
+        map_image_set(offset, map_image_at(offset) - 15); // as the game does when water arrives
+    }
+    b->has_water_access = 1;
+    scene3d_invalidate();
+    scene3d_update();
+    float wet = blue_around(x + 3.5f, y + 1.5f, 5);
+    CHECK(wet > 0.02f, "with water, both are blue (%.1f%% blue)", (double) wet * 100);
+    // the land as it was
+    for (int i = 0; i < 5; i++) {
+        int offset = map_grid_offset(x + 3 + i, y + 1);
+        map_terrain_remove(offset, TERRAIN_AQUEDUCT);
+        map_aqueduct_set(offset, 0);
+    }
+    b->state = BUILDING_STATE_DELETED_BY_PLAYER;
+    map_tiles_update_all_empty_land();
+    scene3d_invalidate();
+    scene3d_update();
+    float gone = blue_around(x + 1.5f, y + 1.5f, 5);
+    CHECK(gone < 0.002f, "a demolished reservoir takes its water with it (%.1f%% blue)", (double) gone * 100);
+    building_update_state();
+    map_tiles_update_all_empty_land();
+    scene3d_invalidate();
+    scene3d_update();
+}
+
 typedef struct {
     uint8_t *pixels;
     size_t size, used;
@@ -742,6 +835,7 @@ static void test_save(const char *file, const char *dir, int width, int height)
             } else if (what == '+') {
                 map_terrain_set(offset, TERRAIN_AQUEDUCT);
                 map_aqueduct_set(offset, 1);
+                map_image_set(offset, image_group(GROUP_BUILDING_AQUEDUCT) + 2);
             }
         }
         scene3d_invalidate();
@@ -937,6 +1031,7 @@ static void test_save(const char *file, const char *dir, int width, int height)
 
     check_moving_parts();
     check_aqueducts();
+    check_dry_water_supply();
     check_rubble();
     check_photo(cx, cz);
     if (getenv("RENDER3D_TRIANGLES")) {
