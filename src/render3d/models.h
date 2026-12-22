@@ -80,8 +80,13 @@ void model_rubble(mesh *out, int kind, unsigned int seed);
 /** Garden as in the game's garden picture `kind`: 0 to 3 fill one tile, 4 to 6 fill 2x2 tiles */
 void model_garden(mesh *out, int kind, unsigned int seed);
 /** Height of the walk on top of a city wall */
-#define MODEL_WALL_WALK 0.64f
-void model_wall(mesh *out, int connections);
+#define MODEL_WALL_WALK 0.76f
+/**
+ * City wall on one tile. joined: bits for the eight tiles round it, north first and then clockwise, that hold
+ * a wall, a tower or a gatehouse; towers: those with a tower or a gatehouse. The wall stands between the
+ * middles of the tiles: two tiles wide it is solid, with a walk on top.
+ */
+void model_wall(mesh *out, int joined, int towers, unsigned int seed);
 void model_aqueduct(mesh *out, int connections, int has_water, float height);
 
 /** One tile of a bridge; its deck runs from y0 (at the lower coordinate) up or down to y1 */

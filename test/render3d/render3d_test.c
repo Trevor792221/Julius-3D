@@ -1193,6 +1193,57 @@ static void compose_plain(int image_id, color_t *pixels, int w, int h, int xd, i
     graphics_pop_canvas();
 }
 
+/**
+ * Writes a 2D picture of w by h, the 3D view with (mx, mz) at the picture's (cx, cy), the view from behind,
+ * and the first two over each other
+ */
+static void write_comparison(const char *dir, const char *name, const color_t *flat, int w, int h, float cx, float cy, float mx, float mz)
+{
+    // everything at twice the size
+    int W = w * 2, H = h * 2;
+    int panels = 4;
+    color_t *sheet = malloc((size_t) W * panels * H * sizeof(color_t));
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            color_t c = flat[(y / 2) * w + x / 2];
+            sheet[y * W * panels + x] = c & 0xffffff;
+        }
+    }
+    // 3D: nearly orthographic, the target in the middle of a frame twice as big, then cropped
+    int RW = W * 2, RH = H * 2;
+    color_t *render3d = malloc((size_t) RW * RH * sizeof(color_t));
+    const float distance = 120.0f; // far, for a nearly flat projection (no simpler far models when solo)
+    const float pixels_per_unit = 2.0f * 30.0f * 1.41421356f; // a tile's diagonal is 60 pixels wide
+    camera3d_set_orbit_fov(2.0f * atanf(RH / (2.0f * distance * pixels_per_unit)));
+    for (int p = 1; p < 3; p++) {
+        camera3d cam;
+        camera3d_init(&cam, mx, mz, (float) (-3 * M_PI / 4 + (p - 1) * M_PI));
+        cam.distance = distance;
+        cam.orbit_pitch = (float) (M_PI / 6);
+        memset(render3d, 0, (size_t) RW * RH * sizeof(color_t));
+        view3d_render(render3d, RW, 0, 0, RW, RH, &cam, 0);
+        texture3d_finish_hd();
+        view3d_render(render3d, RW, 0, 0, RW, RH, &cam, 0);
+        int ox = RW / 2 - (int) (cx * 2), oy = RH / 2 - (int) (cy * 2);
+        for (int y = 0; y < H; y++) {
+            for (int x = 0; x < W; x++) {
+                sheet[y * W * panels + p * W + x] = render3d[(y + oy) * RW + x + ox] & 0xffffff;
+            }
+        }
+    }
+    camera3d_set_orbit_fov(0);
+    // the 2D picture over the 3D one, half and half, for checking the outline
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            color_t a = sheet[y * W * panels + x], c = sheet[y * W * panels + W + x];
+            sheet[y * W * panels + 3 * W + x] = ((a >> 1) & 0x7f7f7f) + ((c >> 1) & 0x7f7f7f);
+        }
+    }
+    write_ppm(dir, name, sheet, W * panels, H);
+    free(render3d);
+    free(sheet);
+}
+
 static void compare_building(const building *b, const char *dir)
 {
     // a building in several parts (the hippodrome) is shown whole: every part's picture at its place
@@ -1277,55 +1328,13 @@ static void compare_building(const building *b, const char *dir)
     float mx = (wx0 + wx1) / 2, mz = (wz0 + wz1) / 2;
     float cx = x_origin + 30.0f * (mx - mz) + 30.0f, cy = y_origin + 15.0f * (mx + mz);
 
-    // everything at twice the size
-    int W = w * 2, H = h * 2;
-    int panels = 4;
-    color_t *sheet = malloc((size_t) W * panels * H * sizeof(color_t));
-    for (int y = 0; y < H; y++) {
-        for (int x = 0; x < W; x++) {
-            color_t c = flat[(y / 2) * w + x / 2];
-            sheet[y * W * panels + x] = c & 0xffffff;
-        }
-    }
-    // 3D: nearly orthographic, the target in the middle of a frame twice as big, then cropped
-    int RW = W * 2, RH = H * 2;
-    color_t *render3d = malloc((size_t) RW * RH * sizeof(color_t));
-    const float distance = 120.0f; // far, for a nearly flat projection (no simpler far models when solo)
-    const float pixels_per_unit = 2.0f * 30.0f * 1.41421356f; // a tile's diagonal is 60 pixels wide
-    camera3d_set_orbit_fov(2.0f * atanf(RH / (2.0f * distance * pixels_per_unit)));
-    for (int p = 1; p < 3; p++) {
-        camera3d cam;
-        camera3d_init(&cam, mx, mz, (float) (-3 * M_PI / 4 + (p - 1) * M_PI));
-        cam.distance = distance;
-        cam.orbit_pitch = (float) (M_PI / 6);
-        memset(render3d, 0, (size_t) RW * RH * sizeof(color_t));
-        view3d_render(render3d, RW, 0, 0, RW, RH, &cam, 0);
-        texture3d_finish_hd();
-        view3d_render(render3d, RW, 0, 0, RW, RH, &cam, 0);
-        int ox = RW / 2 - (int) (cx * 2), oy = RH / 2 - (int) (cy * 2);
-        for (int y = 0; y < H; y++) {
-            for (int x = 0; x < W; x++) {
-                sheet[y * W * panels + p * W + x] = render3d[(y + oy) * RW + x + ox] & 0xffffff;
-            }
-        }
-    }
-    camera3d_set_orbit_fov(0);
-    // the 2D picture over the 3D one, half and half, for checking the outline
-    for (int y = 0; y < H; y++) {
-        for (int x = 0; x < W; x++) {
-            color_t a = sheet[y * W * panels + x], c = sheet[y * W * panels + W + x];
-            sheet[y * W * panels + 3 * W + x] = ((a >> 1) & 0x7f7f7f) + ((c >> 1) & 0x7f7f7f);
-        }
-    }
     char name[64];
     if (compare_name) {
         snprintf(name, sizeof(name), "%.60s", compare_name);
     } else {
         snprintf(name, sizeof(name), "compare-%03d", b->type);
     }
-    write_ppm(dir, name, sheet, W * panels, H);
-    free(render3d);
-    free(sheet);
+    write_comparison(dir, name, flat, w, h, cx, cy, mx, mz);
     free(flat);
 }
 
@@ -1512,6 +1521,118 @@ static void compare_houses(const char *dir, const char *levels)
     }
 }
 
+/**
+ * RENDER3D_WALLS=1: walls of every shape with towers and gatehouses on clear ground, as compare-walls.ppm;
+ * with RENDER3D_LOOK_HOUSE a view from there instead (look-walls.ppm), RENDER3D_WALLS=<x>,<y> being its middle
+ */
+static void compare_walls(const char *dir)
+{
+    enum { N = 16 };
+    // T and G: the top corner of a tower or a gatehouse (G: road along y, H: road along x)
+    static const char *PLAN[N] = {
+        "                ",
+        " T.####G.##T.   ",
+        " ..####..##..   ",
+        " ##        ##   ",
+        " ##  #     ##   ",
+        " H.  #  #  ##   ",
+        " ..  #  #  ##   ",
+        " ##  #######    ",
+        " ##  #  #       ",
+        " ##  #    ###   ",
+        " #####    ###   ",
+        "    ##    ###   ",
+        " #  ##          ",
+        "    ##T.###G.## ",
+        "    ##..   ..   ",
+        "                ",
+    };
+    int px = -1, py = -1;
+    for (int y = 2; y < map_grid_height() - N - 2 && px < 0; y++) {
+        for (int x = 2; x < map_grid_width() - N - 2 && px < 0; x++) {
+            int clear = 1;
+            for (int i = 0; i < N * N && clear; i++) {
+                int offset = map_grid_offset(x + i % N, y + i / N);
+                clear = !(map_terrain_get(offset) & TERRAIN_NOT_CLEAR & ~TERRAIN_SHRUB & ~TERRAIN_TREE) && map_elevation_at(offset) == map_elevation_at(map_grid_offset(x, y));
+            }
+            if (clear) {
+                px = x, py = y;
+            }
+        }
+    }
+    if (px < 0) {
+        printf("no clear ground for the walls\n");
+        return;
+    }
+    for (int i = 0; i < N * N; i++) {
+        int offset = map_grid_offset(px + i % N, py + i / N);
+        map_terrain_remove(offset, TERRAIN_TREE | TERRAIN_SHRUB);
+        if (PLAN[i / N][i % N] == '#') {
+            map_terrain_add(offset, TERRAIN_WALL);
+        }
+    }
+    map_tiles_update_all_empty_land();
+    building *towers[8];
+    int count = 0;
+    for (int i = 0; i < N * N && count < 8; i++) {
+        char c = PLAN[i / N][i % N];
+        if (c != 'T' && c != 'G' && c != 'H') {
+            continue;
+        }
+        int x = px + i % N, y = py + i / N, way = c == 'H' ? 2 : 1;
+        building *b = building_create(c == 'T' ? BUILDING_TOWER : BUILDING_GATEHOUSE, x, y);
+        b->state = BUILDING_STATE_IN_USE;
+        b->size = 2;
+        map_building_tiles_add(b->id, x, y, 2, image_group(GROUP_BUILDING_TOWER) + (c == 'T' ? 0 : way), TERRAIN_BUILDING | TERRAIN_GATEHOUSE);
+        if (c != 'T') {
+            b->subtype.orientation = (short) way;
+            map_terrain_add_gatehouse_roads(x, y, way);
+        }
+        towers[count++] = b;
+    }
+    map_orientation_update_buildings();
+    map_tiles_update_all_walls();
+    map_tiles_update_all_roads();
+    scene3d_set_solo_building(0);
+    scene3d_invalidate();
+    scene3d_update();
+    if (getenv("RENDER3D_LOOK_HOUSE")) {
+        int at[2] = { N / 2, N / 2 };
+        sscanf(getenv("RENDER3D_WALLS"), "%d,%d", &at[0], &at[1]);
+        look_at_plot(dir, "look-walls", px + at[0] - 1, py + at[1] - 1, 2);
+        return;
+    }
+    const int pad = 12, top = 70, w = N * 60 + 2 * pad, h = N * 30 + 2 * pad + top;
+    color_t *flat = malloc((size_t) w * h * sizeof(color_t));
+    for (int i = 0; i < w * h; i++) {
+        flat[i] = 0xff7f8f6f;
+    }
+    for (int pass = 0; pass < 2; pass++) {
+        for (int sum = 0; sum < 2 * N - 1; sum++) {
+            for (int x = 0; x < N; x++) {
+                int y = sum - x, offset = y >= 0 && y < N ? map_grid_offset(px + x, py + y) : 0;
+                if (y < 0 || y >= N) {
+                    continue;
+                }
+                int xd = pad + (x - y + N - 1) * 30, yd = pad + top + (x + y) * 15;
+                if (map_property_is_draw_tile(offset)) {
+                    compose_plain(map_image_at(offset), flat, w, h, xd, yd, pass);
+                }
+                for (int i = 0; pass && i < count; i++) {
+                    if (towers[i]->type == BUILDING_GATEHOUSE && towers[i]->x + 1 == px + x && towers[i]->y + 1 == py + y) {
+                        int along_x = towers[i]->subtype.orientation == 2;
+                        graphics_push_canvas(flat, w, h);
+                        image_draw(image_group(GROUP_BUILDING_GATEHOUSE) + along_x, xd - (along_x ? 18 : 22), yd - (along_x ? 81 : 80));
+                        graphics_pop_canvas();
+                    }
+                }
+            }
+        }
+    }
+    write_comparison(dir, "compare-walls", flat, w, h, pad + N * 30.0f, pad + top + N * 15.0f, px + N / 2.0f, py + N / 2.0f);
+    free(flat);
+}
+
 static int compare_buildings(const char *file, const char *dir, const char *list)
 {
     time_set_millis(0);
@@ -1530,6 +1651,10 @@ static int compare_buildings(const char *file, const char *dir, const char *list
     choose_goods();
     scene3d_invalidate();
     scene3d_update();
+    if (getenv("RENDER3D_WALLS")) {
+        compare_walls(dir);
+        return 1;
+    }
     if (getenv("RENDER3D_HOUSES")) {
         compare_houses(dir, getenv("RENDER3D_HOUSES"));
         return 1;

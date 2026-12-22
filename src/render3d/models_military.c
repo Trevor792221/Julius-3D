@@ -183,45 +183,6 @@ enum {
     FORT_MOUNTED
 };
 
-/**
- * Arched passage through a wall: the opening spans a0..a1 along x (axis 0) or z (axis 1), the
- * faces of the wall are at w0 and w1 across it
- */
-static void arch_bridge(mesh *m, float a0, float a1, float w0, float w1, float y_spring, float y_top, int axis,
-    color_t c)
-{
-#define AB(s, y, w) (axis ? v3((w), (y), (s)) : v3((s), (y), (w)))
-    float cs = (a0 + a1) / 2, r = (a1 - a0) / 2, wm = (w0 + w1) / 2;
-    color_t inner = color_scale(c, 0.75f);
-    const int segments = 6;
-    for (int i = 0; i < segments; i++) {
-        float t0 = PI_F * i / segments, t1 = PI_F * (i + 1) / segments;
-        float sa = cs + r * cosf(t0), sb = cs + r * cosf(t1);
-        float ya = y_spring + r * sinf(t0), yb = y_spring + r * sinf(t1);
-        for (int side = 0; side < 2; side++) {
-            float w = side ? w1 : w0;
-            mesh_quad_out(m, AB(sa, ya, w), AB(sb, yb, w), AB(sb, y_top, w), AB(sa, y_top, w),
-                AB(cs, ya, side ? w - 1 : w + 1), c);
-        }
-        float tm = (t0 + t1) / 2;
-        mesh_quad_out(m, AB(sa, ya, w0), AB(sb, yb, w0), AB(sb, yb, w1), AB(sa, ya, w1),
-            AB(cs + (r + 1) * cosf(tm), y_spring + (r + 1) * sinf(tm), wm), inner);
-    }
-    vec3 p0 = AB(a0, y_top, w0), p1 = AB(a1, y_top, w1);
-    mesh_flat(m, fminf(p0.x, p1.x), fminf(p0.z, p1.z), fmaxf(p0.x, p1.x), fmaxf(p0.z, p1.z), y_top, c);
-    int old = mesh_set_detail(m, 1);
-    // keystones on both faces
-    for (int side = 0; side < 2; side++) {
-        float w = side ? w1 : w0;
-        int face = axis ? (side ? FACE_EAST : FACE_WEST) : (side ? FACE_SOUTH : FACE_NORTH);
-        vec3 k = AB(cs, 0, w);
-        wbox(m, k.x, k.z, face, -0.025f, 0.025f, y_spring + r - 0.01f, y_spring + r + 0.05f, 0, 0.012f,
-            color_scale(c, 1.08f), color_scale(c, 1.12f));
-    }
-    mesh_set_detail(m, old);
-#undef AB
-}
-
 /** Legion standard: aquila, signum with discs and a hand, or draco */
 static void standard(mesh *m, float x, float z, float h, int kind, color_t cloth, float t)
 {
@@ -283,102 +244,6 @@ static int fort_kind(const building *b)
 
 // ---------------------------------------------------------------------------------------------
 // Gatehouse and tower
-
-/** The plank deck and merlons on top of a tower or gatehouse block x0..x1, z0..z1 at height h */
-static void tower_top(mesh *m, float x0, float z0, float x1, float z1, float h, color_t stone, unsigned int seed)
-{
-    color_t cap = color_vary(0xe8e0cc, seed, 0.03f);
-    // the deck lies behind the parapet, a little below its top
-    shape_low_wall(m, x0, z0, x1, z1, h - 0.12f, 0.22f, 0.12f, stone);
-    mesh_flat(m, x0 + 0.12f, z0 + 0.12f, x1 - 0.12f, z1 - 0.12f, h - 0.1f, BOARDS(color_vary(0x9c8050, seed + 1, 0.05f)));
-    for (int side = 0; side < 4; side++) {
-        int along_x = side < 2, far = side & 1;
-        float a0 = along_x ? x0 : z0, a1 = along_x ? x1 : z1;
-        float c = along_x ? (far ? z1 : z0) : (far ? x1 : x0);
-        c += far ? -0.07f : 0.07f;
-        int n = (int) ((a1 - a0) / 0.36f + 0.5f);
-        for (int i = along_x ? 0 : 1; i < (along_x ? n + 1 : n); i++) {
-            float a = a0 + 0.075f + (a1 - a0 - 0.15f) * i / n;
-            float x = along_x ? a : c, z = along_x ? c : a;
-            mesh_box_c(m, x, z, 0.075f, 0.075f, h + 0.1f, h + 0.23f, stone, cap);
-            int old = mesh_set_detail(m, 1);
-            mesh_box_c(m, x, z, 0.083f, 0.083f, h + 0.215f, h + 0.24f, color_scale(cap, 0.92f), cap);
-            mesh_set_detail(m, old);
-        }
-    }
-}
-
-/** Arrow window as the game paints it: a pale stone frame with a round top round a dark opening */
-static void slit(mesh *m, float x, float z, float y, int face)
-{
-    const float hw = 0.055f, h = 0.2f;
-    color_t frame = 0xd8dccc;
-    int old = mesh_set_detail(m, 1);
-    wquad(m, x, z, face, -hw - 0.022f, hw + 0.022f, y - 0.01f, y + h, 0.004f, frame);
-    whalf_disc(m, x, z, face, 0, y + h, hw + 0.022f, 0.004f, 5, frame);
-    mesh_set_detail(m, old);
-    wquad(m, x, z, face, -hw, hw, y, y + h, 0.007f, OPENING);
-    whalf_disc(m, x, z, face, 0, y + h, hw, 0.007f, 5, OPENING);
-}
-
-/**
- * Gatehouse as the game draws it: a block of rough squared stone a little shallower than its plot,
- * two arched passages through it (along z) that fill the foot of both fronts, faced with yellow
- * stone, yellow pillars up the corners of the fronts, arrow windows over the arches, a plank deck
- * behind white-capped merlons, cobbles on the ground.
- */
-static void gatehouse(mesh *m, const building *b)
-{
-    unsigned int seed = (unsigned int) b->id * 2654435761u;
-    color_t stone = MASONRY(color_vary(0xb8ad90, seed, 0.03f));
-    color_t yellow = MASONRY(color_vary(0xc4b06a, seed + 1, 0.03f));
-    color_t inside = MASONRY(0x6e6656);
-    const float x0 = 0.05f, x1 = 1.95f, z0 = 0.46f, z1 = 1.72f, h = 1.42f, ys = 0.38f, yt = 0.78f;
-    static const float PIERS[6] = { 0.05f, 0.19f, 0.88f, 1.12f, 1.81f, 1.95f };
-    mesh_flat(m, 0, 0, 2, 2, 0.004f, COBBLES(color_vary(0x948b80, seed + 2, 0.03f)));
-    for (int i = 0; i < 6; i += 2) {
-        box_faces(m, PIERS[i], 0, z0, PIERS[i + 1], yt, z1, stone, stone, FACES_ALL);
-        // yellow facing of the piers, down to the ground
-        for (int side = 0; side < 2; side++) {
-            float z = side ? z1 : z0 - 0.035f;
-            box_faces(m, PIERS[i], 0, z, PIERS[i + 1], yt, z + 0.035f, yellow, yellow, FACES_ALL);
-        }
-    }
-    for (int i = 1; i < 5; i += 2) {
-        arch_bridge(m, PIERS[i], PIERS[i + 1], z0, z1, ys, yt, 0, inside);
-        arch_bridge(m, PIERS[i], PIERS[i + 1], z1, z1 + 0.035f, ys, yt, 0, yellow);
-        arch_bridge(m, PIERS[i], PIERS[i + 1], z0 - 0.035f, z0, ys, yt, 0, yellow);
-    }
-    box_faces(m, x0, yt, z0, x1, h - 0.12f, z1, stone, stone, FACES_ALL);
-    // the corner pillars stand out of the fronts and rise to the merlons
-    for (int k = 0; k < 4; k++) {
-        float x = (k & 1) ? x1 - 0.045f : x0 + 0.045f, z = (k & 2) ? z1 + 0.01f : z0 - 0.01f;
-        mesh_box_c(m, x, z, 0.075f, 0.055f, 0, h + 0.25f, yellow, 0xe8e0cc);
-    }
-    for (int i = 0; i < 2; i++) {
-        float x = i ? 1.42f : 0.58f;
-        slit(m, x, z1, 0.94f, FACE_SOUTH);
-        slit(m, x, z0, 0.94f, FACE_NORTH);
-    }
-    tower_top(m, x0, z0, x1, z1, h, stone, seed);
-}
-
-/**
- * Tower as the game draws it: a tall cube of rough squared stone on its whole footprint, one arrow
- * window in the middle of each side, a plank deck behind white-capped merlons on top.
- */
-static void tower(mesh *m, const building *b)
-{
-    unsigned int seed = (unsigned int) b->id * 2654435761u;
-    color_t stone = MASONRY(color_vary(0xb8ad90, seed, 0.03f));
-    const float x0 = 0.03f, x1 = 1.97f, h = 1.36f;
-    box_faces(m, x0, 0, x0, x1, h - 0.12f, x1, stone, stone, FACES_ALL);
-    slit(m, 0.88f, x1, 0.78f, FACE_SOUTH);
-    slit(m, x1, 0.8f, 0.78f, FACE_EAST);
-    slit(m, x0, 0.9f, 0.78f, FACE_WEST);
-    slit(m, 1.1f, x0, 0.78f, FACE_NORTH);
-    tower_top(m, x0, x0, x1, x1, h, stone, seed);
-}
 
 // ---------------------------------------------------------------------------------------------
 // Military academy and barracks
@@ -667,8 +532,8 @@ int models_military(mesh *out, const building *b)
             models_fort(out, seed);
             return MODEL_FIXED;
         case BUILDING_FORT_GROUND: models_fort_ground(out, b->size > 0 ? b->size : 4, seed); return MODEL_FIXED;
-        case BUILDING_GATEHOUSE: gatehouse(out, b); return MODEL_FIXED_TURNS + passage_turns(b);
-        case BUILDING_TOWER: tower(out, b); return MODEL_FIXED;
+        case BUILDING_GATEHOUSE: models_gatehouse(out, seed); return MODEL_FIXED_TURNS + passage_turns(b);
+        case BUILDING_TOWER: models_tower(out, seed); return MODEL_FIXED;
         case BUILDING_MILITARY_ACADEMY: military_academy(out, seed); return MODEL_FIXED;
         case BUILDING_BARRACKS: models_barracks(out, seed); return MODEL_FIXED;
         default:

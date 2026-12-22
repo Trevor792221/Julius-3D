@@ -1051,24 +1051,6 @@ static int aqueduct_connections(int x, int y)
     return found;
 }
 
-static int connections(int x, int y, int (*test)(int, int))
-{
-    int c = 0;
-    if (test(x, y - 1)) {
-        c |= MODEL_CONNECT_NORTH;
-    }
-    if (test(x + 1, y)) {
-        c |= MODEL_CONNECT_EAST;
-    }
-    if (test(x, y + 1)) {
-        c |= MODEL_CONNECT_SOUTH;
-    }
-    if (test(x - 1, y)) {
-        c |= MODEL_CONNECT_WEST;
-    }
-    return c;
-}
-
 static void raise_top(int x, int y, float top)
 {
     if (inside(x, y) && tile_at(x, y)->top < top) {
@@ -1187,8 +1169,16 @@ static void add_tile_features(chunk *c, int x, int y)
         !((terrain & TERRAIN_AQUEDUCT) && overlay->show_aqueducts)) {
         return; // overlays show the ground where walls and aqueducts stand, like the 2D city
     } else if (terrain & TERRAIN_WALL) {
-        model_wall(m, connections(x, y, connects_wall));
-        feature_top = 0.8f;
+        static const int DX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, DY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+        int joined = 0, towers = 0;
+        for (int i = 0; i < 8; i++) {
+            if (connects_wall(x + DX[i], y + DY[i])) {
+                joined |= 1 << i;
+                towers |= map_terrain_is(offset_of(x + DX[i], y + DY[i]), TERRAIN_BUILDING) ? 1 << i : 0;
+            }
+        }
+        model_wall(m, joined, towers, seed);
+        feature_top = 1.05f;
         fit = 0;
     } else if (terrain & TERRAIN_AQUEDUCT) {
         // its picture tells: what map_aqueduct_at() gives is its shape until the water is next worked out
@@ -2068,7 +2058,12 @@ static void figure_world_position(const figure *f, float *out_x, float *out_y, f
     } else if (f->type == FIGURE_BALLISTA || f->type == FIGURE_TOWER_SENTRY) {
         // on a tower or on the walk of a city wall
         float height = f->current_height * PIXELS_TO_WORLD;
-        if (f->type == FIGURE_TOWER_SENTRY && inside(tx, tz) && map_terrain_is(offset_of(tx, tz), TERRAIN_WALL)) {
+        if (f->type == FIGURE_TOWER_SENTRY && inside(tx, tz) && map_terrain_is(offset_of(tx, tz), TERRAIN_WALL_OR_GATEHOUSE)) {
+            // the walk is between the tiles of the wall: that of the sentry and those next to it, by the view of the 2D map
+            static const float SIDE_X[4] = { 0.5f, -0.5f, -0.5f, 0.5f }, SIDE_Z[4] = { 0.5f, 0.5f, -0.5f, -0.5f };
+            int side = (city_view_orientation() / 2) & 3;
+            x += SIDE_X[side];
+            z += SIDE_Z[side];
             height = MODEL_WALL_WALK;
         }
         y += height;

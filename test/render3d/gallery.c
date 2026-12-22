@@ -354,7 +354,11 @@ static int sheet_nature(const char *dir, int cw, int ch)
         MODEL_CONNECT_NORTH | MODEL_CONNECT_EAST, MODEL_CONNECT_NORTH | MODEL_CONNECT_EAST | MODEL_CONNECT_SOUTH, 15 };
     for (int i = 0; i < 5; i++) {
         mesh_clear(&model);
-        model_wall(&model, WALLS[i]);
+        int joined = 0;
+        for (int d = 0; d < 4; d++) {
+            joined |= WALLS[i] >> d & 1 ? 1 << 2 * d : 0;
+        }
+        model_wall(&model, joined, 0, 7);
         render_cell(&s, (cell % 8) * cw, (cell / 8) * ch, cw, ch, &model, 1, mesh_top(&model), 0, 0, "wall");
         cell++;
     }
