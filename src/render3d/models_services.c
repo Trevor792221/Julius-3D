@@ -430,65 +430,251 @@ static void barber(mesh *m, unsigned int seed)
 }
 
 /**
- * Hospital as the game draws it: a tall plastered hall with a pedimented gable to the south, a lower
- * colonnaded wing under a lean-to roof along its south side, and on the east side two rows of small
- * windows, tall corner pilasters and an entrance porch over a half-round paved forecourt.
+ * Wall with a row of open arches in it, from s0 to s1 and y0 to y1: hw is half the width of an arch, sill and spring
+ * the height where it begins and where its curve starts. Behind it, `depth` further in, a wall in the shade.
+ */
+static void arcade(mesh *m, float x, float z, int face, float s0, float s1, float y0, float y1, int count, float hw,
+    float sill, float spring, float depth, color_t wall, color_t inside)
+{
+    enum { ARC = 8 };
+    float bay = (s1 - s0) / count;
+    color_t reveal = color_scale(wall, 0.94f);
+    wquad(m, x, z, face, s0, s1, sill, y1, -depth, inside);
+    for (int i = 0; i < count; i++) {
+        float a = s0 + bay * i, b = a + bay, c = (a + b) / 2, l = c - hw, r = c + hw;
+        wquad(m, x, z, face, a, l, y0, y1, 0, wall);
+        wquad(m, x, z, face, r, b, y0, y1, 0, wall);
+        if (sill > y0) {
+            wquad(m, x, z, face, l, r, y0, sill, 0, wall);
+        }
+        vec3 mid = wpt(x, z, face, c, spring, -depth / 2);
+        // floor of the opening, its jambs, the curve and the wall over it: all seen from inside the opening
+#define INWARD(p) v3(2 * (p).x - mid.x, 2 * (p).y - mid.y, 2 * (p).z - mid.z)
+        vec3 q = wpt(x, z, face, c, sill, -depth / 2);
+        mesh_quad_out(m, wpt(x, z, face, l, sill, 0), wpt(x, z, face, r, sill, 0), wpt(x, z, face, r, sill, -depth),
+            wpt(x, z, face, l, sill, -depth), INWARD(q), wall);
+        for (int side = 0; side < 2; side++) {
+            float s = side ? r : l;
+            q = wpt(x, z, face, s, spring, -depth / 2);
+            mesh_quad_out(m, wpt(x, z, face, s, sill, 0), wpt(x, z, face, s, spring, 0), wpt(x, z, face, s, spring, -depth),
+                wpt(x, z, face, s, sill, -depth), INWARD(q), reveal);
+        }
+        for (int k = 0; k < ARC; k++) {
+            float a0 = PI_F * k / ARC, a1 = PI_F * (k + 1) / ARC;
+            float sa = c + hw * cosf(a0), sb = c + hw * cosf(a1), ya = spring + hw * sinf(a0), yb = spring + hw * sinf(a1);
+            vec3 in = wpt(x, z, face, c, spring, -1);
+            mesh_quad_out(m, wpt(x, z, face, sa, ya, 0), wpt(x, z, face, sb, yb, 0), wpt(x, z, face, sb, y1, 0),
+                wpt(x, z, face, sa, y1, 0), in, wall);
+            q = wpt(x, z, face, (sa + sb) / 2, (ya + yb) / 2, -depth / 2);
+            mesh_quad_out(m, wpt(x, z, face, sa, ya, 0), wpt(x, z, face, sb, yb, 0), wpt(x, z, face, sb, yb, -depth),
+                wpt(x, z, face, sa, ya, -depth), INWARD(q), reveal);
+        }
+#undef INWARD
+        decor_arch_frame(m, x, z, face, c, spring, spring, hw + 0.006f, 0.018f, 0.008f, color_scale(wall, 1.05f));
+    }
+}
+
+/** Part of a gable roof from z0 to z1 whose eaves are `half` from the ridge: tiles, undersides, eaves */
+static void gable_strip(mesh *m, float xm, float half, float z0, float z1, float yr, float slope, color_t roof, color_t under)
+{
+    float ye = yr - half * slope;
+    vec3 in = v3(xm, ye - 1, (z0 + z1) / 2);
+    for (int side = -1; side <= 1; side += 2) {
+        float xe = xm + side * half;
+        mesh_quad_out(m, v3(xe, ye, z0), v3(xe, ye, z1), v3(xm, yr, z1), v3(xm, yr, z0), in, roof);
+        mesh_quad_out(m, v3(xe, ye - 0.035f, z0), v3(xe, ye - 0.035f, z1), v3(xm, yr - 0.035f, z1), v3(xm, yr - 0.035f, z0),
+            v3(xm, yr + 2, in.z), under);
+        mesh_quad_out(m, v3(xe, ye - 0.035f, z0), v3(xe, ye - 0.035f, z1), v3(xe, ye, z1), v3(xe, ye, z0), in, under);
+        for (int end = 0; end < 2; end++) {
+            float z = end ? z1 : z0;
+            mesh_quad_out(m, v3(xe, ye - 0.035f, z), v3(xm, yr - 0.035f, z), v3(xm, yr, z), v3(xe, ye, z),
+                v3(xm, ye, (z0 + z1) / 2), under);
+        }
+    }
+}
+
+/** A side door of the hospital under a small tiled hood on brackets */
+static void hooded_door(mesh *m, float x, float z, float y, int face, color_t stone, color_t roof)
+{
+    door(m, x, z, y, 0.17f, 0.36f, face, 1, stone, OPENING);
+    vec3 a = wpt(x, z, face, -0.15f, y + 0.48f, 0), b = wpt(x, z, face, 0.15f, y + 0.48f, 0);
+    vec3 c = wpt(x, z, face, 0.17f, y + 0.41f, 0.13f), d = wpt(x, z, face, -0.17f, y + 0.41f, 0.13f);
+    vec3 in = wpt(x, z, face, 0, y, 0.05f), top = wpt(x, z, face, 0, y + 1, 0.05f);
+    mesh_quad_out(m, a, b, c, d, in, roof);
+    a.y -= 0.02f; b.y -= 0.02f; c.y -= 0.02f; d.y -= 0.02f;
+    mesh_quad_out(m, a, b, c, d, top, WOOD_DARK);
+    decor_beam(m, v3(c.x, c.y + 0.01f, c.z), v3(d.x, d.y + 0.01f, d.z), 0.011f, WOOD_DARK);
+    for (int i = -1; i <= 1; i += 2) {
+        decor_beam(m, wpt(x, z, face, i * 0.13f, y + 0.29f, 0), wpt(x, z, face, i * 0.13f, y + 0.41f, 0.11f), 0.009f, WOOD_DARK);
+    }
+}
+
+/**
+ * Hospital as the game draws it: it stands at an angle on its plot. A high cream hall under one great tiled roof, its
+ * ends thicker than its middle, three open arches and a gilded pediment over the colonnade of the front wing, small
+ * windows high in the long sides. The entrance is on the long side: a porch on two columns, a round white
+ * terrace with a border of bricks round it, a hooded door on each side. A lower wing behind.
  */
 static void hospital(mesh *m, unsigned int seed)
 {
-    color_t wall = color_vary(0xe6dcc2, seed, 0.03f);
-    color_t stone = color_vary(0xd8ccaa, seed + 1, 0.03f);
-    color_t roof = color_vary(0xa8543c, seed + 2, 0.05f);
-    const float y0 = 0.045f, x0 = 0.8f, z0 = 0.25f, x1 = 2.4f, z1 = 2.1f, wh = 1.22f;
-    paved_plot(m, 0.04f, 0.04f, 2.96f, 2.96f, seed + 3);
-    // the hall
-    walls(m, x0, z0, x1, z1, y0, wh, wall, stone);
-    pediment_roof(m, x0 - 0.02f, z0 - 0.02f, x1 + 0.02f, z1 + 0.02f, y0 + wh, 0.09f, 0.42f, 1, roof, stone);
-    for (int row = 0; row < 2; row++) {
-        float y = y0 + 0.5f + 0.45f * row;
+    color_t wall = PATTERN_COLOR(PATTERN_PLASTER, color_vary(0xefe2bd, seed, 0.03f));
+    color_t stone = color_vary(0xf3ead0, seed + 1, 0.02f);
+    color_t shade = color_scale(stone, 0.86f);
+    color_t roof = PATTERN_COLOR(PATTERN_ROOF_TILES, color_vary(0xb9694e, seed + 2, 0.04f));
+    color_t brick = PATTERN_COLOR(PATTERN_PAVING, color_vary(0xe2a688, seed + 3, 0.03f));
+    color_t inside = color_scale(wall, 0.8f);
+    const float turn = -0.236f, c = 1.5f, y0 = 0.04f;
+
+    // cobbles on the street side, bricks with a white kerb round the building
+    mesh_box(m, 0.02f, 0, 0.02f, 2.98f, 0.02f, 2.98f, shade, COBBLES(color_vary(0xb5ab92, seed + 4, 0.03f)));
+    mesh_quad_out(m, v3(0.03f, 0.03f, 0.03f), v3(2.757f, 0.03f, 0.03f), v3(2.052f, 0.03f, 2.97f), v3(0.03f, 0.03f, 2.97f),
+        v3(1, -1, 1), brick);
+    decor_beam(m, v3(0.05f, 0.02f, 0.05f), v3(0.05f, 0.02f, 2.95f), 0.026f, stone);
+    decor_beam(m, v3(0.05f, 0.02f, 2.95f), v3(2.05f, 0.02f, 2.95f), 0.026f, stone);
+    decor_beam(m, v3(0.05f, 0.02f, 0.05f), v3(2.75f, 0.02f, 0.05f), 0.026f, stone);
+
+    // all the rest is made straight and turned at the end
+    const int first = m->count;
+    const float x0 = 0.43f, x1 = 2.18f, z0 = 0.5f, z1 = 2.32f, xm = (x0 + x1) / 2, in = 0.17f, pier = 0.24f;
+    const float cornice = 1.31f, eaves = 1.5f, ridge = 1.93f, slope = 0.42f, band = 0.66f;
+    const float ex = x1 - in, wx = x0 + in, zc = c - 0.045f;
+    // the round terrace of the entrance; the kerb leaves it on both sides
+    for (int i = 0; i < 24; i++) {
+        float a0 = PI_F * i / 24 - PI_F / 2, a1 = PI_F * (i + 1) / 24 - PI_F / 2, tx = 2.2f;
+#define AT(a, r, y) v3(tx + cosf(a) * (r), (y), zc + sinf(a) * (r))
+        vec3 under = v3(tx, -1, zc), centre = v3(tx, 0.034f, zc);
+        mesh_tri_out(m, centre, AT(a0, 0.74f, 0.034f), AT(a1, 0.74f, 0.034f), under, brick);
+        mesh_tri_out(m, v3(tx, 0.06f, zc), AT(a0, 0.45f, 0.06f), AT(a1, 0.45f, 0.06f), under, stone);
+        mesh_quad_out(m, AT(a0, 0.45f, 0.03f), AT(a1, 0.45f, 0.03f), AT(a1, 0.45f, 0.06f), AT(a0, 0.45f, 0.06f), centre, shade);
+        if (tx + cosf((a0 + a1) / 2) * 0.72f > 2.38f) {
+            decor_beam(m, AT(a0, 0.715f, 0.022f), AT(a1, 0.715f, 0.022f), 0.026f, stone);
+        }
+#undef AT
+    }
+    box_faces(m, ex, 0.03f, zc - 0.45f, 2.2f, 0.06f, zc + 0.45f, shade, stone, FACES_ALL | TOP_FACE);
+    decor_beam(m, v3(2.38f, 0.02f, zc + 0.69f), v3(2.38f, 0.02f, 2.84f), 0.026f, stone);
+    decor_beam(m, v3(2.38f, 0.02f, zc - 0.69f), v3(2.38f, 0.02f, -0.1f), 0.026f, stone);
+
+    // the hall: thick ends, the long walls between them set back
+    arcade(m, xm, z1, FACE_SOUTH, -0.7f, 0.7f, 0.6f, cornice, 3, 0.135f, 0.8f, 1.09f, 0.17f, wall, inside);
+    for (int i = -1; i <= 1; i++) {
+        // doors of the wards behind the open arches
+        door(m, xm + i * 0.467f + 0.03f, z1 - 0.168f, 0.8f, 0.12f, 0.27f, FACE_SOUTH, 0, stone, OPENING);
+    }
+    box_faces(m, x0, y0, z1 - pier, x1, cornice, z1, wall, wall, FACES_EAST | FACES_WEST | FACES_NORTH);
+    wquad(m, xm, z1, FACE_SOUTH, -(x1 - x0) / 2, -0.7f, y0, cornice, 0, wall);
+    wquad(m, xm, z1, FACE_SOUTH, 0.7f, (x1 - x0) / 2, y0, cornice, 0, wall);
+    box_faces(m, x0, y0, z0, x1, cornice, z0 + pier, wall, wall, FACES_ALL);
+    box_faces(m, wx, y0, z0 + pier, ex, eaves + 0.05f, z1 - pier, wall, wall, FACES_EAST | FACES_WEST);
+    for (int end = 0; end < 2; end++) {
+        float a = end ? z1 - pier : z0, b = end ? z1 : z0 + pier, q = 0.03f;
+        // plinth, string course and the cornice in three steps round each end
+        box_faces(m, x0 - q, y0 - 0.02f, a - q, x1 + q, y0 + 0.06f, b + q, shade, stone, FACES_ALL | TOP_FACE);
+        box_faces(m, x0 - q, band, a - q, x1 + q, band + 0.04f, b + (end ? -0.01f : q), shade, stone, FACES_ALL | TOP_FACE);
+        box_faces(m, x0 - 0.015f, cornice, a - 0.015f, x1 + 0.015f, cornice + 0.04f, b + 0.015f, shade, stone, FACES_ALL | TOP_FACE);
+        mesh_box(m, x0 - 0.045f, cornice + 0.04f, a - 0.045f, x1 + 0.045f, cornice + 0.085f, b + 0.045f, stone, stone);
+        box_faces(m, x0 - 0.01f, cornice + 0.085f, a - 0.01f, x1 + 0.01f, eaves, b + 0.01f, shade, stone, FACES_ALL);
+    }
+    for (int side = 0; side < 2; side++) {
+        int face = side ? FACE_EAST : FACE_WEST;
+        float x = side ? ex : wx, s = (z1 - z0) / 2 - pier, zm = (z0 + z1) / 2;
+        wbox(m, x, zm, face, -s, s, y0, y0 + 0.06f, 0, 0.03f, shade, stone);
+        wbox(m, x, zm, face, -s, s, band, band + 0.04f, 0, 0.03f, shade, stone);
+        wbox(m, x, zm, face, -s, s, eaves - 0.06f, eaves - 0.015f, 0, 0.025f, shade, stone);
+        wbox(m, x, zm, face, -s, s, eaves - 0.015f, eaves + 0.045f, 0, 0.05f, shade, stone);
         for (int i = 0; i < 5; i++) {
-            float z = z0 + 0.25f + 0.3f * i;
-            if (row == 0 && i == 2) {
-                continue; // the porch
+            win(m, x, c + 0.33f - 0.19f * i, 0.95f, 0.085f, 0.1f, face, 0, wall, 0);
+        }
+    }
+    // the roof: its ends reach out over the thick ends of the hall
+    const float half = (x1 - x0) / 2 + 0.06f;
+    color_t under = color_scale(0xb9694e, 0.5f);
+    gable_strip(m, xm, half, z1 - pier - 0.05f, z1 + 0.06f, ridge, slope, roof, under);
+    gable_strip(m, xm, half, z0 - 0.06f, z0 + pier + 0.05f, ridge, slope, roof, under);
+    gable_strip(m, xm, half - in + 0.03f, z0 + pier + 0.05f, z1 - pier - 0.05f, ridge, slope, roof, under);
+    decor_beam(m, v3(xm, ridge + 0.004f, z0 - 0.06f), v3(xm, ridge + 0.004f, z1 + 0.06f), 0.022f, roof);
+    for (int end = 0; end < 2; end++) {
+        // the pediments: a pale panel in a raking cornice, gilded carving on it
+        float z = end ? z0 : z1, out = end ? -1 : 1, py = cornice + 0.085f, ph = (x1 - x0) / 2;
+        float edge = ridge - ph * slope - 0.03f;
+        int face = end ? FACE_NORTH : FACE_SOUTH;
+        mesh_tri_out(m, v3(x0, edge, z + out * 0.011f), v3(x1, edge, z + out * 0.011f), v3(xm, ridge - 0.03f, z + out * 0.011f),
+            v3(xm, py, z - out), stone);
+        mesh_quad_out(m, v3(x0, py, z + out * 0.011f), v3(x1, py, z + out * 0.011f), v3(x1, edge, z + out * 0.011f),
+            v3(x0, edge, z + out * 0.011f), v3(xm, py, z - out), stone);
+        decor_beam(m, v3(x0 - 0.05f, edge - 0.03f, z + out * 0.03f), v3(xm, ridge - 0.06f, z + out * 0.03f), 0.03f, shade);
+        decor_beam(m, v3(x1 + 0.05f, edge - 0.03f, z + out * 0.03f), v3(xm, ridge - 0.06f, z + out * 0.03f), 0.03f, shade);
+        const color_t gold = 0xc98a22;
+        int old = mesh_set_detail(m, 1);
+        for (int side = -1; side <= 1; side += 2) {
+            static const float SIZE[5] = { 0.12f, 0.1f, 0.078f, 0.056f, 0.036f };
+            float s = 0.17f;
+            for (int i = 0; i < 5; i++) {
+                decor_tendril(m, xm, z, face, side * s, py + 0.03f + SIZE[i] * 1.1f, SIZE[i], side, i & 1 ? -1 : 1, 0.024f, gold);
+                s += SIZE[i] * 1.85f;
             }
-            wquad(m, x1, z, FACE_EAST, -0.04f, 0.04f, y, y + 0.09f, 0.003f, OPENING);
+            // leaves over the vine
+            float leaf[3][2] = { { side * 0.2f, py + 0.29f }, { side * 0.26f, py + 0.3f }, { side * 0.33f, py + 0.25f } };
+            decor_ribbon(m, xm, z, face, (const float (*)[2]) leaf, 3, 0.022f, 0.024f, gold);
         }
-        win(m, x0 + 0.4f + 0.45f * row, z1, y0 + 0.6f + 0.1f * row, 0.12f, 0.28f, FACE_SOUTH, 1, stone, OPENING);
-    }
-    for (int i = 0; i < 2; i++) {
-        float z = i ? z1 - 0.06f : z0 + 0.06f;
-        col(m, x1 + 0.05f, z, y0, y0 + wh, 0.05f, stone);
-    }
-    // the colonnaded wing on the south side
-    const float wz0 = z1, wz1 = 2.7f, wx0 = 0.35f, wx1 = 1.95f, wy = 0.62f;
-    box_faces(m, wx0, y0, wz0, wx1, y0 + wy, wz1 - 0.14f, wall, wall, FACES_ALL);
-    for (int i = 0; i < 7; i++) {
-        float x = wx0 + 0.06f + (wx1 - wx0 - 0.12f) * i / 6;
-        col(m, x, wz1 - 0.05f, y0, y0 + wy - 0.05f, 0.035f, stone);
-        if (i < 6) {
-            door(m, x + (wx1 - wx0 - 0.12f) / 12, wz1 - 0.14f, y0, 0.12f, 0.4f, FACE_SOUTH, 1, wall, OPENING);
+        for (int i = -2; i <= 2; i++) {
+            // a palmette in the middle
+            float a = i * 0.42f, r = 0.25f - 0.025f * i * i;
+            float petal[3][2] = { { 0, py + 0.05f }, { sinf(a) * r * 0.6f, py + 0.05f + cosf(a) * r * 0.6f },
+                { sinf(a * 1.15f) * r, py + 0.05f + cosf(a * 1.15f) * r } };
+            decor_ribbon(m, xm, z, face, (const float (*)[2]) petal, 3, 0.03f, 0.024f, gold);
         }
+        mesh_set_detail(m, old);
+        whalf_disc(m, xm, z, face, 0, py + 0.03f, 0.05f, 0.026f, 6, gold);
     }
-    box_faces(m, wx0, y0 + wy - 0.05f, wz1 - 0.1f, wx1, y0 + wy, wz1, stone, stone, FACES_ALL);
-    box_faces(m, wx0, y0 + wy - 0.05f, wz0, wx0 + 0.06f, y0 + wy, wz1, stone, stone, FACES_ALL);
-    shed_roof(m, wx0 - 0.04f, wz0 - 0.05f, wx1 + 0.04f, wz1 + 0.06f, y0 + wy + 0.28f, y0 + wy, FACE_NORTH, roof);
-    // the entrance porch and its half-round forecourt on the east side
-    const float pc = 1.15f, py = 0.62f;
-    float fr[] = { 0.5f, 0.5f };
-    float fh[] = { 0, 0.03f };
-    int first = m->count;
-    shape_lathe(m, x1, y0, pc, fr, fh, 2, 16, color_vary(0xe8dcbc, seed + 4, 0.03f), 2);
-    // keep the half in front of the wall
-    for (int i = first; i < m->count; i++) {
-        if (m->v[i].x < x1) {
-            m->v[i].x = x1;
+
+    // the wing in front with its colonnade of arches
+    const float wz = 2.76f, wa = 0.43f, wb = 2.13f, wt = 0.57f;
+    arcade(m, (wa + wb) / 2, wz, FACE_SOUTH, -(wb - wa) / 2, (wb - wa) / 2, y0, wt, 6, 0.092f, y0 + 0.035f, 0.38f, 0.16f, wall, inside);
+    for (int i = 0; i < 6; i++) {
+        float x = wa + (wb - wa) * (i + 0.5f) / 6 + 0.03f;
+        if (i % 2 == 0) {
+            door(m, x, wz - 0.158f, y0 + 0.035f, 0.1f, 0.3f, FACE_SOUTH, 0, stone, OPENING);
         }
     }
-    col(m, x1 + 0.28f, pc - 0.2f, y0 + 0.03f, py, 0.03f, stone);
-    col(m, x1 + 0.28f, pc + 0.2f, y0 + 0.03f, py, 0.03f, stone);
-    box_faces(m, x1, py, pc - 0.26f, x1 + 0.33f, py + 0.05f, pc + 0.26f, stone, stone, FACES_ALL | TOP_FACE);
-    shape_roof(m, x1, pc - 0.28f, x1 + 0.36f, pc + 0.28f, py + 0.05f, 0.14f, SHAPE_ROOF_GABLE_X, 0.02f, roof, stone);
-    door(m, x1, pc, y0, 0.2f, 0.42f, FACE_EAST, 1, stone, 0x5a3a24);
+    box_faces(m, wa, y0, z1, wb, wt, wz, wall, wall, FACES_EAST | FACES_WEST);
+    box_faces(m, wa - 0.03f, 0.02f, z1, wb + 0.03f, y0 + 0.03f, wz + 0.045f, shade, stone, FACES_ALL | TOP_FACE);
+    shed_roof(m, wa - 0.03f, z1 - 0.01f, wb + 0.03f, wz + 0.04f, 0.79f, wt, FACE_NORTH, roof);
+    for (int side = 0; side < 2; side++) {
+        // the wing's end walls go up to its roof
+        float x = side ? wb : wa;
+        mesh_tri_out(m, v3(x, wt, wz), v3(x, wt, z1), v3(x, 0.77f, z1), v3(side ? x - 1 : x + 1, wt, z1), wall);
+        win(m, x, (z1 + wz) / 2, 0.3f, 0.08f, 0.1f, side ? FACE_EAST : FACE_WEST, 0, wall, 0);
+    }
+
+    // the wing behind
+    const float nx0 = 0.9f, nx1 = x1, nz = 0.2f, nt = 0.64f, nh = 1.05f;
+    box_faces(m, nx0, y0, nz, nx1, nt, z0, wall, wall, FACES_ALL);
+    box_faces(m, nx0 - 0.03f, 0.02f, nz - 0.03f, nx1 + 0.03f, y0 + 0.06f, z0, shade, stone, FACES_ALL | TOP_FACE);
+    shed_roof(m, nx0 - 0.02f, nz - 0.03f, nx1 + 0.02f, z0 + 0.01f, nh, nt, FACE_SOUTH, roof);
+    for (int side = 0; side < 2; side++) {
+        float x = side ? nx1 : nx0;
+        mesh_tri_out(m, v3(x, nt, nz), v3(x, nt, z0), v3(x, nh - 0.02f, z0), v3(side ? x - 1 : x + 1, nt, z0), wall);
+        win(m, x, (nz + z0) / 2, 0.36f, 0.08f, 0.11f, side ? FACE_EAST : FACE_WEST, 0, wall, 0);
+    }
+    for (int i = 0; i < 4; i++) {
+        win(m, nx0 + 0.17f + 0.31f * i, nz, 0.34f, 0.09f, 0.14f, FACE_NORTH, 0, wall, 0);
+    }
+
+    // the porch of the entrance and the hooded doors
+    const float px = 2.22f, pt = 0.53f;
+    door(m, ex, zc, y0 + 0.02f, 0.26f, 0.42f, FACE_EAST, 0, stone, OPENING);
+    for (int side = -1; side <= 1; side += 2) {
+        shape_column(m, px, zc + side * 0.23f, 0.06f, pt, 0.03f, COLUMN_DORIC, stone);
+        wbox(m, ex, zc, FACE_EAST, side * 0.23f - 0.03f, side * 0.23f + 0.03f, y0, pt, 0, 0.03f, shade, stone);
+        box_faces(m, ex, pt, zc + side * 0.23f - 0.03f, px + 0.035f, pt + 0.05f, zc + side * 0.23f + 0.03f, shade, stone, FACES_ALL);
+        hooded_door(m, ex, zc + (side > 0 ? 0.47f : -0.5f), y0, FACE_EAST, stone, roof);
+    }
+    mesh_box(m, px - 0.03f, pt, zc - 0.26f, px + 0.035f, pt + 0.05f, zc + 0.26f, shade, stone);
+    shape_roof(m, ex, zc - 0.26f, px + 0.035f, zc + 0.26f, pt + 0.05f, 0.14f, SHAPE_ROOF_GABLE_X, 0.045f, roof, stone);
+    hooded_door(m, wx, c, y0, FACE_WEST, stone, roof);
+
+    mesh_rotate(m, first, turn, c, c);
 }
 
 /**
