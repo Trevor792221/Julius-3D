@@ -505,6 +505,7 @@ set(RENDER3D_FILES
     ${PROJECT_SOURCE_DIR}/src/render3d/models_huts.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_insulae.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_villas.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_temples.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_industry.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_military.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_motion.c

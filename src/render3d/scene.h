@@ -82,6 +82,7 @@ typedef enum {
     SCENE3D_LIGHT_LAMP,    /**< lantern on a post in the street */
     SCENE3D_LIGHT_BRAZIER, /**< open fire in a brazier at a grand building */
     SCENE3D_LIGHT_FIRE,    /**< burning ruin */
+    SCENE3D_LIGHT_BOWL,    /**< fire in a bowl that belongs to a building's model */
     SCENE3D_LIGHT_COOL,    /**< water catching the light */
     SCENE3D_LIGHT_WINDOW   /**< light from a window, found in the picture (view3d.c) */
 } scene3d_light_kind;

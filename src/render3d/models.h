@@ -117,4 +117,10 @@ void model_fire(mesh *out, float cx, float cz, float size, unsigned int seed, in
 /** An overlay column standing at the origin: height 0-10, red for risks or blue for coverage */
 void model_overlay_column(mesh *out, int height, int is_risk);
 
+/**
+ * Where the three fires of a large temple burn on its plot (a corner at 0, 0); god counts from Ceres in the order of the
+ * building types
+ */
+void models_large_temple_lamps(int god, vec3 lamps[3]);
+
 #endif // RENDER3D_MODELS_H

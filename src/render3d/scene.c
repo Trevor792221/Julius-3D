@@ -2369,8 +2369,8 @@ static void draw_chunk_dynamic(int cx, int cy, int draw_figures, int phase, vec3
                 }
             }
             if ((lamp_posts || night_marks) && !overlay) {
-                scene3d_light lights[4];
-                int n = tile_lights(x, y, festive_lamps || night_marks == 2, lights, 0, 4);
+                scene3d_light lights[8];
+                int n = tile_lights(x, y, festive_lamps || night_marks == 2, lights, 0, 8);
                 for (int k = 0; k < n; k++) {
                     draw_light_fixture(&lights[k], tile_hash(x, y) + (unsigned int) k * 977u);
                 }
@@ -2666,8 +2666,20 @@ static int tile_lights(int x, int y, int festive, scene3d_light *out, int count,
         float inset = 0.1f;
         float cx[4] = { x + inset, x + s - inset, x + s - inset, x + inset };
         float cz[4] = { y + inset, y + inset, y + s - inset, y + s - inset };
+        int large_temple = b->type >= BUILDING_LARGE_TEMPLE_CERES && b->type <= BUILDING_LARGE_TEMPLE_VENUS;
+        if (large_temple) {
+            // the fires beside its stairs and in its porch, which the model shows
+            vec3 lamps[3];
+            models_large_temple_lamps(b->type - BUILDING_LARGE_TEMPLE_CERES, lamps);
+            for (int k = 0; k < 3; k++) {
+                count = add_light(out, count, max, x + lamps[k].x, ground + lamps[k].y, y + lamps[k].z, 1.6f,
+                    1.0f, 0.52f, 0.18f, SCENE3D_LIGHT_BOWL);
+            }
+        }
         for (int k = 0; k < 4; k++) {
-            count = add_light(out, count, max, cx[k], ground + BRAZIER_HEIGHT, cz[k], 1.4f + 0.3f * s,
+            // Mercury's temple has terraces right up to its corners
+            float foot = b->type != BUILDING_LARGE_TEMPLE_MERCURY ? 0 : (k < 2 ? 0.44f : 0.28f);
+            count = add_light(out, count, max, cx[k], ground + foot + BRAZIER_HEIGHT, cz[k], 1.4f + 0.3f * s,
                 1.0f, 0.52f, 0.18f, SCENE3D_LIGHT_BRAZIER);
         }
     }

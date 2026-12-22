@@ -1382,6 +1382,24 @@ static void farm_growth(building *b)
     }
 }
 
+/** The plot at (px, py) as seen from RENDER3D_LOOK_HOUSE=<yaw in degrees>,<distance>,<pitch in degrees> */
+static void look_at_plot(const char *dir, const char *name, int px, int py, int size)
+{
+    float at[3] = { -135, 4, 35 };
+    sscanf(getenv("RENDER3D_LOOK_HOUSE"), "%f,%f,%f", &at[0], &at[1], &at[2]);
+    camera3d cam;
+    camera3d_init(&cam, px + size / 2.0f, py + size / 2.0f, at[0] * (float) M_PI / 180);
+    cam.distance = at[1] * size;
+    cam.orbit_pitch = at[2] * (float) M_PI / 180;
+    const int w = 700, h = 520;
+    color_t *pixels = calloc((size_t) w * h, sizeof(color_t));
+    view3d_render(pixels, w, 0, 0, w, h, &cam, 0);
+    texture3d_finish_hd();
+    view3d_render(pixels, w, 0, 0, w, h, &cam, 0);
+    write_ppm(dir, name, pixels, w, h);
+    free(pixels);
+}
+
 /**
  * RENDER3D_HOUSES=<first level>-<last level>: every picture of these house levels, each on a house put
  * on clear ground for it, as house-<level>-<picture>.ppm like compare_building does; with RENDER3D_LOOK_HOUSE=
@@ -1436,19 +1454,7 @@ static void compare_houses(const char *dir, const char *levels)
             scene3d_invalidate();
             scene3d_update();
             if (getenv("RENDER3D_LOOK_HOUSE")) {
-                float at[3] = { -135, 4, 35 };
-                sscanf(getenv("RENDER3D_LOOK_HOUSE"), "%f,%f,%f", &at[0], &at[1], &at[2]);
-                camera3d cam;
-                camera3d_init(&cam, px + size / 2.0f, py + size / 2.0f, at[0] * (float) M_PI / 180);
-                cam.distance = at[1] * size;
-                cam.orbit_pitch = at[2] * (float) M_PI / 180;
-                const int w = 700, h = 520;
-                color_t *pixels = calloc((size_t) w * h, sizeof(color_t));
-                view3d_render(pixels, w, 0, 0, w, h, &cam, 0);
-                texture3d_finish_hd();
-                view3d_render(pixels, w, 0, 0, w, h, &cam, 0);
-                write_ppm(dir, name, pixels, w, h);
-                free(pixels);
+                look_at_plot(dir, name, px, py, size);
             } else {
                 compare_name = name;
                 compare_building(b, dir);
@@ -1537,6 +1543,10 @@ static int compare_buildings(const char *file, const char *dir, const char *list
                 if (getenv("RENDER3D_MOVING")) {
                     show_moving(b, dir, getenv("RENDER3D_MOVING"));
                     *b = kept;
+                } else if (getenv("RENDER3D_LOOK_HOUSE")) {
+                    char name[32];
+                    snprintf(name, sizeof(name), "look-%03d.ppm", t);
+                    look_at_plot(dir, name, b->x, b->y, b->size);
                 } else {
                     compare_building(b, dir);
                 }
