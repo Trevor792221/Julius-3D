@@ -119,6 +119,10 @@ Turn it on with **F10**, **Options > Graphics settings > City view**, or the **3
 touch screen. Press F10 again, or switch City view back to 2D map, to go back to the normal map at
 the same place.
 
+**Options > Screenshots** takes isometric pictures in full detail: the part of the city in view by day
+or by night, or the whole map on a background colour of your choice. They are PNG files of up to 200
+million pixels, saved in the gallery on Android 10 and later and in the game's folder elsewhere.
+
 **Options > Graphics settings** holds the view and the look, all remembered between games:
 
 - **City view**: 2D map or 3D city.

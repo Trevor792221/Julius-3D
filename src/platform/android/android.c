@@ -17,6 +17,7 @@ typedef struct {
 #define GAME_PATH_MAX 300
 #define CLASS_JULIUS_ACTIVITY "com/github/bvschaik/julius/JuliusMainActivity"
 #define CLASS_FILE_MANAGER "com/github/bvschaik/julius/FileManager"
+#define CLASS_GALLERY "com/github/bvschaik/julius/Gallery"
 
 static int has_directory;
 static char path[GAME_PATH_MAX];
@@ -216,6 +217,44 @@ int android_remove_file(const char *filename)
     destroy_java_function_handler(&handler);
 
     return result;
+}
+
+int android_gallery_open(const char *filename)
+{
+    int result = 0;
+    java_function_handler handler;
+    if (get_java_static_method_handler(CLASS_GALLERY, "open",
+        "(Lcom/github/bvschaik/julius/JuliusMainActivity;Ljava/lang/String;)I", &handler)) {
+        jstring jfilename = (*handler.env)->NewStringUTF(handler.env, filename);
+        result = (int) (*handler.env)->CallStaticIntMethod(
+            handler.env, handler.class, handler.method, handler.activity, jfilename);
+        (*handler.env)->DeleteLocalRef(handler.env, jfilename);
+    }
+    destroy_java_function_handler(&handler);
+    return result;
+}
+
+int android_gallery_finish(int keep)
+{
+    int result = 0;
+    java_function_handler handler;
+    if (get_java_static_method_handler(CLASS_GALLERY, "finish",
+        "(Lcom/github/bvschaik/julius/JuliusMainActivity;Z)Z", &handler)) {
+        result = (int) (*handler.env)->CallStaticBooleanMethod(
+            handler.env, handler.class, handler.method, handler.activity, keep ? JNI_TRUE : JNI_FALSE);
+    }
+    destroy_java_function_handler(&handler);
+    return result;
+}
+
+void android_gallery_share(void)
+{
+    java_function_handler handler;
+    if (get_java_static_method_handler(CLASS_GALLERY, "share",
+        "(Lcom/github/bvschaik/julius/JuliusMainActivity;)Z", &handler)) {
+        (*handler.env)->CallStaticBooleanMethod(handler.env, handler.class, handler.method, handler.activity);
+    }
+    destroy_java_function_handler(&handler);
 }
 
 JNIEXPORT void JNICALL Java_com_github_bvschaik_julius_JuliusMainActivity_gotDirectory(JNIEnv *env, jobject thiz)

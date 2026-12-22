@@ -35,7 +35,10 @@ typedef struct {
     vec3 eye;
     vec3 forward;
     vec3 focus;         // what the camera looks at
-    float fov_y;
+    float fov_y;        // of the whole picture
+    // the part of the whole picture that is drawn: its middle (-1 to 1, y up) and its share of the size
+    float part_x, part_y;
+    float part_width, part_height;
     float far_distance;
     float fog_start;
 } camera3d_frame;
@@ -68,6 +71,12 @@ void camera3d_set_mode(camera3d *c, camera3d_mode mode);
 
 /** Vertical field of view of the orbit camera in radians (0 = the normal one), for tests */
 void camera3d_set_orbit_fov(float radians);
+
+/**
+ * Draws only a part of the picture: from (x, y), of the given size, all as shares of the whole (0 to 1, y
+ * down). The parts of a picture fit together without a seam. (0, 0, 1, 1) = the whole picture again.
+ */
+void camera3d_set_part(float x, float y, float width, float height);
 
 /** Direction of a ray through a screen point (sx, sy in -1..1, y up) */
 vec3 camera3d_ray(const camera3d_frame *frame, float aspect, float sx, float sy);

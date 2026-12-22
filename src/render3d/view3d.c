@@ -397,12 +397,40 @@ typedef struct {
     float px, py, pz;       // sum of positions
     float nx, ny, nz;       // sum of surface directions
 } window_cell;
-#define BLOOM_SHIFT 2
+#define BLOOM_SHIFT 2 // on the screen: the bloom is worked out at a quarter of the size
+#define MAX_BLOOM_SHIFT 5
+
+static struct {
+    color_t background;
+    int finer;       // pixels where the screen has one
+    int bloom_shift; // the bloom's cells: as large on the thing shown as on the screen
+    int collect;     // remember the lights of the windows in this picture
+    int remembered;  // that many are kept
+    scene3d_light *windows;
+} photo = { .finer = 1, .bloom_shift = BLOOM_SHIFT };
+
+void view3d_set_photo(color_t background, int finer)
+{
+    photo.background = background & 0xffffff;
+    photo.finer = 1;
+    photo.bloom_shift = BLOOM_SHIFT;
+    while (photo.finer < finer && photo.bloom_shift < MAX_BLOOM_SHIFT) {
+        photo.finer *= 2;
+        photo.bloom_shift++;
+    }
+}
+
+void view3d_photo_windows(int collect)
+{
+    photo.collect = collect;
+}
+
 
 // The lighting is worked out at half the size of the picture (light changes slowly) and blended up
 typedef struct {
     vec3 eye, forward, right, up;
     float tan_x, tan_y; // half the view, as a slope
+    float mid_x, mid_y; // the middle of the view, as a slope: 0 unless this is a part of a picture
     int width, height;  // of the picture
 } view_basis;
 
@@ -419,7 +447,7 @@ static struct {
     float *column_t;  // and how far between them
     float *bloom;     // bright light to spill around, at a quarter of the size
     float *bloom_tmp;
-    int size;
+    int width, height; // there is room for a picture of this size
     scene3d_light lights[MAX_LIGHTS];
     window_cell windows[MAX_WINDOWS];
 } night;
@@ -427,8 +455,8 @@ static struct {
 /** World position of the picture point (px, py) (pixels, may be fractional) at depth iw */
 static inline vec3 world_at(const view_basis *v, float px, float py, float iw)
 {
-    float sx = (2.0f * px / v->width - 1.0f) * v->tan_x;
-    float sy = (1.0f - 2.0f * py / v->height) * v->tan_y;
+    float sx = v->mid_x + (2.0f * px / v->width - 1.0f) * v->tan_x;
+    float sy = v->mid_y + (1.0f - 2.0f * py / v->height) * v->tan_y;
     float dist = 1.0f / iw;
     return v3(v->eye.x + (v->forward.x + v->right.x * sx + v->up.x * sy) * dist,
         v->eye.y + (v->forward.y + v->right.y * sx + v->up.y * sy) * dist,
@@ -517,12 +545,8 @@ static int add_window_lights(const time_style *st, const view_basis *v, const co
     return count;
 }
 
-static int ensure_night_buffers(int width, int height)
+static void free_night_buffers(void)
 {
-    int size = width * height;
-    if (size <= night.size) {
-        return 1;
-    }
     free(night.depth);
     free(night.distance);
     free(night.bloom_mask);
@@ -535,10 +559,25 @@ static int ensure_night_buffers(int width, int height)
     free(night.bloom_tmp);
     free(night.columns);
     free(night.column_t);
+    night.depth = night.distance = night.position = night.normal = night.light = night.glow = 0;
+    night.color = night.bloom = night.bloom_tmp = night.column_t = 0;
+    night.bloom_mask = 0;
+    night.columns = 0;
+    night.width = night.height = 0;
+}
+
+static int ensure_night_buffers(int width, int height)
+{
+    if (width <= night.width && height <= night.height) {
+        return 1;
+    }
+    width = width > night.width ? width : night.width;
+    height = height > night.height ? height : night.height;
+    free_night_buffers();
+    size_t low = (size_t) (width / 2 + 2) * (height / 2 + 2);
+    size_t quarter = (size_t) (width / 4 + 2) * (height / 4 + 2);
     night.columns = malloc(sizeof(int) * 4 * (width + 1));
     night.column_t = malloc(sizeof(float) * 2 * (width + 1));
-    int low = (width / 2 + 2) * (height / 2 + 2);
-    int quarter = (width / 4 + 2) * (height / 4 + 2);
     night.depth = malloc(sizeof(float) * low);
     night.distance = malloc(sizeof(float) * low);
     night.bloom_mask = malloc(quarter);
@@ -546,16 +585,27 @@ static int ensure_night_buffers(int width, int height)
     night.normal = malloc(sizeof(float) * 3 * low);
     night.light = malloc(sizeof(float) * 3 * low);
     night.glow = malloc(sizeof(float) * 3 * low);
-    night.color = malloc(sizeof(float) * 3 * size);
+    night.color = malloc(sizeof(float) * 2 * 3 * width);
     night.bloom = malloc(sizeof(float) * 3 * quarter);
     night.bloom_tmp = malloc(sizeof(float) * 3 * quarter);
-    if (!night.glow || !night.distance || !night.bloom_mask || !night.columns || !night.column_t || !night.depth || !night.position || !night.normal || !night.light || !night.color || !night.bloom ||
-        !night.bloom_tmp) {
-        night.size = 0;
+    if (!night.glow || !night.distance || !night.bloom_mask || !night.columns || !night.column_t || !night.depth ||
+        !night.position || !night.normal || !night.light || !night.color || !night.bloom || !night.bloom_tmp) {
+        free_night_buffers();
         return 0;
     }
-    night.size = size;
+    night.width = width;
+    night.height = height;
     return 1;
+}
+
+void view3d_photo_end(void)
+{
+    free(photo.windows);
+    photo.windows = 0;
+    photo.remembered = 0;
+    photo.collect = 0;
+    view3d_set_photo(0, 1);
+    free_night_buffers(); // they may have become big
 }
 
 static void add_bloom(int bw, int bh, float bx, float by, float radius, float r, float g, float b)
@@ -635,17 +685,24 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
     v.forward = frame->forward;
     v.right = v3_normalize(v3_cross(v.forward, v3(0, 1, 0)));
     v.up = v3_cross(v.right, v.forward);
-    v.tan_x = t * aspect;
-    v.tan_y = t;
+    float whole = aspect * frame->part_height / frame->part_width; // shape of the whole picture
+    v.tan_x = t * whole * frame->part_width;
+    v.tan_y = t * frame->part_height;
+    v.mid_x = t * whole * frame->part_x;
+    v.mid_y = t * frame->part_y;
     v.width = width;
     v.height = height;
     vec3 f = v.forward, right = v.right, up = v.up, eye = v.eye;
     vec3 sun = mesh_sun_direction();
     vec3 sun_flat = v3_normalize(v3(sun.x, 0, sun.z));
     vec3 moon_dir = v3_normalize(v3(-sun.x * 0.6f + 0.3f, 0.42f, -sun.z * 0.6f - 0.4f));
+    int in_photo = scene3d_photo() != 0;
     int use_lamps = st->lamps > 0.01f || st->windows > 0.01f;
     float now = (float) (time_get_millis() % 10000000) * 0.001f + frame_clock;
-    int bw = (width >> BLOOM_SHIFT) + 1, bh = (height >> BLOOM_SHIFT) + 1;
+    const int bloom_shift = photo.bloom_shift;
+    const float bloom_step = (float) (1 << bloom_shift), finer = (float) photo.finer;
+    const float share_scale = 1.0f / (finer * finer); // more pixels show the same window
+    int bw = (width >> bloom_shift) + 1, bh = (height >> bloom_shift) + 1;
     memset(night.bloom, 0, sizeof(float) * 3 * bw * bh);
     int bloom_used = 0;
     make_tone_table();
@@ -658,7 +715,7 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
         night.column_t[col * 2] = (col & 1) ? 0.25f : 0.75f;
         cc[0] = lx0 < 0 ? 0 : lx0;
         cc[1] = lx0 + 1 >= lw ? lw - 1 : lx0 + 1;
-        float gx = (col + 0.5f) / (1 << BLOOM_SHIFT) - 0.5f;
+        float gx = (col + 0.5f) / bloom_step - 0.5f;
         int bx0 = (int) floorf(gx);
         night.column_t[col * 2 + 1] = gx - bx0;
         cc[2] = bx0 < 0 ? 0 : bx0;
@@ -746,10 +803,22 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
         }
         int count = cached_count;
         int scene_lights = count;
-        if (st->windows > 0.01f) {
+        if (st->windows > 0.01f && photo.remembered) {
+            for (int i = 0; i < photo.remembered && count < MAX_LIGHTS; i++) {
+                night.lights[count++] = photo.windows[i];
+            }
+        } else if (st->windows > 0.01f) {
             count = add_window_lights(st, &v, pixels, stride, x, y, depth, lw, lh, count, now);
+            if (photo.collect && count > scene_lights) {
+                free(photo.windows);
+                photo.windows = malloc(sizeof(scene3d_light) * (count - scene_lights));
+                if (photo.windows) {
+                    photo.remembered = count - scene_lights;
+                    memcpy(photo.windows, &night.lights[scene_lights], sizeof(scene3d_light) * photo.remembered);
+                }
+            }
         }
-        float focal = height * 0.5f / t;
+        float focal = height * 0.5f / v.tan_y;
         for (int li = 0; li < count; li++) {
             const scene3d_light *l = &night.lights[li];
             vec3 d = v3(l->x - eye.x, l->y - eye.y, l->z - eye.z);
@@ -762,8 +831,8 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
             float cx = 0, cy = 0;
             int on_screen = 0;
             if (dz > 0.05f) {
-                cx = width * 0.5f + v3_dot(d, right) / dz * focal;
-                cy = height * 0.5f - v3_dot(d, up) / dz * focal;
+                cx = width * 0.5f + (v3_dot(d, right) / dz - v.mid_x) * focal;
+                cy = height * 0.5f - (v3_dot(d, up) / dz - v.mid_y) * focal;
                 on_screen = cx >= 0 && cy >= 0 && cx < width && cy < height;
             }
             float pr = 1e9f; // reach on the picture, pixels
@@ -843,10 +912,10 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
                 float iw = 1.0f / dz;
                 if (depth[i] <= iw * 1.03f + 0.002f) {
                     float size = focal / dz;
-                    float halo = (l->kind == SCENE3D_LIGHT_FIRE ? 0.6f : 0.12f) * size + 1.5f;
-                    halo = halo > 40 ? 40 : halo;
+                    float halo = (l->kind == SCENE3D_LIGHT_FIRE ? 0.6f : 0.12f) * size + 1.5f * finer;
+                    halo = halo > 40 * finer ? 40 * finer : halo;
                     float k = 0.55f * flicker * st->lamps;
-                    add_bloom(bw, bh, cx / (1 << BLOOM_SHIFT), cy / (1 << BLOOM_SHIFT), halo / (1 << BLOOM_SHIFT),
+                    add_bloom(bw, bh, cx / bloom_step, cy / bloom_step, halo / bloom_step,
                         l->r * k, l->g * k, l->b * k);
                     bloom_used = 1;
                 }
@@ -859,7 +928,7 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
     if (marks) {
         for (int row = 0; row < height; row++) {
             const color_t *line = &pixels[(y + row) * stride + x];
-            float *bloom_row = &night.bloom[(row >> BLOOM_SHIFT) * bw * 3];
+            float *bloom_row = &night.bloom[(row >> bloom_shift) * bw * 3];
             for (int col = 0; col < width; col++) {
                 color_t c = line[col];
                 color_t mark = c & 0xff000000;
@@ -867,7 +936,7 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
                     continue;
                 }
                 int i = row * width + col;
-                float *bp = &bloom_row[(col >> BLOOM_SHIFT) * 3];
+                float *bp = &bloom_row[(col >> bloom_shift) * 3];
                 if (mark == R3D_ALPHA_WINDOW && depth[i] > 0) {
                     vec3 p = world_at(&v, col + 0.5f, row + 0.5f, depth[i]);
                     unsigned int h = window_hash((int) floorf(p.x * WINDOW_CELLS), (int) floorf(p.y * WINDOW_CELLS),
@@ -876,16 +945,16 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
                     if (b > 0) {
                         // fade far away so the city does not sparkle
                         float dist2 = (p.x - eye.x) * (p.x - eye.x) + (p.z - eye.z) * (p.z - eye.z);
-                        float share = 0.08f * b * (dist2 < 900 ? 1 : sqrtf(900 / dist2));
+                        float share = 0.08f * b * share_scale * (dist2 < 900 || in_photo ? 1 : sqrtf(900 / dist2));
                         bp[0] += share;
                         bp[1] += share * 0.55f;
                         bp[2] += share * 0.2f;
                         bloom_used = 1;
                     }
                 } else if (mark == R3D_ALPHA_FLAME) {
-                    bp[0] += (channel(c, 16) * 1.25f + 0.1f) * 0.1f;
-                    bp[1] += (channel(c, 8) * 1.1f + 0.05f) * 0.1f;
-                    bp[2] += channel(c, 0) * 0.09f;
+                    bp[0] += (channel(c, 16) * 1.25f + 0.1f) * 0.1f * share_scale;
+                    bp[1] += (channel(c, 8) * 1.1f + 0.05f) * 0.1f * share_scale;
+                    bp[2] += channel(c, 0) * 0.09f * share_scale;
                     bloom_used = 1;
                 }
             }
@@ -913,14 +982,14 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
         }
         // blown up to half size once, so that each pixel only looks up its own block
         for (int ly = 0; ly < lh; ly++) {
-            float gy = (ly * 2 + 1.0f) / (1 << BLOOM_SHIFT) - 0.5f;
+            float gy = (ly * 2 + 1.0f) / bloom_step - 0.5f;
             int by0 = (int) floorf(gy);
             float tby = gy - by0;
             by0 = by0 < 0 ? 0 : by0;
             int by1 = by0 + 1 >= bh ? bh - 1 : by0 + 1;
             for (int lx = 0; lx < lw; lx++) {
                 float *g = &night.glow[(ly * lw + lx) * 3];
-                float gx = (lx * 2 + 1.0f) / (1 << BLOOM_SHIFT) - 0.5f;
+                float gx = (lx * 2 + 1.0f) / bloom_step - 0.5f;
                 int bx0 = (int) floorf(gx);
                 float tbx = gx - bx0;
                 bx0 = bx0 < 0 ? 0 : bx0;
@@ -947,14 +1016,15 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
     float half_w = width * 0.5f, half_h = height * 0.5f;
     float *sky_rows[2] = { night.color, night.color + width * 3 }; // the sky of this row and the one above
     for (int row = 0; row < height; row++) {
-        float sy = (1.0f - 2.0f * (row + 0.5f) / height) * t;
+        float sy = v.mid_y + (1.0f - 2.0f * (row + 0.5f) / height) * v.tan_y;
         color_t *line = &pixels[(y + row) * stride + x];
         float *sky = sky_rows[row & 1], *sky_above = sky_rows[(row & 1) ^ 1];
         // where this row falls between the rows of the half size lighting and of the bloom
         int light_row = (row >> 1) * lw;
         float vy = (row - half_h) / half_h;
-        float vig_row = st->vignette * vy * vy * 0.5f;
-        float vig_x = st->vignette * 0.5f / (half_w * half_w);
+        float vignette = in_photo ? 0 : st->vignette; // photos keep their corners
+        float vig_row = vignette * vy * vy * 0.5f;
+        float vig_x = vignette * 0.5f / (half_w * half_w);
         for (int col = 0; col < width; col++) {
             int i = row * width + col;
             color_t c = line[col];
@@ -972,7 +1042,7 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
                     s_out[1] = sky_above[col * 3 + 1];
                     s_out[2] = sky_above[col * 3 + 2];
                 } else {
-                    float sx = (2.0f * (col + 0.5f) / width - 1.0f) * t * aspect;
+                    float sx = v.mid_x + (2.0f * (col + 0.5f) / width - 1.0f) * v.tan_x;
                     vec3 d = v3_normalize(v3(f.x + right.x * sx + up.x * sy, f.y + right.y * sx + up.y * sy,
                         f.z + right.z * sx + up.z * sy));
                     time_sky(st, d, moon_dir, sun_flat, s_out);
@@ -1039,8 +1109,6 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
     }
 }
 
-#define PHOTO_PAPER 0xe9dfc6
-
 void view3d_render(color_t *pixels, int stride, int x, int y, int width, int height,
     const camera3d *camera, camera3d_frame *frame_out)
 {
@@ -1050,11 +1118,14 @@ void view3d_render(color_t *pixels, int stride, int x, int y, int width, int hei
     scene3d_update();
     camera3d_frame frame;
     camera3d_compute(camera, (float) width / height, &frame);
+    // photos wait for the HD pictures they need, and are then drawn again with them
+    int more = scene3d_photo() ? 4 : 0;
+again:
     if (scene3d_photo() & SCENE3D_PHOTO_MAP_ONLY) {
         // the map alone, like a model on paper
         for (int row = 0; row < height; row++) {
             for (int col = 0; col < width; col++) {
-                pixels[(y + row) * stride + x + col] = ALPHA_OPAQUE | PHOTO_PAPER;
+                pixels[(y + row) * stride + x + col] = ALPHA_OPAQUE | photo.background;
             }
         }
     } else {
@@ -1082,7 +1153,11 @@ void view3d_render(color_t *pixels, int stride, int x, int y, int width, int hei
     scene3d_set_lamp_posts(lamp_posts, active.festive);
     scene3d_draw(frame.eye, frame.far_distance, 1);
     scene3d_set_night(0);
-    texture3d_update_hd();
+    if (!scene3d_photo()) {
+        texture3d_update_hd();
+    } else if (texture3d_finish_hd() && more-- > 0) {
+        goto again;
+    }
     if (active_on) {
         time_of_day_pass(pixels, stride, x, y, width, height, &frame);
     }

@@ -1194,6 +1194,62 @@ static void update_time_of_day(void)
     view3d_set_cycle((ticks + 0.5f) / (2 * 16 * 50.0f), festival_now());
 }
 
+void widget_city_3d_describe_photo(photo3d_request *request)
+{
+    int x, y, width, height, map_width, map_height;
+    city_view_get_viewport(&x, &y, &width, &height);
+    map_grid_size(&map_width, &map_height);
+    memset(request, 0, sizeof(photo3d_request));
+    float aspect = width > 0 && height > 0 ? (float) width / height : 1.5f;
+    request->aspect = aspect < 0.5f ? 0.5f : (aspect > 2.5f ? 2.5f : aspect);
+    request->festive = festival_now();
+    if (data.active && data.initialized) {
+        const camera3d *c = &data.camera;
+        request->yaw = c->yaw;
+        if (c->mode == CAMERA3D_STREET) {
+            // the houses around, more of them ahead
+            request->x = c->street_x + 3 * cosf(c->yaw);
+            request->z = c->street_z + 3 * sinf(c->yaw);
+            request->tiles_across = aspect < 1 ? 9 : 15;
+        } else {
+            request->x = c->target_x;
+            request->z = c->target_z;
+            // as wide as what is seen around the middle of the view; a tile is 1.41 wide from corner to corner
+            float fov = data.frame_valid ? data.frame.fov_y : 0.87f;
+            request->tiles_across = 2 * c->distance * tanf(fov / 2) * aspect / 1.41421356f;
+        }
+    } else {
+        int tile_x = map_width / 2, tile_y = map_height / 2;
+        center_tile_of_2d_view(&tile_x, &tile_y);
+        request->x = tile_x + 0.5f;
+        request->z = tile_y + 0.5f;
+        request->yaw = yaw_for_orientation();
+        request->tiles_across = width / 60.0f * 100 / city_view_get_scale();
+    }
+    float most = (map_width + map_height) / 2.0f;
+    request->tiles_across = request->tiles_across < 4 ? 4 : (request->tiles_across > most ? most : request->tiles_across);
+}
+
+void widget_city_3d_prepare_photo(void)
+{
+    if (!data.active) {
+        texture3d_set_art_enabled(1);
+        apply_settings();
+    }
+    texture3d_set_hd_enabled(config_get(CONFIG_UI_3D_LOOK) != 0); // the finest there is of the art
+    scene3d_set_overlay(0); // the city itself, whatever the overlay on the screen
+    scene3d_update();
+}
+
+void widget_city_3d_finish_photo(void)
+{
+    apply_settings();
+    if (!data.active) {
+        scene3d_free();
+        r3d_free();
+    }
+}
+
 void widget_city_3d_draw(void)
 {
     if (!data.active) {

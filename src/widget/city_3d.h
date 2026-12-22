@@ -9,6 +9,7 @@
 
 #include "input/hotkey.h"
 #include "input/mouse.h"
+#include "render3d/photo.h"
 
 int widget_city_3d_is_active(void);
 void widget_city_3d_set_active(int active);
@@ -46,6 +47,13 @@ void widget_city_3d_handle_input(const mouse *m, const hotkeys *h);
  */
 void widget_city_3d_capture_clicks(int capture);
 int widget_city_3d_consume_click(int *grid_offset);
+
+/** Fills in a photo of the part of the city that is in view, in 3D or on the 2D map */
+void widget_city_3d_describe_photo(photo3d_request *request);
+/** Gets the 3D city ready for a photo, also when the 2D map is in use */
+void widget_city_3d_prepare_photo(void);
+/** After a photo */
+void widget_city_3d_finish_photo(void);
 
 /** Turns the camera by 45 degrees: direction 1 = clockwise, -1 = counter-clockwise */
 void widget_city_3d_rotate(int direction);

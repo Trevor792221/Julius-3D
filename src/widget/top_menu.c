@@ -26,6 +26,7 @@
 #include "window/main_menu.h"
 #include "window/message_dialog.h"
 #include "window/mission_briefing.h"
+#include "window/photo_options.h"
 #include "window/popup_dialog.h"
 #include "window/sound_options.h"
 #include "window/speed_options.h"
@@ -53,11 +54,18 @@ static void menu_options_autosave(int param);
 static void menu_options_trainer(int param);
 static void clear_state(void);
 static void menu_options_3d(int param);
+static void menu_options_photo(int param);
 
 static void menu_options_3d(int param)
 {
     clear_state();
     window_graphics_options_show(window_city_return);
+}
+
+static void menu_options_photo(int param)
+{
+    clear_state();
+    window_photo_options_show(window_city_return);
 }
 
 static void menu_help_help(int param);
@@ -84,6 +92,7 @@ static menu_item menu_options[] = {
     {19, 51, menu_options_autosave, 0},
     {2, 1, menu_options_trainer, 0, 0, "Trainer / mod menu (F11)"},
     {2, 1, menu_options_3d, 0, 0, "Graphics settings"},
+    {2, 1, menu_options_photo, 0, 0, "Screenshots"},
 };
 
 static menu_item menu_help[] = {
@@ -110,7 +119,7 @@ static menu_item menu_advisors[] = {
 
 static menu_bar_item menu[] = {
     {1, menu_file, 6},
-    {2, menu_options, 7},
+    {2, menu_options, 8},
     {3, menu_help, 4},
     {4, menu_advisors, 12},
 };

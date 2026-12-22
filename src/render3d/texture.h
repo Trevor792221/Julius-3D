@@ -94,8 +94,8 @@ int texture3d_hd_enabled(void);
 /** Once a frame, after drawing: starts HD versions that are wanted and puts finished ones in place */
 void texture3d_update_hd(void);
 
-/** Makes every HD version that was wanted now, and waits for those being made (for testing) */
-void texture3d_finish_hd(void);
+/** Makes every HD version that was wanted now, and waits for them (for photos and testing). Returns how many */
+int texture3d_finish_hd(void);
 
 /** Memory used by HD versions, in pixels (for testing) */
 int texture3d_hd_pixels_in_use(void);

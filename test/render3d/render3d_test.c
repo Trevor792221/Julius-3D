@@ -21,6 +21,7 @@
 #include "map/grid.h"
 #include "render3d/camera.h"
 #include "render3d/models.h"
+#include "render3d/photo.h"
 #include "render3d/raster.h"
 #include "render3d/remaster.h"
 #include "render3d/scene.h"
@@ -407,6 +408,7 @@ static void check_aqueducts(void)
     mesh m;
     mesh_init(&m);
     int holes = 0;
+    // looking down on the top of every shape: there is stone or water all along its channel
     for (int connections = 0; connections < 16; connections++) {
         mesh_clear(&m);
         model_aqueduct(&m, connections, 1, 1.0f);
@@ -437,6 +439,110 @@ static void check_aqueducts(void)
     }
     mesh_free(&m);
     CHECK(!holes, "aqueducts of every shape have no holes in their channel (%d)", holes);
+    // where it arrives at a reservoir, it reaches over the rim to the pool; a road below is left free
+    int bad = 0;
+    for (int d = 0; d < 4; d++) {
+        for (int over_road = 0; over_road < 2; over_road++) {
+            mesh_clear(&m);
+            model_aqueduct(&m, 1 << d | 1 << ((d + 2) & 3) | 1 << (d + MODEL_RESERVOIR_SHIFT) | (over_road ? MODEL_OVER_ROAD : 0),
+                1, 1.0f);
+            float reach = 0;
+            int in_the_way = 0;
+            for (int i = 0; i < m.count; i++) {
+                const r3d_vertex *v = &m.v[i];
+                float along = d & 1 ? v->x : v->z;
+                float past = d == 1 || d == 2 ? along - 1 : -along;
+                reach = v->y > 0.9f && past > reach ? past : reach;
+                in_the_way += v->y < 0.35f && along > 0.1f && along < 0.9f;
+            }
+            bad += reach < MODEL_RESERVOIR_INLET || (in_the_way > 0) == over_road;
+        }
+    }
+    mesh_free(&m);
+    CHECK(!bad, "aqueducts reach into reservoirs and leave the road below free (%d wrong)", bad);
+}
+
+typedef struct {
+    uint8_t *pixels;
+    size_t size, used;
+    FILE *file;
+} photo_buffer;
+
+static int keep_rows(void *user, const uint8_t *rows, int count)
+{
+    photo_buffer *b = user;
+    size_t bytes = b->size * count; // size = bytes in a row
+    if (b->file) {
+        return fwrite(rows, 1, bytes, b->file) == bytes;
+    }
+    memcpy(b->pixels + b->used, rows, bytes);
+    b->used += bytes;
+    return 1;
+}
+
+static int take_photo(const photo3d_request *request, photo_buffer *b)
+{
+    int ok = photo3d_start(request, keep_rows, b);
+    while (ok && photo3d_step() == PHOTO3D_RUNNING) {
+        ok = photo3d_progress() < 100;
+    }
+    ok = ok && photo3d_step() == PHOTO3D_DONE && photo3d_progress() == 100;
+    photo3d_stop();
+    return ok;
+}
+
+static void take_photo_file(const photo3d_request *request, const char *filename)
+{
+    int width, height;
+    photo3d_size(request, &width, &height);
+    photo_buffer b = { .size = (size_t) width * 3, .file = fopen(filename, "wb") };
+    if (b.file) {
+        fprintf(b.file, "P6\n%d %d\n255\n", width, height);
+        CHECK(take_photo(request, &b), "photo of %d x %d", width, height);
+        fclose(b.file);
+    }
+}
+
+/** Photos drawn in small parts are the same as those drawn in one go: no seams, by day or by night */
+static void check_photo(float x, float z)
+{
+    for (int kind = 0; kind < 4; kind++) {
+        photo3d_request request = { .x = x, .z = z, .yaw = 0.3f, .tiles_across = 14, .aspect = 1.5f, .scale = 60,
+            .night = kind == 1, .festive = kind == 1, .map_only = kind >= 2, .background = 0x123456, .transparent = kind == 3 };
+        if (kind >= 2) {
+            request.scale = 6;
+        }
+        int width, height, bytes = kind == 3 ? 4 : 3;
+        photo3d_size(&request, &width, &height);
+        photo_buffer whole = { .size = (size_t) width * bytes }, parts = { .size = (size_t) width * bytes };
+        whole.pixels = malloc(whole.size * height);
+        parts.pixels = malloc(parts.size * height);
+        photo3d_set_part_size(width, height);
+        int ok = take_photo(&request, &whole);
+        photo3d_set_part_size(256, 128);
+        ok = take_photo(&request, &parts) && ok;
+        photo3d_set_part_size(0, 0);
+        int different = 0;
+        for (size_t i = 0; ok && i < whole.size * height; i++) {
+            different += abs(whole.pixels[i] - parts.pixels[i]) > 10;
+        }
+        float share = 100.0f * different / (whole.size * height);
+        CHECK(ok && share < 0.2f, "photo %d of %d x %d in parts is the same as in one (%.3f%% differs)", kind, width, height, (double) share);
+        if (kind >= 2) {
+            const uint8_t *corner = whole.pixels;
+            // the map fits: there is background along all four edges
+            int cut = 0;
+            for (int i = 0; i < width * height; i++) {
+                int at_edge = i < width || i >= width * (height - 1) || i % width == 0 || i % width == width - 1;
+                cut += at_edge && memcmp(&corner[i * bytes], corner, bytes);
+            }
+            CHECK(!cut, "the whole map is on the photo (%d pixels at the edge)", cut);
+            CHECK(kind == 3 ? corner[3] == 0 : corner[0] == 0x12 && corner[1] == 0x34 && corner[2] == 0x56,
+                "the map alone has its own background");
+        }
+        free(whole.pixels);
+        free(parts.pixels);
+    }
 }
 
 /** Every picture of rubble has a model that stands up from the ground and stays on its tile */
@@ -651,20 +757,32 @@ static void test_save(const char *file, const char *dir, int width, int height)
         }
         printf("  ruins at %d,%d\n", px, py);
     }
-    if (getenv("RENDER3D_PHOTO")) {
-        // isometric photos: <x>,<y>,<tiles across>[,1 for the map alone], as the 2D game looks at the city. For looking at
-        float px = cx, pz = cz, across = 40;
-        int alone = 0;
-        sscanf(getenv("RENDER3D_PHOTO"), "%f,%f,%f,%d", &px, &pz, &across, &alone);
-        camera3d_init(&camera, px, pz, (float) (-3 * M_PI / 4));
-        camera.distance = 3000;
-        camera.orbit_pitch = (float) (M_PI / 6);
-        camera3d_set_orbit_fov(2 * atanf(across * 1.41421356f / 2 * height / width / camera.distance));
-        scene3d_set_photo(SCENE3D_PHOTO_DETAIL | (alone ? SCENE3D_PHOTO_MAP_ONLY : 0));
-        snprintf(name, sizeof(name), "%s-photo", stem);
+    if (getenv("RENDER3D_LOOK")) {
+        // one picture from <x>,<y>,<yaw in degrees>,<distance>,<pitch in degrees>: for looking at
+        float at[5] = { cx, cz, -135, 8, 35 };
+        sscanf(getenv("RENDER3D_LOOK"), "%f,%f,%f,%f,%f", &at[0], &at[1], &at[2], &at[3], &at[4]);
+        camera3d_init(&camera, at[0], at[1], at[2] * (float) M_PI / 180);
+        camera.distance = at[3];
+        camera.orbit_pitch = at[4] * (float) M_PI / 180;
+        camera3d_clamp(&camera, map_width, map_height);
+        snprintf(name, sizeof(name), "%s-look", stem);
         render(dir, name, &camera, pixels, width, height, &fraction);
-        scene3d_set_photo(0);
-        camera3d_set_orbit_fov(0);
+        texture3d_finish_hd();
+        render(dir, name, &camera, pixels, width, height, &fraction);
+        free(pixels);
+        return;
+    }
+    if (getenv("RENDER3D_PHOTO")) {
+        // photos as the game saves them: <x>,<y>,<tiles across>[,1 for the map alone[,pixels to a tile]]. For looking at
+        photo3d_request request = { .x = cx, .z = cz, .yaw = (float) (-3 * M_PI / 4), .tiles_across = 24, .aspect = 1.6f,
+            .background = 0xe9dfc6, .night = getenv("RENDER3D_PHASE") != 0 };
+        sscanf(getenv("RENDER3D_PHOTO"), "%f,%f,%f,%d,%f", &request.x, &request.z, &request.tiles_across, &request.map_only,
+            &request.scale);
+        if (request.map_only) {
+            photo3d_size(&request, &width, &height);
+        }
+        snprintf(name, sizeof(name), "%s/%s-photo.ppm", dir, stem);
+        take_photo_file(&request, name);
         free(pixels);
         return;
     }
@@ -820,6 +938,7 @@ static void test_save(const char *file, const char *dir, int width, int height)
     check_moving_parts();
     check_aqueducts();
     check_rubble();
+    check_photo(cx, cz);
     if (getenv("RENDER3D_TRIANGLES")) {
         list_triangles();
     }

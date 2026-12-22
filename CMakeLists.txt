@@ -224,6 +224,7 @@ set(PLATFORM_FILES
     ${PROJECT_SOURCE_DIR}/src/platform/prefs.c
     ${PROJECT_SOURCE_DIR}/src/platform/screen.c
     ${PROJECT_SOURCE_DIR}/src/platform/sound_device.c
+    ${PROJECT_SOURCE_DIR}/src/platform/gallery.c
     ${PROJECT_SOURCE_DIR}/src/platform/task.c
     ${PROJECT_SOURCE_DIR}/src/platform/touch.c
     ${PROJECT_SOURCE_DIR}/src/platform/version.c
@@ -481,6 +482,7 @@ set(GRAPHICS_FILES
     ${PROJECT_SOURCE_DIR}/src/graphics/panel.c
     ${PROJECT_SOURCE_DIR}/src/graphics/rich_text.c
     ${PROJECT_SOURCE_DIR}/src/graphics/screen.c
+    ${PROJECT_SOURCE_DIR}/src/graphics/png_file.c
     ${PROJECT_SOURCE_DIR}/src/graphics/screenshot.c
     ${PROJECT_SOURCE_DIR}/src/graphics/scrollbar.c
     ${PROJECT_SOURCE_DIR}/src/graphics/text.c
@@ -506,6 +508,7 @@ set(RENDER3D_FILES
     ${PROJECT_SOURCE_DIR}/src/render3d/models_person.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_religion.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_services.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/photo.c
     ${PROJECT_SOURCE_DIR}/src/render3d/raster.c
     ${PROJECT_SOURCE_DIR}/src/render3d/remaster.c
     ${PROJECT_SOURCE_DIR}/src/render3d/scene.c
@@ -600,6 +603,7 @@ set(WINDOW_FILES
     ${PROJECT_SOURCE_DIR}/src/window/difficulty_options.c
     ${PROJECT_SOURCE_DIR}/src/window/display_options.c
     ${PROJECT_SOURCE_DIR}/src/window/graphics_options.c
+    ${PROJECT_SOURCE_DIR}/src/window/photo_options.c
     ${PROJECT_SOURCE_DIR}/src/window/donate_to_city.c
     ${PROJECT_SOURCE_DIR}/src/window/empire.c
     ${PROJECT_SOURCE_DIR}/src/window/file_dialog.c

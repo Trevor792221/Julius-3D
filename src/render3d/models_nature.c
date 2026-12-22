@@ -1565,7 +1565,7 @@ static void aq_brackets(mesh *m, int axis, float u0, float u1, int count, float 
     int old = mesh_set_detail(m, 1);
     for (int i = 0; i < count * 2; i++) {
         float u = u0 + (u1 - u0) * ((i >> 1) + 0.5f) / count, s = i & 1 ? 1.0f : -1.0f;
-        lbox(m, axis, u - 0.022f, u + 0.022f, top - 0.24f, top - 0.125f, s > 0 ? AQ_HALF : -AQ_HALF - 0.035f,
+        lbox(m, axis, u - 0.022f, u + 0.022f, top - 0.165f, top - 0.125f, s > 0 ? AQ_HALF : -AQ_HALF - 0.035f,
             s > 0 ? AQ_HALF + 0.035f : -AQ_HALF, 1 | 2 | 4 | 8 | BF_BOTTOM, AQ_TOP, AQ_DARK);
     }
     mesh_set_detail(m, old);
@@ -1580,8 +1580,30 @@ static void aq_cap(mesh *m, int axis, float u, float dir, float top, float water
     lquad(m, axis, u, water_y, -AQ_HALF, u, water_y, -AQ_CHANNEL, u, top, -AQ_CHANNEL, u, top, -AQ_HALF, n, AQ_COLOR);
 }
 
+/** The channel goes on over the rim of the reservoir on side d, and the water runs into the pool */
+static void aq_inlet(mesh *m, int d, float top, float water_y, color_t water, int has_water)
+{
+    int axis = d == 0 || d == 2, positive = d == 1 || d == 2;
+    float dir = positive ? 1.0f : -1.0f, edge = positive ? 1.0f : 0.0f, end = edge + dir * MODEL_RESERVOIR_INLET;
+    float u0 = positive ? edge : end, u1 = positive ? end : edge;
+    aq_channel(m, axis, u0, u1, top, water_y, water);
+    lbox(m, axis, u0, u1, MODEL_RESERVOIR_RIM - 0.05f, top, -AQ_HALF, AQ_HALF, 4 | 8, AQ_COLOR, AQ_TOP);
+    aq_cap(m, axis, end, dir, top, water_y);
+    if (has_water) {
+        const float drop = MODEL_RESERVOIR_WATER - 0.01f;
+        float lip = end + dir * 0.03f, foot = end + dir * 0.06f;
+        color_t foam = PATTERN_COLOR(PATTERN_WATER, 0x86a4e4);
+        lquad(m, axis, end, water_y, -AQ_CHANNEL, end, water_y, AQ_CHANNEL, lip, water_y - 0.015f, AQ_CHANNEL,
+            lip, water_y - 0.015f, -AQ_CHANNEL, v3(0, 1, 0), water);
+        lquad(m, axis, lip, water_y - 0.015f, -AQ_CHANNEL, lip, water_y - 0.015f, AQ_CHANNEL, foot, drop, AQ_CHANNEL,
+            foot, drop, -AQ_CHANNEL, v3(dir * 0.9f, 0.4f, 0), foam);
+    }
+}
+
 void model_aqueduct(mesh *out, int connections, int has_water, float height)
 {
+    int over_road = connections & MODEL_OVER_ROAD, reservoirs = connections >> MODEL_RESERVOIR_SHIFT & 15;
+    connections &= 15;
     float top = height;
     float water_y = has_water ? top - 0.03f : top - 0.07f;
     color_t water = has_water ? AQ_WATER : AQ_DARK;
@@ -1589,18 +1611,24 @@ void model_aqueduct(mesh *out, int connections, int has_water, float height)
     if (crown < 0.12f) {
         crown = 0.12f;
     }
+    for (int d = 0; d < 4; d++) {
+        if (reservoirs & (1 << d)) {
+            aq_inlet(out, d, top, water_y, water, has_water);
+        }
+    }
     int ew = MODEL_CONNECT_EAST | MODEL_CONNECT_WEST, ns = MODEL_CONNECT_NORTH | MODEL_CONNECT_SOUTH;
     int straight = (connections & ew) == 0 || (connections & ns) == 0;
     if (straight) {
-        // a run of two arches across the tile
+        // a run of two arches across the tile, or a single wide one that leaves the road free
         int axis = (connections & ns) != 0;
         int cap0 = axis ? !(connections & MODEL_CONNECT_NORTH) : !(connections & MODEL_CONNECT_WEST);
         int cap1 = axis ? !(connections & MODEL_CONNECT_SOUTH) : !(connections & MODEL_CONNECT_EAST);
-        for (int bay = 0; bay < 2; bay++) {
-            float pl = bay * 0.5f, pr = pl + 0.5f;
+        int bays = over_road ? 1 : 2;
+        for (int bay = 0; bay < bays; bay++) {
+            float pl = (float) bay / bays, pr = (float) (bay + 1) / bays;
             // a solid abutment where the aqueduct ends
-            float wl = (bay == 0 && cap0) ? 0.13f : AQ_PIER, wr = (bay == 1 && cap1) ? 0.13f : AQ_PIER;
-            float r = (0.5f - wl - wr) / 2;
+            float wl = (bay == 0 && cap0) ? 0.13f : AQ_PIER, wr = (bay == bays - 1 && cap1) ? 0.13f : AQ_PIER;
+            float r = (pr - pl - wl - wr) / 2;
             if (r > crown - 0.05f) {
                 float extra = r - (crown - 0.05f);
                 r -= extra;
@@ -1608,9 +1636,9 @@ void model_aqueduct(mesh *out, int connections, int has_water, float height)
                 wr += extra;
             }
             float spring = crown - r;
-            arch_bay(out, axis, pl, pr, wl, wr, spring, top, AQ_HALF, 6, 0, AQ_COLOR, AQ_DARK);
+            arch_bay(out, axis, pl, pr, wl, wr, spring, top, AQ_HALF, over_road ? 10 : 6, 0, AQ_COLOR, AQ_DARK);
             int old = mesh_set_detail(out, 1);
-            arch_ring(out, axis, pl + wl, pr - wr, spring, AQ_HALF, 5, 0.006f, AQ_TOP);
+            arch_ring(out, axis, pl + wl, pr - wr, spring, AQ_HALF, over_road ? 11 : 5, 0.006f, AQ_TOP);
             mesh_set_detail(out, old);
         }
         aq_channel(out, axis, 0, 1, top, water_y, water);
@@ -1624,7 +1652,7 @@ void model_aqueduct(mesh *out, int connections, int has_water, float height)
         }
         // pier footings
         int old = mesh_set_detail(out, 1);
-        for (int p = 0; p < 3; p++) {
+        for (int p = 0; p < 3; p += over_road ? 2 : 1) {
             float u = p * 0.5f;
             float pw = (p == 0 && cap0) || (p == 2 && cap1) ? 0.13f : AQ_PIER;
             float u0 = fmaxf(0, u - pw - 0.015f), u1 = fminf(1, u + pw + 0.015f);

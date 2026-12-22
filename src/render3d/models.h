@@ -22,8 +22,18 @@ enum {
     MODEL_CONNECT_NORTH = 1, // y - 1
     MODEL_CONNECT_EAST = 2,  // x + 1
     MODEL_CONNECT_SOUTH = 4, // y + 1
-    MODEL_CONNECT_WEST = 8   // x - 1
+    MODEL_CONNECT_WEST = 8,  // x - 1
+    // aqueducts only: which of the connections above lead to a reservoir (the same bits, shifted)
+    MODEL_RESERVOIR_SHIFT = 4,
+    // aqueducts only: a road passes underneath
+    MODEL_OVER_ROAD = 256
 };
+
+/** The rim of a reservoir and the water in it, which an aqueduct that arrives there runs over and into */
+#define MODEL_RESERVOIR_RIM 0.95f
+#define MODEL_RESERVOIR_WATER 0.895f
+/** How far the rim's inner side is from the edge of the reservoir's land, in the middle of a side */
+#define MODEL_RESERVOIR_INLET 0.3f
 
 /** Return values of model_building() */
 enum {

@@ -1005,20 +1005,43 @@ static int connects_wall(int x, int y)
     return 0;
 }
 
-static int connects_aqueduct(int x, int y)
+/** What the aqueduct on a tile joins, by the rules of the game: a reservoir only in the middle of its side */
+static int aqueduct_connections(int x, int y)
 {
-    if (!inside(x, y)) {
-        return 0;
+    static const int DX[4] = { 0, 1, 0, -1 };
+    static const int DY[4] = { -1, 0, 1, 0 };
+    int over_road = map_terrain_is(offset_of(x, y), TERRAIN_ROAD);
+    int found = 0, road = 0;
+    for (int d = 0; d < 4; d++) {
+        int nx = x + DX[d], ny = y + DY[d];
+        if (!inside(nx, ny)) {
+            continue;
+        }
+        int grid_offset = offset_of(nx, ny);
+        if (map_terrain_is(grid_offset, TERRAIN_AQUEDUCT)) {
+            // two that both cross a road run side by side
+            if (!over_road || !map_terrain_is(grid_offset, TERRAIN_ROAD)) {
+                found |= 1 << d;
+            }
+        } else if (map_terrain_is(grid_offset, TERRAIN_BUILDING)) {
+            building *b = building_get(map_building_at(grid_offset));
+            if (b->type == BUILDING_RESERVOIR && (d & 1 ? ny - b->y == 1 : nx - b->x == 1)) {
+                found |= (1 << d) | (1 << (d + MODEL_RESERVOIR_SHIFT));
+            }
+        }
+        if (map_terrain_is(grid_offset, TERRAIN_ROAD)) {
+            road |= 1 << d;
+        }
     }
-    int grid_offset = offset_of(x, y);
-    if (map_terrain_is(grid_offset, TERRAIN_AQUEDUCT)) {
-        return 1;
+    if (over_road) {
+        const int NS = MODEL_CONNECT_NORTH | MODEL_CONNECT_SOUTH, EW = MODEL_CONNECT_EAST | MODEL_CONNECT_WEST;
+        found |= MODEL_OVER_ROAD;
+        if (!(found & 15)) {
+            // on its own: across the road
+            found |= road & EW && !(road & NS) ? NS : EW;
+        }
     }
-    if (map_terrain_is(grid_offset, TERRAIN_BUILDING)) {
-        building *b = building_get(map_building_at(grid_offset));
-        return b->type == BUILDING_RESERVOIR;
-    }
-    return 0;
+    return found;
 }
 
 static int connections(int x, int y, int (*test)(int, int))
@@ -1162,7 +1185,7 @@ static void add_tile_features(chunk *c, int x, int y)
         fit = 0;
     } else if (terrain & TERRAIN_AQUEDUCT) {
         int has_water = map_aqueduct_at(grid_offset) > 0;
-        model_aqueduct(m, connections(x, y, connects_aqueduct), has_water, 1.0f);
+        model_aqueduct(m, aqueduct_connections(x, y), has_water, 1.0f);
         feature_top = 1.0f;
         fit = 0;
     } else if (terrain & TERRAIN_TREE) {

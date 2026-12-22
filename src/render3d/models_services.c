@@ -1120,13 +1120,14 @@ static void native_crops(mesh *m, unsigned int seed)
 // Water supply
 
 /**
- * Reservoir as the game draws it: a round drum of rough yellow stone on a broad foot, a ring of
+ * Reservoir as the game draws it: a round drum of rough yellow stone on a broad foot, a square block
+ * in the middle of each side where an aqueduct can arrive, a ring of
  * deep arches between buttresses below, a banded upper wall, and a parapet with dark stone knobs
  * round the open water at the top.
  */
 static void reservoir(mesh *m, unsigned int seed)
 {
-    const float cx = 1.5f, cz = 1.5f, r = 1.36f, top = 0.95f;
+    const float cx = 1.5f, cz = 1.5f, r = 1.36f, top = MODEL_RESERVOIR_RIM - 0.08f;
     color_t stone = color_vary(0xb4aa78, seed, 0.03f);
     color_t dark = color_scale(stone, 0.7f);
     color_t light = color_scale(stone, 1.1f);
@@ -1161,8 +1162,24 @@ static void reservoir(mesh *m, unsigned int seed)
     float wr[] = { r - 0.14f, r - 0.14f };
     float wh[] = { 0, 0.2f };
     shape_lathe(m, cx, top - 0.2f, cz, wr, wh, 2, 28, color_scale(stone, 0.75f), 0);
-    for (int i = 0; i < 10; i++) {
-        float a = 2 * PI_F * i / 10 + 0.3f;
+    // the blocks of the inlets, from the edge of the land to the inner side of the rim
+    for (int i = 0; i < 4; i++) {
+        const float half = 0.2f, near = 0.003f, far = MODEL_RESERVOIR_INLET, base = half + 0.03f;
+        const float lo = cx - half, hi = cx + half, blo = cx - base, bhi = cx + base;
+        color_t rough = PATTERN_COLOR(PATTERN_MASONRY, color_scale(stone, 1.04f));
+        if (i & 1) {
+            float x0 = i == 1 ? 3 - far : near, x1 = i == 1 ? 3 - near : far;
+            mesh_box(m, x0, 0, lo, x1, MODEL_RESERVOIR_RIM, hi, rough, light);
+            mesh_box(m, x0, 0, blo, x1, 0.14f, bhi, dark, light);
+        } else {
+            float z0 = i == 2 ? 3 - far : near, z1 = i == 2 ? 3 - near : far;
+            mesh_box(m, lo, 0, z0, hi, MODEL_RESERVOIR_RIM, z1, rough, light);
+            mesh_box(m, blo, 0, z0, bhi, 0.14f, z1, dark, light);
+        }
+    }
+    // three iron knobs between each two inlets
+    for (int i = 0; i < 12; i++) {
+        float a = PI_F / 4 + PI_F / 2 * (i / 3) + 0.4f * (i % 3 - 1);
         mesh_blob(m, cx + cosf(a) * (r - 0.06f), top + 0.12f, cz + sinf(a) * (r - 0.06f), 0.06f, 0.05f, 0.06f,
             0x46464e);
     }
@@ -1604,7 +1621,7 @@ void models_services_moving(mesh *out, const building *b, int state, float t)
             break;
         case BUILDING_RESERVOIR:
             if (working) {
-                models_pool(out, 1.5f, 0.98f, 1.5f, 1.235f, 11, 36, t, 0x3c5ab0, 0x5878cc);
+                models_pool(out, 1.5f, MODEL_RESERVOIR_WATER, 1.5f, 1.235f, 11, 36, t, 0x3c5ab0, 0x5878cc);
             }
             break;
         case BUILDING_FOUNTAIN:

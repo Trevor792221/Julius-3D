@@ -36,6 +36,20 @@ void view3d_set_time(int time);
 void view3d_set_cycle(float phase, int festive);
 int view3d_time(void);
 
+/**
+ * For photos (see photo.h), with scene3d_set_photo(): the colour around the map when it is shown alone, and how
+ * many times finer the picture is than the screen, so that the glow of lamps keeps its size.
+ */
+void view3d_set_photo(color_t background, int finer);
+
+/**
+ * For photos of the night made in parts: while `collect` is set, a picture of the whole remembers the lit windows
+ * it shows, and the parts drawn after that all use those for the light in the streets.
+ */
+void view3d_photo_windows(int collect);
+/** Back to the screen: forgets the above and frees the memory */
+void view3d_photo_end(void);
+
 /** Moves the clock of the flickering flames on (for tests) */
 void view3d_add_seconds(float seconds);
 

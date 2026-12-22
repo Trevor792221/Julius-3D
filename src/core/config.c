@@ -33,6 +33,7 @@ static const char *ini_keys[] = {
     "ui_3d_day_night",
     "ui_3d_look",
     "ui_3d_quality",
+    "ui_3d_photo_background",
 };
 
 static const char *ini_string_keys[] = {

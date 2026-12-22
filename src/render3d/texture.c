@@ -873,7 +873,7 @@ static void wait_for_jobs(void)
     }
 }
 
-static void update_hd(int all_now)
+static int update_hd(int all_now)
 {
     data.frame++;
     for (int i = 0; i < MAX_HD_JOBS; i++) {
@@ -884,8 +884,9 @@ static void update_hd(int all_now)
         }
     }
     if (!data.table) {
-        return;
+        return 0;
     }
+    int started = 0;
     int may_start = data.hd_enabled && data.art_enabled;
     for (int i = 0; i < TABLE_SIZE; i++) {
         entry *e = &data.table[i];
@@ -894,16 +895,22 @@ static void update_hd(int all_now)
         }
         e->texture.hd_wanted = 0;
         e->hd_used = data.frame;
-        if (e->hd == HD_NONE && may_start && e->texture.pixels && !start_job(e)) {
-            if (all_now) {
-                wait_for_jobs();
-                start_job(e);
-            } else {
-                may_start = 0; // all threads are busy: the rest wait for the next frame
+        if (e->hd == HD_NONE && may_start && e->texture.pixels) {
+            started++;
+            if (!start_job(e)) {
+                if (all_now) {
+                    wait_for_jobs();
+                    start_job(e);
+                } else {
+                    may_start = 0; // all threads are busy: the rest wait for the next frame
+                }
             }
+        } else if (e->hd == HD_MAKING) {
+            started++;
         }
     }
     make_room();
+    return started;
 }
 
 void texture3d_update_hd(void)
@@ -911,8 +918,9 @@ void texture3d_update_hd(void)
     update_hd(0);
 }
 
-void texture3d_finish_hd(void)
+int texture3d_finish_hd(void)
 {
-    update_hd(1);
+    int started = update_hd(1);
     wait_for_jobs();
+    return started;
 }

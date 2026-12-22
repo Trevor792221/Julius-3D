@@ -12,6 +12,12 @@ int android_set_base_path(const char *path);
 int android_get_directory_contents(const char *dir, int type, const char *extension, int (*callback)(const char *));
 int android_remove_file(const char *filename);
 
+/** Starts a new picture in the device's gallery; returns its file descriptor or 0 */
+int android_gallery_open(const char *filename);
+/** Shows the picture in the gallery, or removes it; returns whether it is there now */
+int android_gallery_finish(int keep);
+void android_gallery_share(void);
+
 #define PLATFORM_USE_VIRTUAL_KEYBOARD
 void platform_show_virtual_keyboard(void);
 void platform_hide_virtual_keyboard(void);
