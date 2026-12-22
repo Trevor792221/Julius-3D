@@ -1,6 +1,7 @@
 // Theaters, amphitheaters, colosseum, hippodrome and the schools of performers
 
 #include "models_internal.h"
+#include "models_arcades.h"
 #include "models_person.h"
 
 enum { COL_TUSCAN, COL_IONIC, COL_CORINTHIAN };
@@ -252,35 +253,6 @@ static void oval_band(mesh *m, oval o, float a0, float a1, int segs, float y, fl
     }
 }
 
-/** Storeys of arcades around an oval from angle a0 to a1; returns the top */
-static float oval_arcades(mesh *m, oval o, float a0, float a1, int segs, int storeys, float storey_h, float y0,
-    color_t wall, int pilasters)
-{
-    for (int i = 0; i < segs; i++) {
-        float b0 = a0 + (a1 - a0) * i / segs, b1 = a0 + (a1 - a0) * (i + 1) / segs;
-        vec3 p0 = oval_pt(o, b0, 0, 0), p1 = oval_pt(o, b1, 0, 0);
-        vec3 n = seg_normal(p0, p1);
-        for (int s = 0; s < storeys; s++) {
-            float y = y0 + storey_h * s;
-            bay(m, p0, p1, n, y, storey_h, s == 0 ? 0.58f : 0.52f, s == 0 ? 0.5f : 0.42f, wall,
-                s == 0 ? ARCH_DARK : color_scale(ARCH_DARK, 1.4f));
-        }
-        if (pilasters) {
-            int old = mesh_set_detail(m, 1);
-            vec3 q = oval_pt(o, b0, 0.012f, 0);
-            for (int s = 0; s < storeys; s++) {
-                float y = y0 + storey_h * s;
-                beam(m, v3(q.x, y, q.z), v3(q.x, y + storey_h * 0.92f, q.z), 0.016f, color_scale(wall, 0.95f));
-            }
-            mesh_set_detail(m, old);
-        }
-    }
-    for (int s = 1; s <= storeys; s++) {
-        oval_band(m, o, a0, a1, segs, y0 + storey_h * s - 0.025f, 0.025f, 0.018f, color_scale(wall, 1.03f));
-    }
-    return y0 + storey_h * storeys;
-}
-
 /**
  * Tiers of seats in an oval ring between the inner radii (rx0, rz0) and the outer (rx1, rz1),
  * climbing from y0 to y1 in `rows` rows; every `band` rows a walkway with a taller wall.
@@ -373,176 +345,8 @@ static void arena_gate(mesh *m, float x, float z, int face, float w, float h, fl
     mesh_set_detail(m, old);
 }
 
-static void flag_pole(mesh *m, float x, float z, float y, float h, color_t cloth)
-{
-    int old = mesh_set_detail(m, 1);
-    beam(m, v3(x, y, z), v3(x, y + h, z), 0.007f, WOOD_DARK);
-    vec3 a = v3(x, y + h * 0.95f, z), b = v3(x, y + h * 0.62f, z);
-    vec3 c = v3(x + h * 0.22f, y + h * 0.84f, z + 0.015f), d = v3(x + h * 0.24f, y + h * 0.7f, z + 0.015f);
-    mesh_quad_out(m, a, b, d, c, v3(x + 0.05f, y + h * 0.8f, z - 1), cloth);
-    mesh_quad_out(m, a, b, d, c, v3(x + 0.05f, y + h * 0.8f, z + 1), color_scale(cloth, 0.8f));
-    mesh_set_detail(m, old);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Amphitheater (3x3)
-
-/** Height of the amphitheater's rim: low at the front (south-east), rising towards the back */
-static float amphi_rim(float a)
-{
-    return 0.8f - 0.16f * cosf(a - PI_F / 4);
-}
-
-/** Row of columns with a beam along the straight line (x0, z0)-(x1, z1) */
-static void stage_columns(mesh *m, float x0, float z0, float x1, float z1, int count, float y0, float y1, color_t c)
-{
-    for (int i = 0; i < count; i++) {
-        float t = count > 1 ? (float) i / (count - 1) : 0;
-        column(m, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, y0, y1, 0.042f, COL_TUSCAN, c);
-    }
-}
-
-/**
- * Amphitheater as the game draws it: a round of white seats that is low at the front and higher
- * at the back, over one row of small reddish arches; a stage under a curved colonnade at the
- * north-east, a tall stage building with a flat sandy roof on columns along the north, a straight
- * side with one big arch on the east, stone slabs round the plot.
- */
-static void amphitheater(mesh *m, unsigned int seed)
-{
-    const float cx = 1.4f, cz = 1.5f;
-    oval o = { cx, cz, 1.32f, 1.32f };
-    color_t wall = color_vary(0xd8c8a4, seed, 0.03f);
-    color_t light = color_scale(wall, 1.12f);
-    color_t red = color_vary(0xa8685c, seed + 1, 0.04f);
-    color_t dark_red = 0x7a1c18;
-    const int segs = 26;
-    const float full = 2 * PI_F;
-    mesh_flat(m, 0.02f, 0.02f, 2.98f, 2.98f, 0.004f, color_vary(0xd8cca0, seed + 2, 0.04f));
-    // the round wall: arches at its foot, a band of corbels, the sloping rim
-    for (int i = 0; i < segs; i++) {
-        float a0 = full * i / segs, a1 = full * (i + 1) / segs, am = (a0 + a1) / 2;
-        vec3 p0 = oval_pt(o, a0, 0, 0), p1 = oval_pt(o, a1, 0, 0);
-        if (p0.x > 2.56f && p1.x > 2.56f && p0.z < 1.9f) {
-            continue; // behind the straight east side
-        }
-        vec3 n = seg_normal(p0, p1);
-        float h0 = amphi_rim(a0), h1 = amphi_rim(a1);
-        vec3 in = v3(cx, 0.4f, cz);
-        bay(m, p0, p1, n, 0, 0.4f, 0.66f, 0.4f, i & 1 ? red : color_scale(red, 1.06f), ARCH_DARK);
-        mesh_quad_out(m, v3(p0.x, 0.4f, p0.z), v3(p1.x, 0.4f, p1.z), v3(p1.x, h1, p1.z), v3(p0.x, h0, p0.z), in, wall);
-        // pale pillar between two arches
-        shape_sector_block(m, cx, cz, o.rx - 0.02f, o.rx + 0.035f, a0 - 0.022f, a0 + 0.022f, 0, 0.42f, light, light);
-        int old = mesh_set_detail(m, 1);
-        for (int k = 0; k < 3; k++) {
-            float b = a0 + (a1 - a0) * (k + 0.5f) / 3;
-            shape_sector_block(m, cx, cz, o.rx, o.rx + 0.045f, b - 0.014f, b + 0.014f, amphi_rim(b) - 0.17f,
-                amphi_rim(b) - 0.09f, color_scale(wall, 0.85f), light);
-        }
-        mesh_set_detail(m, old);
-        // the rim: a broad pale walk that stands out over the wall
-        vec3 q0 = oval_pt(o, a0, 0.05f, h0), q1 = oval_pt(o, a1, 0.05f, h1);
-        vec3 r0 = oval_pt(o, a0, -0.15f, h0), r1 = oval_pt(o, a1, -0.15f, h1);
-        mesh_quad_out(m, q0, q1, r1, r0, v3(cx, -5, cz), light);
-        mesh_quad_out(m, v3(q0.x, h0 - 0.09f, q0.z), v3(q1.x, h1 - 0.09f, q1.z), q1, q0, in, light);
-        mesh_quad_out(m, v3(q0.x, h0 - 0.09f, q0.z), v3(q1.x, h1 - 0.09f, q1.z), v3(p1.x, h1 - 0.09f, p1.z),
-            v3(p0.x, h0 - 0.09f, p0.z), v3(cx, 5, cz), color_scale(wall, 0.7f));
-        mesh_quad_out(m, v3(r0.x, h0 - 0.12f, r0.z), v3(r1.x, h1 - 0.12f, r1.z), r1, r0,
-            v3(cx + 4 * cosf(am), 0.6f, cz + 4 * sinf(am)), color_scale(wall, 0.8f));
-    }
-    // seats all round but for the stage, in white marble with dark gangways
-    const float s0 = -0.35f, s1 = 4.3f;
-    const int blocks = 9;
-    for (int k = 0; k < blocks; k++) {
-        float a0 = s0 + (s1 - s0) * k / blocks, a1 = s0 + (s1 - s0) * (k + 1) / blocks;
-        float top = amphi_rim((a0 + a1) / 2) - 0.1f;
-        color_t seat = k == 5 ? 0xd8c8a0 : 0xe8e4e4;
-        oval_seats(m, o, 0.62f, 0.62f, 1.18f, 1.18f, 0.2f, top, 6, a0 + 0.02f, a1 - 0.02f, 3, seat, seed + (unsigned int) k);
-        shape_sector_block(m, cx, cz, 0.62f, 1.18f, a0 - 0.021f, a0 + 0.021f, 0, top - 0.1f, 0x6a6058, 0x6a6058);
-    }
-    // the sand and the podium
-    oval_floor(m, (oval) { cx, cz, 0.64f, 0.64f }, 0, full, 24, 0.012f, color_vary(0xb09a6c, seed + 3, 0.03f));
-    oval_inner_wall(m, (oval) { cx, cz, 0.62f, 0.62f }, s0, s1, 24, 0, 0.2f, 0, 0x6e6258);
-    // the stage: boards over the north-east of the sand, a red cloth along its edge
-    const float t0 = s1 - full, t1 = s0;
-    for (int i = 0; i < 8; i++) {
-        float a0 = t0 + (t1 - t0) * i / 8, a1 = t0 + (t1 - t0) * (i + 1) / 8;
-        shape_sector_block(m, cx, cz, 0.5f, 1.22f, a0, a1, 0, 0.16f, 0x5a4432, PATTERN_COLOR(PATTERN_WOOD, 0x94785a));
-        shape_sector_block(m, cx, cz, 0.485f, 0.51f, a0, a1, 0.1f, 0.18f, RED_CLOTH, RED_CLOTH);
-        // the wall behind the stage: dark red panels
-        float y = amphi_rim((a0 + a1) / 2);
-        shape_sector_block(m, cx, cz, 1.2f, 1.26f, a0, a1, 0.16f, y, i & 1 ? dark_red : color_scale(wall, 0.72f), wall);
-    }
-    // the curved colonnade over it, from the west round the back to the east side
-    const float g0 = -2.95f, g1 = -0.5f, gh = 1.3f;
-    const int gs = 14;
-    for (int i = 0; i < gs; i++) {
-        float a0 = g0 + (g1 - g0) * i / gs, a1 = g0 + (g1 - g0) * (i + 1) / gs;
-        shape_sector_block(m, cx, cz, 1.0f, 1.38f, a0, a1, gh - 0.07f, gh, light, light);
-        if (!(i & 1)) {
-            vec3 p = oval_pt(o, a0 + 0.04f, -0.14f, 0);
-            column(m, p.x, p.z, amphi_rim(a0), gh - 0.07f, 0.045f, COL_TUSCAN, wall);
-        }
-        if (i > 4) {
-            vec3 q = oval_pt(o, a0, -0.28f, 0); // inner row by the stage, standing on it
-            if (i & 1) {
-                column(m, q.x, q.z, 0.16f, gh - 0.07f, 0.045f, COL_TUSCAN, wall);
-            }
-        }
-    }
-    // the stage building along the north: two storeys of dark wall, an open loft, a flat roof
-    const float bx0 = 0.72f, bx1 = 2.6f, bz0 = 0.05f, bz1 = 0.46f, by = 1.3f, bt = 1.66f;
-    mesh_box(m, bx0, 0, bz0, bx1, by, bz1, wall, light);
-    mesh_box(m, bx0 - 0.03f, by - 0.06f, bz0 - 0.03f, bx1 + 0.03f, by, bz1 + 0.03f, light, light);
-    stage_columns(m, bx0 + 0.05f, bz1 - 0.05f, bx1 - 0.05f, bz1 - 0.05f, 6, by, bt, wall);
-    stage_columns(m, bx0 + 0.05f, bz0 + 0.05f, bx1 - 0.05f, bz0 + 0.05f, 6, by, bt, wall);
-    mesh_box(m, bx0 + 0.1f, by, bz0 + 0.16f, bx1 - 0.1f, bt, bz0 + 0.2f, color_scale(wall, 0.6f), wall);
-    mesh_box(m, bx0 - 0.05f, bt, bz0 - 0.05f, bx1 + 0.05f, bt + 0.1f, bz1 + 0.05f, light, light);
-    mesh_box(m, bx0 - 0.07f, bt + 0.05f, bz0 - 0.07f, bx1 + 0.07f, bt + 0.1f, bz1 + 0.07f, light, light);
-    mesh_flat(m, bx0 + 0.03f, bz0 + 0.03f, bx1 - 0.03f, bz1 - 0.03f, bt + 0.103f, PATTERN_COLOR(PATTERN_SAND, 0xe0b888));
-    // its front: columns between dark red panels, two storeys high
-    for (int i = 0; i < 6; i++) {
-        float x = bx0 + 0.16f + 0.312f * i;
-        column(m, x, bz1 + 0.05f, 0.16f, 0.7f, 0.036f, COL_TUSCAN, light);
-        column(m, x, bz1 + 0.05f, 0.78f, by - 0.06f, 0.032f, COL_TUSCAN, light);
-        if (i < 5) {
-            wall_quad(m, x + 0.156f, bz1, FACE_SOUTH, -0.1f, 0.1f, 0.18f, 0.66f, 0.004f, i & 1 ? ARCH_DARK : dark_red);
-            wall_quad(m, x + 0.156f, bz1, FACE_SOUTH, -0.1f, 0.1f, 0.82f, 1.18f, 0.004f, i & 1 ? dark_red : 0x4a2a1c);
-        }
-    }
-    mesh_box(m, bx0, 0.7f, bz1, bx1, 0.78f, bz1 + 0.1f, light, light);
-    for (int i = 0; i < 5; i++) {
-        float x = bx0 + 0.2f + 0.37f * i;
-        door(m, x, bz0, 0.02f, 0.2f, 0.36f, FACE_NORTH, light, ARCH_DARK);
-        window(m, x, bz0, 0.72f, 0.14f, 0.24f, FACE_NORTH, light);
-    }
-    window(m, bx1, 0.26f, 0.75f, 0.14f, 0.24f, FACE_EAST, light);
-    // the straight east side steps down from the stage building to the front, with a big arch
-    static const float EZ[6] = { 0.46f, 0.72f, 1.0f, 1.34f, 1.7f, 2.0f };
-    static const float EH[5] = { 1.12f, 1.0f, 0.9f, 0.8f, 0.7f };
-    for (int i = 0; i < 5; i++) {
-        float inner = cx + sqrtf(fmaxf(0, 1.3f * 1.3f - (EZ[i + 1] - cz) * (EZ[i + 1] - cz))) - 0.12f;
-        mesh_box(m, fminf(inner, 2.5f), 0, EZ[i], 2.68f, EH[i], EZ[i + 1], wall, light);
-        mesh_box(m, 2.62f, EH[i] - 0.05f, EZ[i], 2.72f, EH[i] + 0.02f, EZ[i + 1], light, light);
-        mesh_box(m, 2.66f, 0, EZ[i] - 0.03f, 2.71f, EH[i], EZ[i] + 0.03f, light, light);
-    }
-    door(m, 2.68f, 1.36f, 0.02f, 0.4f, 0.6f, FACE_EAST, light, ARCH_DARK);
-    door(m, 2.68f, 0.73f, 0.02f, 0.2f, 0.42f, FACE_EAST, light, ARCH_DARK);
-    // statues on the rim, slabs round the plot
-    vec3 st = oval_pt(o, -2.95f, -0.05f, 0);
-    statue_figure(m, st.x, st.z, amphi_rim(-2.95f), 0.85f, 0xe8e4dc);
-    st = oval_pt(o, 0.05f, -0.06f, 0);
-    statue_figure(m, st.x, st.z, amphi_rim(0.05f), 0.6f, 0xe8e4dc);
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 9; i++) {
-        float t = 0.15f + 0.33f * i;
-        color_t slab = color_vary(0xe0d8b8, seed + 20u + (unsigned int) i, 0.05f);
-        mesh_box(m, t, 0, 2.8f, t + 0.2f, 0.03f, 2.93f, 0x6a6250, slab);
-        mesh_box(m, 2.82f, 0, t, 2.95f, 0.03f, t + 0.2f, 0x6a6250, slab);
-        mesh_box(m, 0.05f, 0, t, 0.17f, 0.03f, t + 0.2f, 0x6a6250, slab);
-    }
-    mesh_set_detail(m, old);
-}
 
 /** A low niche statue: a robed figure of a few triangles */
 static void niche_statue(mesh *m, vec3 p, float h, color_t c)
@@ -799,224 +603,8 @@ static void colosseum_moving(mesh *m, float t)
     }
 }
 
-/** A juggler on the stage keeps three red balls in the air, people on the seats */
-static void amphitheater_moving(mesh *m, float t)
-{
-    const float cx = 1.4f, cz = 1.5f, h = 0.4f;
-    const float x = cx + 0.36f, z = cz - 0.54f, y = 0.16f, heading = PI_F / 8;
-    person p = person_living(PERSON_TUNIC, HEAD_CURLS, 0x2a9a30);
-    p.trim = 0xd8b040;
-    // the hands throw in turns: two throws of three in each round keep the pattern
-    const float beat = t * 3;
-    p.hand_r = v3(0.2f, 0.6f + 0.07f * sinf(2 * PI_F * beat), 0.13f + 0.03f * cosf(2 * PI_F * beat));
-    p.hand_l = v3(0.2f, 0.6f - 0.07f * sinf(2 * PI_F * beat), -0.13f + 0.03f * cosf(2 * PI_F * beat));
-    p.foot_l = v3(0.05f, 0, -0.08f);
-    p.bend = -0.06f;
-    p.tilt = 0.05f * sinf(2 * PI_F * beat);
-    p.sink = 0.012f + 0.01f * sinf(4 * PI_F * beat);
-    person_build(m, x, y, z, h, heading, &p);
-    for (int i = 0; i < 3; i++) {
-        float f = t * 1.5f + i / 3.0f;
-        f -= floorf(f);
-        int back = f >= 0.5f;
-        float g = back ? f * 2 - 1 : f * 2;
-        float side = (back ? -1 : 1) * (0.14f - 0.28f * g);
-        vec3 b = person_point(x, y, z, h, heading, v3(0.24f, 0.62f + 2.6f * g * (1 - g), side));
-        person_ball(m, b, 0.02f, 0.02f, 0.02f, 7, 4, 0xe03020, 0xa01c14);
-    }
-    round_crowd(m, cx, cz, 0.64f, 0.2f, 1.18f, 0.72f, 6, -0.3f, 4.25f, 0.19f, 0.13f, 0.3f, t, 31u);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Theater (2x2): cavea towards -z, stage building at the front (+z)
-
-static void theater(mesh *m, unsigned int seed)
-{
-    oval o = { 1.0f, 1.34f, 0.9f, 1.2f };
-    color_t wall = PATTERN_COLOR(PATTERN_STONE, color_vary(0xc4b69c, seed, 0.02f));
-    color_t marble = MARBLE;
-    const float a0 = (float) M_PI, a1 = (float) (2 * M_PI);
-    const int segs = 10;
-    mesh_flat(m, INSET, INSET, 2 - INSET, 2 - INSET, 0.004f, color_vary(PAVING, seed, 0.04f));
-    // steps of pale and dark stone round it
-    for (int k = 0; k < 4; k++) {
-        float r = 0.99f - 0.03f * k;
-        color_t c = k & 1 ? 0x9a8a6c : 0xe4d8b8;
-        for (int i = 0; i < 14; i++) {
-            float b0 = a0 + (a1 - a0) * i / 14, b1 = a0 + (a1 - a0) * (i + 1) / 14;
-            shape_sector_block(m, o.cx, 1.0f, 0.5f, r, b0, b1, 0, 0.012f + 0.01f * k, c, c);
-        }
-    }
-    // the cavea is a half oval clipped to the footprint
-    o.rz = 1.24f;
-    float top = oval_arcades(m, o, a0, a1, segs, 1, 0.42f, 0.04f, wall, 1);
-    oval_band(m, o, a0, a1, segs, 0, 0.02f, 0.01f, color_scale(wall, 0.8f));
-    oval_ring_top(m, o, -0.06f, 0.012f, a0, a1, segs, top + 0.012f, 0xf0e4c4);
-    oval_band(m, o, a0, a1, segs, top - 0.03f, 0.04f, 0.012f, 0xf0e4c4);
-    // seats from the orchestra up to the rim
-    float orx = 0.32f, orz = 0.36f;
-    int rows = 7;
-    float y0 = 0.06f, y1 = top - 0.01f;
-    oval_seats(m, o, orx, orz, o.rx - 0.05f, o.rz - 0.05f, y0, y1, rows, a0, a1, segs, 0x77767a, seed);
-    // orchestra floor and the low wall around it
-    oval_floor(m, (oval) { o.cx, o.cz, orx, orz }, a0, a1, segs, 0.01f, MARBLE_SHADE);
-    mesh_flat(m, 0.14f, o.cz, 1.86f, o.cz + 0.06f, 0.01f, MARBLE_SHADE);
-    oval_inner_wall(m, (oval) { o.cx, o.cz, orx, orz }, a0, a1, segs, 0.0f, y0, 0.0f, marble);
-    // closing walls at the ends of the cavea (analemmata)
-    for (int side = 0; side < 2; side++) {
-        float sx = side ? 1 : -1;
-        vec3 out = v3(o.cx + sx * 0.6f, 0.2f, o.cz + 1);
-        for (int k = 0; k < rows; k++) {
-            float f0 = (float) k / rows, f1 = (float) (k + 1) / rows;
-            float xa = o.cx + sx * (orx + (o.rx - 0.05f - orx) * f0), xb = o.cx + sx * (orx + (o.rx - 0.05f - orx) * f1);
-            float yb = y0 + (y1 - y0) * f1;
-            mesh_quad_out(m, v3(xa, 0, o.cz), v3(xb, 0, o.cz), v3(xb, yb, o.cz), v3(xa, yb, o.cz), out, wall);
-        }
-        float xo0 = o.cx + sx * (o.rx - 0.05f), xo1 = o.cx + sx * o.rx;
-        mesh_quad_out(m, v3(xo0, 0, o.cz), v3(xo1, 0, o.cz), v3(xo1, top, o.cz), v3(xo0, top, o.cz), out, wall);
-        // entrance passages (parodoi) under vaults
-        door(m, o.cx + sx * 0.62f, o.cz, 0.0f, 0.1f, 0.14f, FACE_SOUTH, wall, ARCH_DARK);
-    }
-    int old = mesh_set_detail(m, 1);
-    for (int k = 0; k < 5; k++) {
-        float a = a0 + (a1 - a0) * (k + 0.5f) / 5;
-        vec3 p0 = oval_pt((oval) { o.cx, o.cz, orx + 0.03f, orz + 0.03f }, a, 0, y0 + 0.01f);
-        vec3 p1 = oval_pt((oval) { o.cx, o.cz, o.rx - 0.07f, o.rz - 0.07f }, a, 0, y1 + 0.004f);
-        beam(m, p0, p1, 0.014f, color_scale(SEATS, 0.72f));
-    }
-    mesh_set_detail(m, old);
-    // stage (pulpitum) with a wooden floor and niches on its front
-    float sz0 = o.cz + 0.06f, sz1 = 1.5f, sh = 0.09f;
-    mesh_box(m, 0.18f, 0, sz0, 1.82f, sh, sz1, marble, color_vary(0xd08a3a, seed, 0.05f));
-    old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 5; i++) {
-        float x = 0.35f + i * 0.325f;
-        mesh_quad(m, v3(x - 0.04f, 0.015f, sz0 - 0.003f), v3(x + 0.04f, 0.015f, sz0 - 0.003f),
-            v3(x + 0.04f, 0.07f, sz0 - 0.003f), v3(x - 0.04f, 0.07f, sz0 - 0.003f), color_scale(marble, 0.7f));
-    }
-    mesh_set_detail(m, old);
-    // scaenae frons: the stage wall in steps, higher towards the middle, with a tower at each end
-    const float fz = 1.56f, bz1 = 1.9f, lv1 = sh + 0.4f;
-    color_t frons = PATTERN_COLOR(PATTERN_STONE, color_vary(0xc8baa0, seed, 0.02f));
-    color_t shaft = color_vary(0xb0906c, seed + 2, 0.03f), cap = color_vary(0xe8e0cc, seed + 4, 0.02f), dim = color_scale(frons, 0.8f);
-    mesh_box(m, 0.3f, 0, fz, 1.7f, 0.9f, bz1, frons, cap);
-    mesh_box(m, 0.5f, 0.9f, fz + 0.04f, 1.5f, 1.06f, bz1, frons, cap);
-    mesh_box(m, 0.28f, 0.9f, fz - 0.02f, 1.72f, 0.93f, bz1 + 0.02f, dim, cap);
-    // its doors and the red hangings between the columns of the upper floor
-    door(m, 1.0f, fz, sh, 0.16f, 0.28f, FACE_NORTH, cap, ARCH_DARK);
-    door(m, 0.6f, fz, sh, 0.1f, 0.2f, FACE_NORTH, cap, ARCH_DARK);
-    door(m, 1.4f, fz, sh, 0.1f, 0.2f, FACE_NORTH, cap, ARCH_DARK);
-    static const float HX[4] = { 0.5f, 0.84f, 1.16f, 1.5f };
-    for (int i = 0; i < 4; i++) {
-        wall_quad(m, HX[i], fz, FACE_NORTH, -0.075f, 0.075f, lv1 + 0.06f, 0.9f, 0.006f, 0x241a16);
-        wall_box(m, HX[i], fz, FACE_NORTH, -0.055f, 0.055f, lv1 + 0.12f + 0.04f * (i & 1), 0.88f, 0.01f, 0.025f, 0xb8241a, 0xb8241a);
-    }
-    // two floors of columns in pairs, with a ledge over each
-    static const float CXS[6] = { 0.42f, 0.7f, 0.92f, 1.08f, 1.3f, 1.58f };
-    for (int i = 0; i < 6; i++) {
-        float z = fz - 0.07f;
-        mesh_box_c(m, CXS[i], z, 0.035f, 0.035f, sh, sh + 0.05f, cap, cap);
-        column(m, CXS[i], z, sh + 0.05f, lv1, 0.024f, COL_CORINTHIAN, shaft);
-        column(m, CXS[i], z, lv1 + 0.05f, 0.92f, 0.022f, COL_CORINTHIAN, shaft);
-    }
-    mesh_box(m, 0.34f, lv1, fz - 0.12f, 1.66f, lv1 + 0.05f, fz, dim, cap);
-    mesh_box(m, 0.34f, 0.92f, fz - 0.11f, 1.66f, 0.97f, fz + 0.04f, dim, cap);
-    // the middle stands out: its own roof slab on four taller columns, a crest with statues behind it
-    mesh_box(m, 0.62f, 1.06f, fz - 0.18f, 1.38f, 1.12f, fz + 0.12f, dim, cap);
-    for (int i = 0; i < 4; i++) {
-        column(m, 0.67f + 0.22f * i, fz - 0.14f, 0.97f - 0.4f * (i == 0 || i == 3), 1.06f, 0.024f, COL_CORINTHIAN, shaft);
-    }
-    mesh_box(m, 0.7f, 1.06f, fz + 0.12f, 1.3f, 1.2f, bz1 - 0.02f, frons, cap);
-    mesh_box(m, 0.86f, 1.2f, fz + 0.15f, 1.14f, 1.27f, bz1 - 0.05f, dim, cap);
-    statue_figure(m, 1.0f, fz + 0.22f, 1.27f, 0.7f, marble);
-    old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 2; i++) {
-        statue_figure(m, i ? 1.44f : 0.56f, fz + 0.18f, 1.06f, 0.55f, marble);
-        // volutes that lead up to the crest: a scroll seen from the front
-        for (int k = 0; k < 9; k++) {
-            float a = 0.5f * PI_F + 0.62f * k, r = 0.07f - 0.006f * k, sx = i ? 1 : -1;
-            float a1 = a + 0.62f, r1 = r - 0.006f;
-            beam_caps(m, v3(1.0f + sx * (0.36f + r * cosf(a)), 1.13f + r * sinf(a), fz + 0.2f),
-                v3(1.0f + sx * (0.36f + r1 * cosf(a1)), 1.13f + r1 * sinf(a1), fz + 0.2f), 0.018f, cap, 0);
-        }
-    }
-    // the curtain in the middle
-    wall_box(m, 1.0f, fz, FACE_NORTH, -0.1f, 0.1f, sh, sh + 0.3f, 0.02f, 0.035f, 0xe87a1c, 0xe87a1c);
-    mesh_set_detail(m, old);
-    for (int side = 0; side < 2; side++) {
-        // the towers: columns at their corners, a cornice, a statue
-        float x0 = side ? 1.62f : 0.1f, x1 = x0 + 0.28f, z0 = fz - 0.1f;
-        mesh_box(m, x0 + 0.03f, 0, z0 + 0.03f, x1 - 0.03f, 1.0f, bz1, frons, frons);
-        mesh_box(m, x0, 0, z0, x1, 0.08f, bz1 + 0.02f, dim, cap);
-        mesh_box(m, x0, 0.5f, z0, x1, 0.55f, bz1 + 0.02f, dim, cap);
-        mesh_box(m, x0 - 0.01f, 0.98f, z0 - 0.01f, x1 + 0.01f, 1.04f, bz1 + 0.03f, dim, cap);
-        for (int i = 0; i < 4; i++) {
-            float x = i & 1 ? x1 - 0.03f : x0 + 0.03f, z = i & 2 ? bz1 - 0.01f : z0 + 0.03f;
-            column(m, x, z, 0.08f, 0.5f, 0.022f, COL_CORINTHIAN, shaft);
-            column(m, x, z, 0.55f, 0.98f, 0.022f, COL_CORINTHIAN, shaft);
-        }
-        statue_figure(m, (x0 + x1) / 2, (z0 + bz1) / 2, 1.04f, 0.75f, marble);
-    }
-    // the plain outer side
-    for (int i = 0; i < 4; i++) {
-        float x = 0.5f + i * 0.333f;
-        if (i == 1 || i == 2) {
-            door(m, x, bz1, 0, 0.11f, 0.24f, FACE_SOUTH, cap, ARCH_DARK);
-        } else {
-            window(m, x, bz1, 0.12f, 0.07f, 0.14f, FACE_SOUTH, cap);
-        }
-        window(m, x, bz1, 0.58f, 0.07f, 0.16f, FACE_SOUTH, cap);
-    }
-    mesh_box(m, 0.38f, 0.46f, bz1, 1.62f, 0.5f, bz1 + 0.02f, dim, cap);
-    flag_pole(m, 0.46f, bz1 + 0.03f, 0, 0.6f, RED_CLOTH);
-    flag_pole(m, 1.54f, bz1 + 0.03f, 0, 0.6f, 0x3e6fa8);
-}
-
-/** An actor in an orange robe declaims, bows and turns before the people on the seats */
-static void theater_moving(mesh *m, float t)
-{
-    // stand, reach out, both arms wide, hand on the heart, bow, deep bow, up again, turn
-    static const vec3 RIGHT[8] = { { 0.08f, 0.5f, 0.18f }, { 0.24f, 0.86f, 0.2f }, { 0.12f, 0.88f, 0.28f }, { 0.12f, 0.7f, 0.02f },
-        { 0.14f, 0.62f, 0.02f }, { 0.12f, 0.64f, 0.04f }, { 0.1f, 1.02f, 0.18f }, { 0.2f, 0.7f, 0.22f } };
-    static const vec3 LEFT[8] = { { 0.08f, 0.5f, -0.18f }, { 0.04f, 0.52f, -0.18f }, { 0.12f, 0.88f, -0.28f }, { 0.06f, 0.5f, -0.18f },
-        { -0.02f, 0.56f, -0.24f }, { -0.1f, 0.6f, -0.26f }, { 0.08f, 0.6f, -0.2f }, { 0.22f, 0.8f, -0.2f } };
-    static const float BOW[8] = { 0, 0.1f, -0.08f, 0.05f, 0.7f, 1.0f, -0.05f, 0 };
-    static const float TURN[8] = { 0, 0.5f, 0, -0.5f, 0, 0, 0.35f, -0.35f };
-    static const float WALK[8] = { 0, 0.1f, 0.05f, -0.08f, 0, 0, 0.04f, -0.05f };
-    person p = person_living(PERSON_ROBE, HEAD_CURLS, 0xf08018);
-    p.mantle = 0xf8d060;
-    p.trim = 0xc03020;
-    p.wreath = 1;
-    p.hand_r = person_key(RIGHT, 8, t);
-    p.hand_l = person_key(LEFT, 8, t);
-    p.bend = person_key1(BOW, 8, t);
-    p.twist = 0.3f * person_key1(TURN, 8, t);
-    person_build(m, 1.0f + person_key1(WALK, 8, t), 0.092f, 1.4f, 0.36f, PI_F + person_key1(TURN, 8, t), &p);
-    // the chorus listens at either side
-    for (int k = 0; k < 2; k++) {
-        person c = person_living(PERSON_TOGA, HEAD_BUN, k ? 0xe8d8b0 : 0xd8b060);
-        c.mantle = k ? 0x9a5a7a : 0x5a7a9a;
-        c.hand_r = v3(0.14f, 0.62f + 0.03f * models_swing(t + 0.3f * k), 0.04f);
-        c.hand_l = v3(0.14f, 0.58f, -0.04f);
-        person_build(m, k ? 1.42f : 0.58f, 0.092f, 1.44f, 0.31f, PI_F + (k ? 0.6f : -0.6f), &c);
-    }
-    // the people on the seats, which climb in an oval
-    static const color_t CLOTH[6] = { 0xe8dcc0, 0xb84a34, 0xd8b040, 0x5a7aa8, 0xf0ece0, 0x7a9a5a };
-    int n = 0;
-    for (int k = 1; k < 7; k++) {
-        float f = (k + 0.5f) / 7, rx = 0.32f + 0.53f * f, rz = 0.36f + 0.83f * f, y = 0.06f + 0.39f * (k + 1) / 7;
-        int count = 5 + 2 * k;
-        for (int i = 0; i < count; i++, n++) {
-            if (rnd(19u, n) > 0.45f) {
-                continue;
-            }
-            float a = PI_F * (1 + (i + 0.5f) / count);
-            float cheer = rnd(23u, n) > 0.65f ? models_swing(t * 2 + rnd(29u, n)) * models_ease(t, 0.5f, 0.6f) : 0;
-            person_spectator(m, 1.0f + rx * cosf(a), y, 1.34f + rz * sinf(a), 0.13f, atan2f(-cosf(a), -sinf(a)),
-                CLOTH[(int) (rnd(31u, n) * 5.99f)], cheer);
-        }
-    }
-}
 
 // ---------------------------------------------------------------------------------------------
 // Hippodrome (three parts of 5x5 along x; the first has the starting gates, the last the curve)
@@ -1701,8 +1289,8 @@ void models_entertainment_moving(mesh *out, const building *b, int state, float 
 {
     int working = state & MODEL_WORKING;
     switch (b->type) {
-        case BUILDING_THEATER: if (working) theater_moving(out, t); break;
-        case BUILDING_AMPHITHEATER: if (working) amphitheater_moving(out, t); break;
+        case BUILDING_THEATER: if (working) models_theater_moving(out, t); break;
+        case BUILDING_AMPHITHEATER: if (working) models_amphitheater_moving(out, t); break;
         case BUILDING_COLOSSEUM: if (working) colosseum_moving(out, t); break;
         case BUILDING_HIPPODROME: if (working) hippodrome_moving(out, state >> 1, t); break;
         case BUILDING_GLADIATOR_SCHOOL: models_gladiator_school_moving(out, t); break;
@@ -1717,8 +1305,8 @@ int models_entertainment(mesh *out, const building *b)
 {
     unsigned int seed = hash((unsigned int) b->id * 11u + 5u);
     switch (b->type) {
-        case BUILDING_AMPHITHEATER: amphitheater(out, seed); return MODEL_FIXED;
-        case BUILDING_THEATER: theater(out, seed); return MODEL_FIXED_TURNS + 2;
+        case BUILDING_AMPHITHEATER: models_amphitheater(out, seed); return MODEL_FIXED;
+        case BUILDING_THEATER: models_theater(out, seed); return MODEL_FIXED;
         case BUILDING_HIPPODROME:
             // the same seed for all three parts, so that they match
             hippodrome(out, b, hash(BUILDING_HIPPODROME * 977u));
