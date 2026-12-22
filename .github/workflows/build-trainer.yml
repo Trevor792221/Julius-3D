@@ -2,6 +2,9 @@ name: Build Julius Trainer
 
 on:
   push:
+    # 3d-stable is not built again: release-stable.yml publishes the files of its last beta there
+    branches-ignore:
+      - 3d-stable
     paths-ignore:
       - '**.md'
   pull_request:
@@ -23,8 +26,8 @@ env:
   # CMake 4 (current runners) refuses Julius' old cmake_minimum_required without this
   CMAKE_POLICY_VERSION_MINIMUM: '3.5'
   # Builds are published as assets of this (pre-)release; release assets do not count
-  # against the Actions artifact storage quota. The 3d-beta branch publishes to its own
-  # release so beta builds never replace the regular trainer downloads.
+  # against the Actions artifact storage quota. Only the 3d-beta branch publishes: other branches
+  # are built and tested, and stable releases come from release-stable.yml.
   RELEASE_TAG: ${{ github.ref_name == '3d-beta' && '3d-beta-latest' || 'trainer-latest' }}
   RELEASE_TITLE: ${{ github.ref_name == '3d-beta' && 'Julius 3D beta (latest build)' || 'Julius Trainer (latest build)' }}
   GH_REPO: ${{ github.repository }}
@@ -50,7 +53,7 @@ jobs:
           echo "version=$BASE.$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
           echo "Version $BASE.$BUILD_NUMBER ($BUILD_CHANNEL)"
       - name: Point the latest-build pre-release at this commit
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref_name == '3d-beta'
         run: |
           NOTES="Version ${{ steps.version.outputs.version }}: automatic build of ${GITHUB_SHA::7} from branch ${GITHUB_REF_NAME}. Download the APK for Android, the zip for Windows or the binary for Linux. Files are replaced as each build finishes."
           # Update the existing release in place: deleting and recreating it races with
@@ -125,7 +128,7 @@ jobs:
           fi
           ls -la deploy
       - name: Publish APK to release
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref_name == '3d-beta'
         run: ./.ci_scripts/publish_release_asset.sh "deploy/$APK_NAME" -android.apk
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -161,7 +164,7 @@ jobs:
           mkdir -p deploy
           cp build/julius deploy/julius-trainer
       - name: Publish binary to release
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref_name == '3d-beta'
         run: |
           cp deploy/julius-trainer "$LINUX_NAME"
           ./.ci_scripts/publish_release_asset.sh "$LINUX_NAME" -linux-x64
@@ -202,12 +205,12 @@ jobs:
           cp "ext\SDL2\SDL2-${env:SDL_VERSION}\x86_64-w64-mingw32\bin\SDL2.dll" deploy/
           cp "ext\SDL2\SDL2_mixer-${env:SDL_MIXER_VERSION}\x86_64-w64-mingw32\bin\SDL2_mixer.dll" deploy/
       - name: Zip the build
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref_name == '3d-beta'
         shell: pwsh
         run: |
           Compress-Archive -Path deploy\* -DestinationPath "$env:WINDOWS_NAME"
       - name: Publish zip to release
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref_name == '3d-beta'
         shell: bash
         run: ./.ci_scripts/publish_release_asset.sh "$WINDOWS_NAME" -windows-64bit.zip
       - name: Upload files artifact

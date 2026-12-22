@@ -1,0 +1,51 @@
+name: Release stable version
+
+# Publishes the last beta version contained in 3d-stable as the latest (stable) release, with the
+# files that were built and tested for that beta. Nothing is compiled here.
+on:
+  push:
+    branches:
+      - 3d-stable
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-stable
+
+jobs:
+  release:
+    name: Publish the last beta as stable
+    if: github.ref_name == '3d-stable'
+    runs-on: ubuntu-24.04
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Find the last beta version in this branch
+        run: ./.ci_scripts/find_last_beta.sh >> "$GITHUB_ENV"
+      - name: Publish its files as the latest release
+        run: |
+          STABLE_TAG="v$VERSION-3d-stable"
+          if gh release view "$STABLE_TAG" > /dev/null 2>&1; then
+            echo "$STABLE_TAG is already released"
+            exit 0
+          fi
+          mkdir -p files
+          gh release download "$BETA_TAG" --dir files --pattern "julius-3d-beta-v$VERSION-*"
+          for f in files/*; do mv "$f" "${f/julius-3d-beta-/julius-3d-stable-}"; done
+          ls -la files
+          test "$(ls files | wc -l)" -eq 3
+          {
+            echo "Version $VERSION, the same build as Julius 3D beta $VERSION. Download the APK for Android, the zip for Windows or the binary for Linux. You need your own Caesar III game files."
+            echo
+            cat .github/release-notes-3d-stable.md
+          } > notes.md
+          gh release create "$STABLE_TAG" files/* --latest --target "$GITHUB_SHA" \
+            --title "Julius 3D Stable $VERSION" --notes-file notes.md
+          gh release view "$STABLE_TAG" --json tagName,isDraft,isPrerelease,publishedAt,url
