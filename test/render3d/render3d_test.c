@@ -15,6 +15,7 @@
 #include "game/game.h"
 #include "game/resource.h"
 #include "game/settings.h"
+#include "map/aqueduct.h"
 #include "map/bridge.h"
 #include "map/elevation.h"
 #include "map/grid.h"
@@ -400,6 +401,68 @@ static void list_triangles(void)
     }
 }
 
+/** Looks down on an aqueduct of each shape: water and stone cover its whole channel, no ground shows through */
+static void check_aqueducts(void)
+{
+    mesh m;
+    mesh_init(&m);
+    int holes = 0;
+    for (int connections = 0; connections < 16; connections++) {
+        mesh_clear(&m);
+        model_aqueduct(&m, connections, 1, 1.0f);
+        int alone = !(connections & 5) || !(connections & 10);
+        for (int i = 0; i < 80 * 80; i++) {
+            float x = ((i % 80) + 0.5f) / 80, z = ((i / 80) + 0.5f) / 80;
+            int on_x = fabsf(z - 0.5f) < 0.14f, on_z = fabsf(x - 0.5f) < 0.14f;
+            int wanted = on_x && on_z;
+            if (alone) {
+                wanted = connections & 5 ? on_z : on_x; // a run goes across the whole tile
+            } else {
+                wanted |= on_z && ((z < 0.5f && connections & MODEL_CONNECT_NORTH) || (z > 0.5f && connections & MODEL_CONNECT_SOUTH));
+                wanted |= on_x && ((x < 0.5f && connections & MODEL_CONNECT_WEST) || (x > 0.5f && connections & MODEL_CONNECT_EAST));
+            }
+            int covered = 0;
+            for (int k = 0; k + 2 < m.count && !covered && wanted; k += 3) {
+                const r3d_vertex *v = &m.v[k];
+                if (v[0].y < 0.9f || v[1].y < 0.9f || v[2].y < 0.9f) {
+                    continue;
+                }
+                float a = (v[1].x - v[0].x) * (z - v[0].z) - (v[1].z - v[0].z) * (x - v[0].x);
+                float b = (v[2].x - v[1].x) * (z - v[1].z) - (v[2].z - v[1].z) * (x - v[1].x);
+                float c = (v[0].x - v[2].x) * (z - v[2].z) - (v[0].z - v[2].z) * (x - v[2].x);
+                covered = (a >= 0 && b >= 0 && c >= 0) || (a <= 0 && b <= 0 && c <= 0);
+            }
+            holes += wanted && !covered;
+        }
+    }
+    mesh_free(&m);
+    CHECK(!holes, "aqueducts of every shape have no holes in their channel (%d)", holes);
+}
+
+/** Every picture of rubble has a model that stands up from the ground and stays on its tile */
+static void check_rubble(void)
+{
+    mesh m;
+    mesh_init(&m);
+    int bad = 0, most = 0;
+    for (int kind = 0; kind < 8; kind++) {
+        for (unsigned int seed = 1; seed < 20; seed++) {
+            mesh_clear(&m);
+            model_rubble(&m, kind, seed * 7919u);
+            float top = 0;
+            for (int i = 0; i < m.count; i++) {
+                const r3d_vertex *v = &m.v[i];
+                top = fmaxf(top, v->y);
+                bad += !(v->x > -0.1f && v->x < 1.1f && v->z > -0.1f && v->z < 1.1f && v->y > -0.1f && v->y < 0.8f);
+            }
+            bad += top < 0.12f;
+            most = m.count > most ? m.count : most;
+        }
+    }
+    mesh_free(&m);
+    CHECK(!bad, "rubble stands on its tile (%d wrong, at most %d triangles)", bad, most / 3);
+}
+
 static void test_save(const char *file, const char *dir, int width, int height)
 {
     time_set_millis(0);
@@ -546,6 +609,47 @@ static void test_save(const char *file, const char *dir, int width, int height)
                 }
             }
         }
+    }
+    if (getenv("RENDER3D_RUINS")) {
+        // the eight kinds of rubble, and an aqueduct that turns, branches and crosses, on free land: for looking at
+        static const char PLAN[8][13] = { "............", ".0123..+++++", ".4567..+.+.+", ".......+.+.+", ".0123..+++++", ".4567....+..",
+            ".1625....+..", "............" };
+        int px = -1, py = -1;
+        for (int y = 1; y < map_height - 9 && px < 0; y++) {
+            for (int x = 1; x < map_width - 13 && px < 0; x++) {
+                int free_land = 1;
+                for (int i = 0; i < 96 && free_land; i++) {
+                    int offset = map_grid_offset(x + i % 12, y + i / 12);
+                    free_land = !map_terrain_is(offset, TERRAIN_WATER | TERRAIN_BUILDING | TERRAIN_ROAD | TERRAIN_WALL | TERRAIN_AQUEDUCT |
+                        TERRAIN_ROCK | TERRAIN_ELEVATION | TERRAIN_ACCESS_RAMP | TERRAIN_GARDEN) && !map_elevation_at(offset);
+                }
+                px = free_land ? x : -1;
+                py = free_land ? y : -1;
+            }
+        }
+        for (int i = 0; i < 96 && px >= 0; i++) {
+            int offset = map_grid_offset(px + i % 12, py + i / 12);
+            char what = PLAN[i / 12][i % 12];
+            if (what >= '0' && what <= '7') {
+                map_terrain_set(offset, TERRAIN_RUBBLE);
+                map_image_set(offset, image_group(GROUP_TERRAIN_RUBBLE) + what - '0');
+            } else if (what == '+') {
+                map_terrain_set(offset, TERRAIN_AQUEDUCT);
+                map_aqueduct_set(offset, 1);
+            }
+        }
+        scene3d_invalidate();
+        scene3d_update();
+        for (int i = 0; i < 6 && px >= 0; i++) {
+            static const float AT[3][3] = { { 3, 2, 2.6f }, { 9.5f, 3, 7 }, { 3, 5, 3.2f } };
+            camera3d_init(&camera, px + AT[i % 3][0], py + AT[i % 3][1], (float) (-3 * M_PI / 4 + i / 3 * M_PI));
+            camera.distance = AT[i % 3][2];
+            camera.orbit_pitch = i % 3 == 1 ? 0.8f : 0.6f;
+            camera3d_clamp(&camera, map_width, map_height);
+            snprintf(name, sizeof(name), "%s-ruins%d", stem, i);
+            render(dir, name, &camera, pixels, width, height, &fraction);
+        }
+        printf("  ruins at %d,%d\n", px, py);
     }
     if (getenv("RENDER3D_CITY")) {
         // where most people live close together, from above and from three sides: for looking at, no checks
@@ -697,6 +801,8 @@ static void test_save(const char *file, const char *dir, int width, int height)
             (camera.street_z - before_z) * (camera.street_z - before_z)));
 
     check_moving_parts();
+    check_aqueducts();
+    check_rubble();
     if (getenv("RENDER3D_TRIANGLES")) {
         list_triangles();
     }

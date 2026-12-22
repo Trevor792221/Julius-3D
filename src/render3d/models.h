@@ -63,7 +63,8 @@ float model_building_height(const building *b);
 void model_tree(mesh *out, float cx, float cz, int climate, unsigned int seed);
 void model_shrub(mesh *out, float cx, float cz, unsigned int seed);
 void model_rock(mesh *out, float cx, float cz, unsigned int seed, int large);
-void model_rubble(mesh *out, float cx, float cz, unsigned int seed);
+/** What is left of a building on one tile. kind = which of the game's eight pictures of rubble (0 to 7) */
+void model_rubble(mesh *out, int kind, unsigned int seed);
 /** Garden as in the game's garden picture `kind`: 0 to 3 fill one tile, 4 to 6 fill 2x2 tiles */
 void model_garden(mesh *out, int kind, unsigned int seed);
 /** Height of the walk on top of a city wall */

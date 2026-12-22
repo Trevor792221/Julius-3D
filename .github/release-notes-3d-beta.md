@@ -1,9 +1,5 @@
 ### New in this beta
-- **Buildings move in 3D as they do in 2D.** 29 kinds of buildings now have their original movement when they are at work:
-  - *Industry:* quarry crane, iron ore chute, clay bucket, timber saw, wine vat, oil press, forge fire, furniture workshop, potter's wheel and kiln.
-  - *Trade:* market awning, granary hoist and stock, warehouse buckets, the trade centre's flag, dock crane.
-  - *Entertainment:* theatre actors, amphitheatre juggler, gladiators in the colosseum, hippodrome crowd, training post, lion, masks, chariot wheels.
-  - *City:* all four fountains, bathhouse and reservoir water, oracle flames, senate rating flags and its unemployed, fort standards, prefecture and engineers' flags.
-- **Finer ornaments:** the three statues, the colosseum's outer wall and the statues on buildings now have the figures, folds and faces of the 2D art.
+- **Aqueducts:** fixed the gaps in the water where an aqueduct turns, branches or crosses.
+- **Rubble is now 3D.** Each of the game's eight rubble pictures has its own model: ruined stone walls, burnt heaps, pots, planks and fallen stones on bare earth, instead of a flat picture on the ground.
 
-Close views of a large city can be a little slower than in the previous beta.
+From the previous beta: 29 kinds of buildings move in 3D as they do in 2D, and statues and other ornaments have the detail of the original art.

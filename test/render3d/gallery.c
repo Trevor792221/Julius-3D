@@ -347,7 +347,7 @@ static int sheet_nature(const char *dir, int cw, int ch)
     render_cell(&s, (cell % 8) * cw, (cell / 8) * ch, cw, ch, &model, 1, mesh_top(&model), 0, 0, "plaza");
     cell++;
     mesh_clear(&model);
-    model_rubble(&model, 0.5f, 0.5f, 11);
+    model_rubble(&model, 3, 11);
     render_cell(&s, (cell % 8) * cw, (cell / 8) * ch, cw, ch, &model, 1, mesh_top(&model), 0, 0, "rubble");
     cell++;
     static const int WALLS[] = { 0, MODEL_CONNECT_EAST | MODEL_CONNECT_WEST,

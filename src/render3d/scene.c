@@ -772,7 +772,7 @@ static color_t terrain_color(int x, int y, int grid_offset)
         return color_vary(0x8a8478, seed, 0.05f);
     }
     if (terrain & TERRAIN_RUBBLE) {
-        return color_vary(0x8a8070, seed, 0.05f);
+        return color_vary(0x8d7c56, seed, 0.05f);
     }
     if (terrain & TERRAIN_TREE) {
         return color_vary(color_scale(grass_color(), 0.93f), seed, 0.05f);
@@ -800,6 +800,13 @@ static color_t skirt_color(int x, int y, int grid_offset)
 // ---------------------------------------------------------------------------------------------
 // Building the chunks
 
+/** Rubble that stands as a 3D model: not under water, on a road or on other features */
+static int is_rubble(int grid_offset)
+{
+    return map_terrain_is(grid_offset, TERRAIN_RUBBLE) && !map_terrain_is(grid_offset, TERRAIN_WATER | TERRAIN_BUILDING |
+        TERRAIN_ROAD | TERRAIN_WALL | TERRAIN_AQUEDUCT | TERRAIN_TREE | TERRAIN_ROCK | TERRAIN_SHRUB | TERRAIN_GARDEN);
+}
+
 static int terrain_pattern(int grid_offset)
 {
     int terrain = map_terrain_get(grid_offset);
@@ -815,10 +822,10 @@ static int terrain_pattern(int grid_offset)
         return is_house_tile(grid_offset) ? (scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS) :
             PATTERN_PAVING;
     }
-    if (terrain & (TERRAIN_ELEVATION | TERRAIN_ROCK | TERRAIN_RUBBLE)) {
+    if (terrain & (TERRAIN_ELEVATION | TERRAIN_ROCK)) {
         return PATTERN_ROCK;
     }
-    if (terrain & TERRAIN_ACCESS_RAMP) {
+    if (terrain & (TERRAIN_ACCESS_RAMP | TERRAIN_RUBBLE)) {
         return PATTERN_SAND;
     }
     return scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS;
@@ -907,6 +914,8 @@ static void add_terrain_tile(chunk *c, int x, int y)
                 ground = image_group(GROUP_TERRAIN_ROAD) + img->group_offset + img->item_offset + (paved ? 0 : 49);
             }
             has_art = artmap_setup(&art, ground, x, y, 1, 0);
+        } else if (!ART_ON_MODELS && is_rubble(grid_offset)) {
+            has_art = 0; // bare earth under the ruined walls, which the picture shows lying flat
         } else {
             has_art = tile_art(x, y, 0, &art);
         }
@@ -1132,7 +1141,8 @@ static void add_tile_features(chunk *c, int x, int y)
     if (terrain & TERRAIN_BUILDING) {
         return; // buildings are added separately
     }
-    if (solo_building && (terrain & (TERRAIN_WALL | TERRAIN_AQUEDUCT | TERRAIN_TREE | TERRAIN_ROCK | TERRAIN_SHRUB))) {
+    if (solo_building && (terrain & (TERRAIN_WALL | TERRAIN_AQUEDUCT | TERRAIN_TREE | TERRAIN_ROCK | TERRAIN_SHRUB |
+        TERRAIN_RUBBLE))) {
         return; // nothing in the way of the building on its own
     }
     // how the art may be fitted: 0 = do not use the art, else the allowed turns
@@ -1185,10 +1195,11 @@ static void add_tile_features(chunk *c, int x, int y)
         }
         add_kerbs(m, x, y);
         fit = 0;
-    } else if (scene.art) {
-        return; // rubble: the ground art shows it
     } else if (terrain & TERRAIN_RUBBLE) {
-        model_rubble(m, 0.5f, 0.5f, seed);
+        int kind = map_image_at(grid_offset) - image_group(GROUP_TERRAIN_RUBBLE);
+        model_rubble(m, kind < 0 || kind > 7 ? (int) (seed & 7) : kind, seed);
+        feature_top = 0.5f;
+        fit = 0;
     }
     if (!m->count) {
         return;
