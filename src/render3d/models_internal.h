@@ -181,6 +181,13 @@ void models_iron_mine_moving(mesh *m, float t);
 void models_timber_yard(mesh *m, unsigned int seed);
 void models_timber_yard_moving(mesh *m, float t);
 void models_vegetables(mesh *m, float x0, float z0, int stage, unsigned int seed);
+/** The farms, in models_farms.c: the house on its 2x2 plot, and what grows on the tile that begins at (x0, z0) */
+void models_farmhouse(mesh *m, unsigned int seed);
+void models_wheat(mesh *m, float x0, float z0, int stage, unsigned int seed);
+void models_olive(mesh *m, float x0, float z0, int stage, unsigned int seed);
+void models_pigsty(mesh *m, float x0, float z0, int stage, unsigned int seed);
+/** Ploughed field of the natives */
+void models_native_field(mesh *m, unsigned int seed);
 void models_vines(mesh *m, float x0, float z0, int stage, unsigned int seed);
 
 // The harbour, in models_harbour.c, with the water on the north side (z = 0)

@@ -1284,32 +1284,6 @@ static void academy(mesh *m, unsigned int seed)
 // ---------------------------------------------------------------------------------------------
 // Natives
 
-/** Native field as the game draws it: dark ploughed earth in furrows, a few pale shoots and stones */
-static void native_crops(mesh *m, unsigned int seed)
-{
-    color_t soil = PATTERN_COLOR(PATTERN_ROCK, color_vary(0x5e4630, seed, 0.05f));
-    mesh_flat(m, 0, 0, 1, 1, 0.004f, soil);
-    const int rows = 7;
-    for (int r = 0; r < rows; r++) {
-        float z0 = 0.015f + 0.97f * r / rows, z1 = 0.015f + 0.97f * (r + 0.86f) / rows;
-        color_t ridge = color_vary(soil, seed + (unsigned int) r, 0.12f);
-        mesh_gable_roof(m, 0.01f, z0, 0.99f, z1, 0.004f, 0.035f, 0, ridge, ridge);
-        int old = mesh_set_detail(m, 1);
-        for (int i = 0; i < 6; i++) {
-            float x = 0.08f + 0.165f * (i + 0.6f * (rnd(seed, r * 12 + i) - 0.5f)), z = (z0 + z1) / 2;
-            float pick = rnd(seed, r * 31 + i * 7);
-            if (pick < 0.3f) {
-                mesh_blob(m, x, 0.036f, z + 0.02f, 0.016f, 0.01f, 0.014f, 0xb09a78);
-            } else if (pick > 0.62f) {
-                mesh_cone(m, x, z, 0.012f, 0.03f, 0.075f, 4, pick > 0.85f ? 0xa8a050 : 0x6e8a30);
-            } else {
-                mesh_blob(m, x, 0.034f, z, 0.026f, 0.012f, 0.016f, color_scale(soil, 0.75f));
-            }
-        }
-        mesh_set_detail(m, old);
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Water supply
 
@@ -1596,7 +1570,7 @@ int models_services(mesh *out, const building *b)
         case BUILDING_MISSION_POST: models_mission_post(out, seed); return MODEL_FIXED;
         case BUILDING_NATIVE_HUT: models_native_hut(out, models_wide_native_hut(b), seed); return MODEL_FIXED;
         case BUILDING_NATIVE_MEETING: models_native_meeting(out, seed); return MODEL_FIXED;
-        case BUILDING_NATIVE_CROPS: native_crops(out, seed); return MODEL_FIXED;
+        case BUILDING_NATIVE_CROPS: models_native_field(out, seed); return MODEL_FIXED;
         case BUILDING_RESERVOIR: models_reservoir(out, seed); return MODEL_FIXED;
         case BUILDING_FOUNTAIN: fountain(out, models_fountain_kind(b), seed); return MODEL_FIXED;
         case BUILDING_WELL: well(out, seed); return MODEL_FIXED;
