@@ -213,6 +213,104 @@ static stone_at cobble_stone(int x, int y)
     return st;
 }
 
+/**
+ * The leaf that lies on top at a pixel of PATTERN_LEAVES (small: single leaves) or PATTERN_BUSH (tufts of them):
+ * how far inside it the pixel is (< 0: between leaves)
+ */
+static float leaf_at(int x, int y, int small, float *light)
+{
+    enum { CELL = 8, CELLS = PATTERN_SIZE / CELL };
+    const float length = small ? 4.4f : 6.2f, width = small ? 2.1f : 3.4f;
+    float best_order = -1, inside = -9;
+    for (int k = 0; k < (small ? 18 : 9); k++) {
+        int i = k % 3 - 1, j = k / 3 % 3 - 1, own = k / 9 * 10; // two small leaves to a cell
+        int cx = (x / CELL + i + CELLS) % CELLS, cy = (y / CELL + j + CELLS) % CELLS;
+        float px = (x / CELL + i + noise_at(cx, cy, 301 + own)) * CELL, py = (y / CELL + j + noise_at(cx, cy, 302 + own)) * CELL;
+        float a = noise_at(cx, cy, 303 + own) * 6.2832f, order = noise_at(cx, cy, 304 + own);
+        float dx = x + 0.5f - px, dy = y + 0.5f - py;
+        float along = (dx * cosf(a) + dy * sinf(a)) / length, across = (-dx * sinf(a) + dy * cosf(a)) / width;
+        float d = 1 - sqrtf(along * along + across * across) - 0.25f * along * along;
+        if (d > 0 ? order > best_order : (best_order < 0 && d > inside)) {
+            best_order = d > 0 ? order : best_order;
+            inside = d;
+            // lit from above, each leaf a little different, the half beyond the rib darker
+            *light = 0.78f + 0.5f * noise_at(cx, cy, 305 + own) - 0.035f * dy + (across > 0 ? 0.1f : -0.06f);
+        }
+    }
+    return inside;
+}
+
+/** The blade that lies on top at a pixel of PATTERN_BLADES; the ground is at the bottom of the pattern */
+static float blade_at(int x, int y, float *light)
+{
+    enum { STEP = 4, STEPS = PATTERN_SIZE / STEP };
+    float up = (float) (PATTERN_SIZE - 1 - y), inside = -1;
+    *light = 0.8f;
+    for (int i = -3; i <= 3; i++) {
+        int c = (x / STEP + i + STEPS) % STEPS;
+        float tall = 26 + 60 * noise_at(c, 1, 311) * noise_at(c, 2, 311) + 10 * noise_at(c, 3, 311);
+        float t = up / tall;
+        if (t > 1) {
+            continue;
+        }
+        float lean = (noise_at(c, 4, 311) - 0.5f) * 16;
+        float middle = (x / STEP + i + noise_at(c, 5, 311)) * STEP + lean * t * t;
+        float d = 1.75f * (1 - t * t * 0.85f) - fabsf(x + 0.5f - middle);
+        if (d > inside) {
+            inside = d;
+            *light = 0.62f + 0.5f * t + 0.34f * (noise_at(c, 6, 311) - 0.5f);
+        }
+    }
+    return inside;
+}
+
+static int pattern_has_gaps(texture3d_pattern pattern)
+{
+    return pattern == PATTERN_LEAVES || pattern == PATTERN_BLADES;
+}
+
+/** Alpha of a pattern with gaps: 128 at the edges of the leaves, so that they stay smooth when magnified */
+static color_t pattern_alpha(texture3d_pattern pattern, int x, int y)
+{
+    float light;
+    if (!pattern_has_gaps(pattern)) {
+        return ALPHA_OPAQUE;
+    }
+    float d = pattern == PATTERN_LEAVES ? leaf_at(x, y, 1, &light) * 2.4f : blade_at(x, y, &light);
+    int alpha = (int) (128 + d * 100);
+    return (color_t) (alpha < 0 ? 0 : (alpha > 255 ? 255 : alpha)) << 24;
+}
+
+/** Broken rock: each piece is a face with its own tilt, with cracks between them */
+static float crag_value(int x, int y)
+{
+    enum { CELL = 16, CELLS = PATTERN_SIZE / CELL };
+    // bent a little, so that the cracks are not straight
+    float sx = x + (smooth_noise((float) x, (float) y, 8, 321) - 0.5f) * 9;
+    float sy = y + (smooth_noise((float) x, (float) y, 8, 322) - 0.5f) * 9;
+    float first = 1e9f, second = 1e9f, v = 1;
+    int gx = (int) floorf(sx / CELL), gy = (int) floorf(sy / CELL);
+    for (int j = -2; j <= 2; j++) {
+        for (int i = -2; i <= 2; i++) {
+            int cx = (gx + i + 2 * CELLS) % CELLS, cy = (gy + j + 2 * CELLS) % CELLS;
+            float dx = sx - (gx + i + noise_at(cx, cy, 323)) * CELL, dy = sy - (gy + j + noise_at(cx, cy, 324)) * CELL;
+            float d = sqrtf(dx * dx * 0.7f + dy * dy * 1.3f); // pieces are wider than tall
+            if (d < first) {
+                second = first;
+                first = d;
+                v = 0.95f + 0.34f * (noise_at(cx, cy, 325) - 0.5f) - 0.018f * dy + 0.022f * dx * (noise_at(cx, cy, 326) - 0.7f);
+            } else if (d < second) {
+                second = d;
+            }
+        }
+    }
+    float crack = second - first;
+    if (crack < 2.6f) {
+        v *= 0.58f + 0.16f * crack;
+    }
+    return v;
+}
+
 static float pattern_value(texture3d_pattern pattern, int x, int y)
 {
     float n = noise_at(x, y, pattern);
@@ -430,6 +528,23 @@ static float pattern_value(texture3d_pattern pattern, int x, int y)
             }
             return v;
         }
+        case PATTERN_LEAVES: {
+            float light;
+            leaf_at(x, y, 1, &light);
+            return light + (n - 0.5f) * 0.08f;
+        }
+        case PATTERN_BUSH: {
+            float light, d = leaf_at(x, y, 0, &light);
+            d = d < 0 ? 0 : (d > 0.2f ? 1 : d * 5);
+            return 0.42f + (light - 0.42f) * d + (n - 0.5f) * 0.08f;
+        }
+        case PATTERN_BLADES: {
+            float light;
+            blade_at(x, y, &light);
+            return light + (n - 0.5f) * 0.06f;
+        }
+        case PATTERN_CRAG:
+            return crag_value(x, y) + (f - 0.5f) * 0.2f + (n - 0.5f) * 0.12f;
         default:
             return 1;
     }
@@ -474,13 +589,15 @@ static void make_patterns(void)
             for (int x = 0; x < PATTERN_SIZE; x++) {
                 float v = pattern_value((texture3d_pattern) p, x, y);
                 float warm = pattern_warmth((texture3d_pattern) p, x, y);
-                pixels[y * PATTERN_SIZE + x] = ALPHA_OPAQUE | (pattern_level(v * (1 + warm * 0.05f)) << 16) |
+                pixels[y * PATTERN_SIZE + x] = pattern_alpha((texture3d_pattern) p, x, y) |
+                    (pattern_level(v * (1 + warm * 0.05f)) << 16) |
                     (pattern_level(v) << 8) | pattern_level(v * (1 - warm * 0.2f));
             }
         }
         data.patterns[p].pixels = pixels;
         data.patterns[p].width = PATTERN_SIZE;
         data.patterns[p].height = PATTERN_SIZE;
+        data.patterns[p].gaps = pattern_has_gaps((texture3d_pattern) p);
         data.patterns[p].tint = pattern_has_hues((texture3d_pattern) p) ? 2 : 1;
     }
     data.patterns_made = 1;
@@ -625,6 +742,7 @@ static void make_image_texture(entry *e)
     e->texture.width = w;
     e->texture.height = h;
     e->texture.tint = 0;
+    e->texture.gaps = 0;
     e->info.width = w;
     e->info.height = h;
     e->info.opaque_top = top;

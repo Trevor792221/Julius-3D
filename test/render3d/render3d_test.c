@@ -37,6 +37,7 @@
 #include "map/sprite.h"
 #include "platform/file_manager.h"
 #include "scenario/property.h"
+#include "scenario/editor.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -1533,6 +1534,132 @@ static void compare_fires(const char *dir)
     }
 }
 
+/** RENDER3D_CLIMATE=<0 to 2>: the city in another climate (central, north, desert) */
+static void change_climate(void)
+{
+    if (getenv("RENDER3D_CLIMATE")) {
+        for (int i = 0; i < 3 && (int) scenario_property_climate() != atoi(getenv("RENDER3D_CLIMATE")); i++) {
+            scenario_editor_cycle_climate();
+        }
+        image_load_climate(scenario_property_climate(), 0, 1);
+        scene3d_update();
+    }
+}
+
+/**
+ * RENDER3D_NATURE=<letter>[:<first>:<count>:<columns>]: pictures of the land on cleared ground, a tile apart, compared
+ * as nature.ppm, or the one in the middle seen from RENDER3D_LOOK_HOUSE. T trees, S scrub, R rocks, E rocks on hills
+ */
+static void compare_nature(const char *dir, const char *what)
+{
+    static const struct {
+        char letter;
+        int group, count, columns, gap, terrain;
+    } KINDS[] = {
+        { 'T', GROUP_TERRAIN_TREE, 32, 8, 1, TERRAIN_TREE }, { 'S', GROUP_TERRAIN_SHRUB, 8, 4, 1, TERRAIN_SHRUB },
+        { 'R', GROUP_TERRAIN_ROCK, 14, 4, 1, TERRAIN_ROCK }, { 'E', GROUP_TERRAIN_ELEVATION_ROCK, 14, 4, 1, TERRAIN_ROCK },
+    };
+    const int kinds = (int) (sizeof(KINDS) / sizeof(KINDS[0]));
+    int k = 0;
+    while (k < kinds - 1 && KINDS[k].letter != what[0]) k++;
+    int first = 0, count = KINDS[k].count, columns = KINDS[k].columns;
+    sscanf(what + 1, ":%d:%d:%d", &first, &count, &columns);
+    // as many tiles as the pictures need
+    int ACROSS = 1, DOWN = 1;
+    for (int i = first, right = 1, tall = 0; i < first + count; i++) {
+        int size = (image_get(image_group(KINDS[k].group) + i)->width + 2) / 60;
+        right += (size < 1 ? 1 : size) + KINDS[k].gap;
+        tall = size > tall ? size : tall;
+        ACROSS = right > ACROSS ? right : ACROSS;
+        if ((i - first) % columns == columns - 1 || i == first + count - 1) {
+            DOWN += (tall < 1 ? 1 : tall) + KINDS[k].gap;
+            right = 1;
+            tall = 0;
+        }
+    }
+    int px = 1, py = 1, best = 1 << 30;
+    for (int y = 1; y < map_grid_height() - DOWN - 1; y++) {
+        for (int x = 1; x < map_grid_width() - ACROSS - 1; x++) {
+            int in_the_way = 0;
+            for (int i = 0; i < ACROSS * DOWN; i++) {
+                int offset = map_grid_offset(x + i % ACROSS, y + i / ACROSS);
+                in_the_way += map_elevation_at(offset) || map_terrain_is(offset, TERRAIN_ELEVATION | TERRAIN_ACCESS_RAMP) ? 50 :
+                    map_terrain_is(offset, TERRAIN_BUILDING | TERRAIN_WATER);
+            }
+            if (in_the_way < best) {
+                best = in_the_way;
+                px = x;
+                py = y;
+            }
+        }
+    }
+    printf("  nature at %d,%d, %d in the way\n", px, py, best);
+    for (int i = 0; i < ACROSS * DOWN; i++) {
+        int offset = map_grid_offset(px + i % ACROSS, py + i / ACROSS);
+        map_terrain_set(offset, 0);
+        map_building_set(offset, 0);
+        map_elevation_set(offset, 0);
+        map_image_set(offset, image_group(GROUP_TERRAIN_GRASS_1) + (i * 7 & 7));
+        map_property_set_multi_tile_size(offset, 1);
+        map_property_set_multi_tile_xy(offset, 0, 0, 1);
+    }
+    int x = px + 1, y = py + 1, row = 0, column = 0, mx = x, my = y;
+    const int start = map_grid_offset(px, py);
+    for (int i = first; i < first + count; i++) {
+        int image_id = image_group(KINDS[k].group) + i, size = (image_get(image_id)->width + 2) / 60;
+        size = size < 1 ? 1 : size;
+        if (column == columns || x + size > px + ACROSS) {
+            column = 0;
+            x = px + 1;
+            y += row + KINDS[k].gap;
+            row = 0;
+        }
+        if (y + size > py + DOWN) {
+            break;
+        }
+        for (int t = 0; t < size * size; t++) {
+            int offset = map_grid_offset(x + t % size, y + t / size);
+            map_terrain_set(offset, KINDS[k].terrain);
+            map_image_set(offset, image_id);
+            map_property_set_multi_tile_size(offset, size);
+            map_property_set_multi_tile_xy(offset, t % size, t / size, t == (size - 1) * size);
+        }
+        if (i == first + count / 2) {
+            mx = x;
+            my = y;
+        }
+        x += size + KINDS[k].gap;
+        row = size > row ? size : row;
+        column++;
+    }
+    scene3d_set_photo(getenv("RENDER3D_ALL_DETAIL") ? SCENE3D_PHOTO_DETAIL : 0);
+    scene3d_invalidate();
+    scene3d_update();
+    if (getenv("RENDER3D_LOOK_HOUSE")) {
+        look_at_plot(dir, "look-nature", mx, my, 1);
+        return;
+    }
+    const int pad = 12, top = 60;
+    const int w = (ACROSS + DOWN) * 30 + 2 * pad, h = (ACROSS + DOWN) * 15 + 2 * pad + top + 30;
+    color_t *flat = malloc((size_t) w * h * sizeof(color_t));
+    for (int i = 0; i < w * h; i++) {
+        flat[i] = 0xff7f8f6f;
+    }
+    for (int pass = 0; pass < 2; pass++) {
+        for (int sum = 0; sum < ACROSS + DOWN; sum++) {
+            for (int a = 0; a < ACROSS; a++) {
+                int b = sum - a, offset = start + a + b * GRID_SIZE;
+                if (b < 0 || b >= DOWN || !map_property_is_draw_tile(offset)) {
+                    continue;
+                }
+                compose_plain(map_image_at(offset), flat, w, h, pad + (a - b + DOWN - 1) * 30, pad + top + sum * 15, pass);
+            }
+        }
+    }
+    write_comparison(dir, "nature", flat, w, h, pad + (float) DOWN * 30, pad + top, (float) px, (float) py);
+    free(flat);
+}
+
 /**
  * RENDER3D_HOUSES=<first level>-<last level>: every picture of these house levels, each on a house put
  * on clear ground for it, as house-<level>-<picture>.ppm like compare_building does; with RENDER3D_LOOK_HOUSE=
@@ -1735,6 +1862,11 @@ static int compare_buildings(const char *file, const char *dir, const char *list
     }
     if (getenv("RENDER3D_BRIDGE")) {
         look_at_bridges(dir);
+        return 1;
+    }
+    change_climate();
+    if (getenv("RENDER3D_NATURE")) {
+        compare_nature(dir, getenv("RENDER3D_NATURE"));
         return 1;
     }
     if (getenv("RENDER3D_FIRES")) {

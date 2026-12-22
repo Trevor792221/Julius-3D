@@ -42,6 +42,10 @@ typedef enum {
     PATTERN_MASONRY,    // courses of squared stones of mixed tones (only when a model asks for it)
     PATTERN_COBBLES,    // round stones set in earth (the same)
     PATTERN_BOARDS,     // narrow weathered boards side by side, running along x (the same)
+    PATTERN_LEAVES,     // leaves with gaps between them, for the outside of trees and bushes (the same)
+    PATTERN_BUSH,       // the same leaves with the dark inside of the bush between them (the same)
+    PATTERN_BLADES,     // blades of grass and reeds growing from the ground, with gaps (the same)
+    PATTERN_CRAG,       // broken rock: tilted faces, light edges and dark cracks (the same)
     PATTERN_COUNT
 } texture3d_pattern;
 

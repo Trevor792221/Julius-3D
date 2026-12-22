@@ -319,7 +319,7 @@ static int sheet_nature(const char *dir, int cw, int ch)
     for (int climate = 0; climate < 3; climate++) {
         for (int seed = 0; seed < 4; seed++) {
             mesh_clear(&model);
-            model_tree(&model, 0.5f, 0.5f, climate, (unsigned int) (seed * 977 + 13));
+            model_tree(&model, climate, seed * 9 + 3, (unsigned int) (seed * 977 + 13));
             char label[64];
             snprintf(label, sizeof(label), "tree %s %d", CLIMATES[climate], seed);
             render_cell(&s, (cell % 8) * cw, (cell / 8) * ch, cw, ch, &model, 1, mesh_top(&model), 0, 0, label);
@@ -328,15 +328,15 @@ static int sheet_nature(const char *dir, int cw, int ch)
     }
     for (int seed = 0; seed < 4; seed++) {
         mesh_clear(&model);
-        model_shrub(&model, 0.5f, 0.5f, (unsigned int) (seed * 31 + 5));
+        model_shrub(&model, seed % 3, seed, (unsigned int) (seed * 31 + 5));
         render_cell(&s, (cell % 8) * cw, (cell / 8) * ch, cw, ch, &model, 1, mesh_top(&model), 0, 0, "shrub");
         cell++;
     }
     for (int seed = 0; seed < 4; seed++) {
         mesh_clear(&model);
-        model_rock(&model, 0.5f, 0.5f, (unsigned int) (seed * 57 + 3), seed & 1);
+        model_rock(&model, 0, seed & 1, seed, (unsigned int) (seed * 57 + 3));
         render_cell(&s, (cell % 8) * cw, (cell / 8) * ch, cw, ch, &model, 1, mesh_top(&model), 0, 0,
-            seed & 1 ? "rock large" : "rock");
+            seed & 1 ? "rock on a hill" : "rock");
         cell++;
     }
     mesh_clear(&model);

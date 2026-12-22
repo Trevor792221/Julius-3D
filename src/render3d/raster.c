@@ -482,6 +482,20 @@ static inline color_t bilinear_texel(const color_t *texels, int tw, int th, int 
     return 0xff000000u | blend_rgb(blend_rgb(t00, t10, fu), blend_rgb(t01, t11, fu), fv);
 }
 
+/** Whether a pattern with gaps has one at 16.16 texel coordinates */
+static inline int in_gap(const color_t *texels, int tw, int umask, int vmask, int smooth, int u, int v)
+{
+    if (!smooth) {
+        return !(texels[((v >> 16) & vmask) * tw + ((u >> 16) & umask)] >> 31);
+    }
+    int su = u - 0x8000, sv = v - 0x8000;
+    int u0 = (su >> 16) & umask, v0 = (sv >> 16) & vmask, u1 = (u0 + 1) & umask, v1 = (v0 + 1) & vmask;
+    unsigned int fu = (unsigned int) (su >> 8) & 0xff, fv = (unsigned int) (sv >> 8) & 0xff;
+    unsigned int top = (texels[v0 * tw + u0] >> 24) * (256 - fu) + (texels[v0 * tw + u1] >> 24) * fu;
+    unsigned int bottom = (texels[v1 * tw + u0] >> 24) * (256 - fu) + (texels[v1 * tw + u1] >> 24) * fu;
+    return top * (256 - fv) + bottom * fv < (128u << 16);
+}
+
 static void raster_triangle_textured(const screen_vertex *v0, const screen_vertex *v1, const screen_vertex *v2)
 {
     const r3d_texture *tex = current.texture;
@@ -572,6 +586,7 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
     const color_t *texels = tex->pixels;
     int tw = tex->width, th = tex->height;
     int wrap = tex->tint;
+    int gaps = tex->gaps;
     int umask = tw - 1, vmask = th - 1;
     int fog_r = (int) r3d.fog.r, fog_g = (int) r3d.fog.g, fog_b = (int) r3d.fog.b;
     int alpha_test = current.alpha_test;
@@ -697,6 +712,9 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
             for (int k = 0; k < n; k++, i++) {
                 if (z > depth[i]) {
                     color_t texel;
+                    if (gaps && in_gap(texels, tw, umask, vmask, smooth, u, v)) {
+                        goto next;
+                    }
                     if (hd) {
                         texel = bilinear_texel(hd, hw, hh, 0, 0, 0, 0, u * hs, v * hs);
                     } else if (smooth) {

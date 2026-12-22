@@ -773,7 +773,7 @@ static color_t terrain_color(int x, int y, int grid_offset)
         return color_vary(c, seed, 0.05f);
     }
     if (terrain & TERRAIN_ROCK) {
-        return color_vary(0x8a8478, seed, 0.05f);
+        return color_vary(grass_color(), seed, 0.05f); // they stand on the grass
     }
     if (terrain & TERRAIN_RUBBLE) {
         return color_vary(0x8d7c56, seed, 0.05f);
@@ -826,7 +826,7 @@ static int terrain_pattern(int grid_offset)
         return is_house_tile(grid_offset) ? (scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS) :
             PATTERN_PAVING;
     }
-    if (terrain & (TERRAIN_ELEVATION | TERRAIN_ROCK)) {
+    if (terrain & TERRAIN_ELEVATION) {
         return PATTERN_ROCK;
     }
     if (terrain & (TERRAIN_ACCESS_RAMP | TERRAIN_RUBBLE)) {
@@ -1189,17 +1189,26 @@ static void add_tile_features(chunk *c, int x, int y)
         feature_top = 1.0f;
         fit = 0;
     } else if (terrain & TERRAIN_TREE) {
-        model_tree(m, 0.5f, 0.5f, scene.climate, seed);
+        int kind = map_image_at(grid_offset) - image_group(GROUP_TERRAIN_TREE);
+        model_tree(m, scene.climate, kind < 0 || kind > 31 ? (int) (seed & 31) : kind, seed);
         feature_top = 0.6f;
-        fit = 0xf;
+        fit = 0;
     } else if (terrain & TERRAIN_ROCK) {
-        model_rock(m, 0.5f, 0.5f, seed, (seed & 3) == 0);
+        // the large ones stand on the first of their tiles
+        int kind = map_image_at(grid_offset) - image_group(GROUP_TERRAIN_ELEVATION_ROCK);
+        int on_hill = kind >= 0 && kind < 14;
+        kind = on_hill ? kind : map_image_at(grid_offset) - image_group(GROUP_TERRAIN_ROCK);
+        kind = kind < 0 || kind > 13 ? (int) (seed & 7) : kind;
+        if (kind < 8 || !map_property_multi_tile_xy(grid_offset)) {
+            model_rock(m, scene.climate, on_hill, kind, seed);
+        }
         feature_top = 0.3f;
-        fit = 0xf;
+        fit = 0;
     } else if (terrain & TERRAIN_SHRUB) {
-        model_shrub(m, 0.5f, 0.5f, seed);
+        int kind = map_image_at(grid_offset) - image_group(GROUP_TERRAIN_SHRUB);
+        model_shrub(m, scene.climate, kind < 0 || kind > 7 ? (int) (seed & 7) : kind, seed);
         feature_top = 0.15f;
-        fit = 0xf;
+        fit = 0;
     } else if (terrain & TERRAIN_GARDEN) {
         // the models follow the seven garden pictures; the big ones stand on the first of their tiles
         int kind = map_image_at(grid_offset) - image_group(GROUP_TERRAIN_GARDEN);

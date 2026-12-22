@@ -72,9 +72,12 @@ int model_has_own_ground(building_type type);
 /** Approximate height of a building's model (for picking and the camera) */
 float model_building_height(const building *b);
 
-void model_tree(mesh *out, float cx, float cz, int climate, unsigned int seed);
-void model_shrub(mesh *out, float cx, float cz, unsigned int seed);
-void model_rock(mesh *out, float cx, float cz, unsigned int seed, int large);
+/** Trees as in the game's picture (0 to 31) for the climate */
+void model_tree(mesh *out, int climate, int picture, unsigned int seed);
+/** Scrub as in the game's picture (0 to 7): cypresses, reeds or palms */
+void model_shrub(mesh *out, int climate, int picture, unsigned int seed);
+/** Rocks as in the game's picture: 0 to 7 stand on one tile, 8 to 11 on 2x2 and 12 and 13 on 3x3; on_hill: those of the hills */
+void model_rock(mesh *out, int climate, int on_hill, int picture, unsigned int seed);
 /** What is left of a building on one tile. kind = which of the game's eight pictures of rubble (0 to 7) */
 void model_rubble(mesh *out, int kind, unsigned int seed);
 /** Garden as in the game's garden picture `kind`: 0 to 3 fill one tile, 4 to 6 fill 2x2 tiles */
