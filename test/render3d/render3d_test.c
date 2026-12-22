@@ -58,8 +58,8 @@ static void write_ppm(const char *dir, const char *name, const color_t *pixels, 
     if (!dir) {
         return;
     }
-    char path[512];
-    snprintf(path, sizeof(path), "%s/%s.ppm", dir, name);
+    char path[1200];
+    snprintf(path, sizeof(path), "%s/%.100s.ppm", dir, name);
     FILE *fp = fopen(path, "wb");
     if (!fp) {
         return;
@@ -1098,6 +1098,8 @@ static const int HOUSE_GROUP[20] = {
 
 // a picture to show in place of the map's, for a stand-in building (see compare_buildings)
 static int stand_in_image;
+// the name of the picture to write, if not the building's type
+static const char *compare_name;
 
 // RENDER3D_COMPARE=<type>[,<type>...] or "all": for each building type found in the save writes
 // compare-<type>.ppm: the game's 2D picture | the 3D model from the 2D angle | from the opposite side |
@@ -1270,7 +1272,11 @@ static void compare_building(const building *b, const char *dir)
         }
     }
     char name[64];
-    snprintf(name, sizeof(name), "compare-%03d", b->type);
+    if (compare_name) {
+        snprintf(name, sizeof(name), "%.60s", compare_name);
+    } else {
+        snprintf(name, sizeof(name), "compare-%03d", b->type);
+    }
     write_ppm(dir, name, sheet, W * panels, H);
     free(render3d);
     free(sheet);
@@ -1376,6 +1382,84 @@ static void farm_growth(building *b)
     }
 }
 
+/**
+ * RENDER3D_HOUSES=<first level>-<last level>: every picture of these house levels, each on a house put
+ * on clear ground for it, as house-<level>-<picture>.ppm like compare_building does; with RENDER3D_LOOK_HOUSE=
+ * <yaw in degrees>,<distance>,<pitch in degrees> a view from there instead
+ */
+static void compare_houses(const char *dir, const char *levels)
+{
+    static const int PICTURES[20][3] = { { 0, 1, 4 }, { 2, 3, 5 }, { 0, 1, 4 }, { 2, 3, 5 }, { 0, 1, 4 }, { 2, 3, 5 },
+        { 0, 1, 4 }, { 2, 3, 5 }, { 0, 1, 4 }, { 2, 3, 5 }, { 0, 1, -1 }, { 2, 3, -1 }, { 0, 1, -1 }, { 2, 3, -1 },
+        { 0, -1, -1 }, { 1, -1, -1 }, { 0, -1, -1 }, { 1, -1, -1 }, { 0, -1, -1 }, { 1, -1, -1 } };
+    int first = 0, last = 19, px = -1, py = -1;
+    sscanf(levels, "%d-%d", &first, &last);
+    for (int y = 4; y < map_grid_height() - 10 && px < 0; y++) {
+        for (int x = 4; x < map_grid_width() - 10 && px < 0; x++) {
+            int clear = 1;
+            for (int i = 0; i < 64 && clear; i++) {
+                clear = !(map_terrain_get(map_grid_offset(x + i % 8, y + i / 8)) & TERRAIN_NOT_CLEAR) &&
+                    map_elevation_at(map_grid_offset(x + i % 8, y + i / 8)) == map_elevation_at(map_grid_offset(x, y));
+            }
+            if (clear) {
+                px = x + 2;
+                py = y + 2;
+            }
+        }
+    }
+    if (px < 0) {
+        printf("no clear ground for the houses\n");
+        return;
+    }
+    for (int level = first; level <= last && level < 20; level++) {
+        for (int k = 0; k < 3 && PICTURES[level][k] >= 0; k++) {
+            int image_id = image_group(HOUSE_GROUP[level]) + PICTURES[level][k];
+            int size = (image_get(image_id)->width + 2) / 60;
+            building *b = building_create(BUILDING_HOUSE_SMALL_TENT + level, px, py);
+            b->state = BUILDING_STATE_IN_USE;
+            b->size = b->house_size = (unsigned char) size;
+            b->subtype.house_level = (short) level;
+            b->house_population = 10;
+            map_building_tiles_add(b->id, px, py, size, image_id, TERRAIN_BUILDING);
+            mesh model;
+            mesh_init(&model);
+            model_building(&model, b);
+            int detail = 0;
+            for (int i = 0; i < model.count / 3; i++) {
+                detail += model.flags[i] & MESH_DETAIL;
+            }
+            printf("  triangles of house %02d-%d: %d, without detail %d\n", level, PICTURES[level][k], model.count / 3, model.count / 3 - detail);
+            mesh_free(&model);
+            char name[64];
+            snprintf(name, sizeof(name), "house-%02d-%d", level, PICTURES[level][k]);
+            scene3d_set_solo_building(b->id);
+            scene3d_invalidate();
+            scene3d_update();
+            if (getenv("RENDER3D_LOOK_HOUSE")) {
+                float at[3] = { -135, 4, 35 };
+                sscanf(getenv("RENDER3D_LOOK_HOUSE"), "%f,%f,%f", &at[0], &at[1], &at[2]);
+                camera3d cam;
+                camera3d_init(&cam, px + size / 2.0f, py + size / 2.0f, at[0] * (float) M_PI / 180);
+                cam.distance = at[1] * size;
+                cam.orbit_pitch = at[2] * (float) M_PI / 180;
+                const int w = 700, h = 520;
+                color_t *pixels = calloc((size_t) w * h, sizeof(color_t));
+                view3d_render(pixels, w, 0, 0, w, h, &cam, 0);
+                texture3d_finish_hd();
+                view3d_render(pixels, w, 0, 0, w, h, &cam, 0);
+                write_ppm(dir, name, pixels, w, h);
+                free(pixels);
+            } else {
+                compare_name = name;
+                compare_building(b, dir);
+                compare_name = 0;
+            }
+            map_building_tiles_remove(b->id, px, py);
+            b->state = BUILDING_STATE_UNUSED;
+        }
+    }
+}
+
 static int compare_buildings(const char *file, const char *dir, const char *list)
 {
     time_set_millis(0);
@@ -1392,6 +1476,10 @@ static int compare_buildings(const char *file, const char *dir, const char *list
     choose_baths();
     scene3d_invalidate();
     scene3d_update();
+    if (getenv("RENDER3D_HOUSES")) {
+        compare_houses(dir, getenv("RENDER3D_HOUSES"));
+        return 1;
+    }
     dump_images(dir);
     if (getenv("RENDER3D_ANIMATIONS")) {
         dump_animations(dir);

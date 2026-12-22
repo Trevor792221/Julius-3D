@@ -1,12 +1,8 @@
-// Houses: tents, shacks, hovels, casae, insulae, villas and palaces
+// Houses: insulae, villas and palaces (the tents, shacks, hovels and casae are in models_huts.c)
 //
-// Every level should look clearly richer than the one below it: canvas tents, timber and wattle
-// shacks, mud-brick hovels with yards, plastered casae with tiled roofs and gardens, apartment
-// blocks with shops and balconies, domus villas around an atrium and a peristyle, and palaces with
-// porticoes, pools, statues and a domed hall.
-//
-// The small houses are built as "units" around the origin with their front towards +z, and then
-// turned and moved into place, so merged 2x2 houses can be clusters of units around a shared yard.
+// Every level should look clearly richer than the one below it: apartment blocks with shops and
+// balconies, villas around an atrium and a peristyle, and palaces with porticoes, pools, statues
+// and a domed hall.
 
 #include "core/image_group.h"
 #include "graphics/image.h"
@@ -15,14 +11,7 @@
 #include "models_internal.h"
 
 #define OPENING 0x231c16
-#define WATTLE 0x8b6b47
-#define EMBER 0xe0662a
-#define FLAME 0xf2b443
 #define ROPE 0xc9b88c
-#define FIELDSTONE 0x8c8579
-#define BLANKET_RED 0x9a3a32
-#define BLANKET_BLUE 0x3d5a8a
-#define IRON_POT 0x3c3a38
 
 // ---------------------------------------------------------------------------------------------
 // Small helpers
@@ -114,27 +103,6 @@ static void door_at(mesh *m, int f, float x, float z, float y, float w, float h,
     }
 }
 
-/** Moves the triangles added since `start`: scaled, turned by q quarter turns around the origin, moved */
-static void place_since(mesh *m, int start, int q, float scale, float dx, float dz)
-{
-    static const float C[4] = { 1, 0, -1, 0 };
-    static const float S[4] = { 0, 1, 0, -1 };
-    float c = C[q & 3], s = S[q & 3];
-    for (int i = start; i < m->count; i++) {
-        r3d_vertex *v = &m->v[i];
-        float x = v->x * scale, z = v->z * scale;
-        v->x = x * c - z * s + dx;
-        v->z = x * s + z * c + dz;
-        v->y *= scale;
-        vec3 n = m->vertex_normals[i];
-        m->vertex_normals[i] = v3(n.x * c - n.z * s, n.y, n.x * s + n.z * c);
-    }
-    for (int t = start / 3; t < m->count / 3; t++) {
-        vec3 n = m->normals[t];
-        m->normals[t] = v3(n.x * c - n.z * s, n.y, n.x * s + n.z * c);
-    }
-}
-
 /** Smooth low-poly lump (24 triangles) for bushes, sacks, foliage */
 static void lump(mesh *m, float cx, float cy, float cz, float rx, float ry, float rz, color_t color)
 {
@@ -161,28 +129,6 @@ static void lump(mesh *m, float cx, float cy, float cz, float rx, float ry, floa
             } else {
                 mesh_quad_smooth(m, p[0], p[1], p[2], p[3], n[0], n[1], n[2], n[3], c);
             }
-        }
-    }
-}
-
-/** Round log or bar from a to b (horizontal-ish), with end caps */
-static void log_between(mesh *m, vec3 a, vec3 b, float r, int sides, color_t bark, color_t end)
-{
-    vec3 d = v3_normalize(v3_sub(b, a));
-    vec3 u = fabsf(d.y) > 0.9f ? v3(1, 0, 0) : v3(0, 1, 0);
-    vec3 v = v3_normalize(v3_cross(d, u));
-    u = v3_cross(v, d);
-    vec3 mid = v3_scale(v3_add(a, b), 0.5f);
-    for (int i = 0; i < sides; i++) {
-        float a0 = (float) (2 * M_PI * i / sides), a1 = (float) (2 * M_PI * (i + 1) / sides);
-        vec3 n0 = v3_add(v3_scale(u, cosf(a0)), v3_scale(v, sinf(a0)));
-        vec3 n1 = v3_add(v3_scale(u, cosf(a1)), v3_scale(v, sinf(a1)));
-        vec3 p0 = v3_add(a, v3_scale(n0, r)), p1 = v3_add(a, v3_scale(n1, r));
-        vec3 q0 = v3_add(b, v3_scale(n0, r)), q1 = v3_add(b, v3_scale(n1, r));
-        mesh_quad_smooth(m, p0, p1, q1, q0, n0, n1, n1, n0, bark);
-        if (end) {
-            mesh_tri_out(m, a, p0, p1, mid, end);
-            mesh_tri_out(m, b, q0, q1, mid, end);
         }
     }
 }
@@ -246,17 +192,6 @@ static void post(mesh *m, float x, float z, float y0, float y1, float r, color_t
     }
 }
 
-/** Flat horizontal disc facing up */
-static void disc(mesh *m, float x, float z, float y, float r, int segments, color_t c)
-{
-    vec3 center = v3(x, y, z), below = v3(x, y - 1, z);
-    for (int i = 0; i < segments; i++) {
-        float a0 = (float) (2 * M_PI * i / segments), a1 = (float) (2 * M_PI * (i + 1) / segments);
-        mesh_tri_out(m, center, v3(x + r * cosf(a0), y, z + r * sinf(a0)), v3(x + r * cosf(a1), y, z + r * sinf(a1)),
-            below, c);
-    }
-}
-
 /** Storage jar or amphora standing on the ground */
 static void jar(mesh *m, float x, float z, float y, float h, color_t c)
 {
@@ -264,155 +199,6 @@ static void jar(mesh *m, float x, float z, float y, float h, color_t c)
     float hh[] = { 0, h * 0.5f, h * 0.88f, h };
     shape_lathe(m, x, y, z, r, hh, 4, 6, c, 0);
 }
-
-/** Cooking pot (open, dark inside) */
-static void pot(mesh *m, float x, float z, float y, float r, color_t c)
-{
-    float pr[] = { r * 0.6f, r, r * 0.85f };
-    float ph[] = { 0, r * 0.7f, r * 1.2f };
-    shape_lathe(m, x, y, z, pr, ph, 3, 6, c, 0);
-    disc(m, x, z, y + r * 1.1f, r * 0.8f, 6, OPENING);
-}
-
-/** Ring of stones with embers, a couple of logs and a small flame; with a pot on a tripod if asked */
-static void campfire(mesh *m, float x, float z, int with_pot, unsigned int seed)
-{
-    mesh_cylinder(m, x, z, 0.055f, 0, 0.022f, 6, FIELDSTONE, color_scale(FIELDSTONE, 0.8f));
-    disc(m, x, z, 0.026f, 0.04f, 6, 0x3a302a);
-    int old = mesh_set_detail(m, 1);
-    float a = rnd(seed, 3) * 3.0f;
-    for (int i = 0; i < 2; i++) {
-        float aa = a + i * 1.6f;
-        vec3 p = v3(x - cosf(aa) * 0.04f, 0.03f, z - sinf(aa) * 0.04f);
-        vec3 q = v3(x + cosf(aa) * 0.04f, 0.036f, z + sinf(aa) * 0.04f);
-        log_between(m, p, q, 0.008f, 3, WOOD_DARK, 0);
-    }
-    mesh_set_detail(m, old);
-    mesh_cone(m, x, z, 0.022f, 0.026f, 0.085f, 5, FLAME);
-    mesh_cone(m, x + 0.01f, z - 0.006f, 0.016f, 0.026f, 0.06f, 4, EMBER);
-    if (with_pot) {
-        old = mesh_set_detail(m, 1);
-        float top = 0.15f;
-        for (int i = 0; i < 3; i++) {
-            float aa = (float) (i * 2.094 + 0.4);
-            vec3 foot = v3(x + cosf(aa) * 0.07f, 0, z + sinf(aa) * 0.07f);
-            vec3 side = v3(-sinf(aa) * 0.004f, 0, cosf(aa) * 0.004f);
-            mesh_quad_out(m, v3_sub(foot, side), v3_add(foot, side), v3(x + side.x, top, z + side.z),
-                v3(x - side.x, top, z - side.z), v3(x, top * 0.4f, z), WOOD_DARK);
-        }
-        pot(m, x, z, 0.075f, 0.026f, IRON_POT);
-        mesh_set_detail(m, old);
-    }
-}
-
-/** Blanket roll lying on the ground */
-static void bedroll(mesh *m, float x, float z, float len, int along_x, color_t c)
-{
-    float hx = along_x ? len / 2 : 0.04f, hz = along_x ? 0.04f : len / 2;
-    mesh_box(m, x - hx, 0, z - hz, x + hx, 0.008f, z + hz, color_scale(c, 0.85f), c);
-    int old = mesh_set_detail(m, 1);
-    vec3 a = along_x ? v3(x + hx - 0.02f, 0.022f, z - hz) : v3(x - hx, 0.022f, z + hz - 0.02f);
-    vec3 b = along_x ? v3(x + hx - 0.02f, 0.022f, z + hz) : v3(x + hx, 0.022f, z + hz - 0.02f);
-    log_between(m, a, b, 0.018f, 6, color_scale(c, 0.95f), color_scale(c, 0.7f));
-    mesh_set_detail(m, old);
-}
-
-// local roof frame: u along the ridge, w across it
-// ---------------------------------------------------------------------------------------------
-// Tents
-
-/**
- * Ridge tent around the origin: ridge along z, half width hw, half length hl, height h, with
- * low side walls if wall > 0. The entrance faces +z.
- */
-static void tent(mesh *m, float hw, float hl, float h, float wall, color_t canvas, color_t stripe, unsigned int seed)
-{
-    float px[4], py[4];
-    int n = 0;
-    px[n] = hw; py[n++] = 0;
-    if (wall > 0) {
-        px[n] = hw; py[n++] = wall;
-    }
-    px[n] = hw * 0.5f; py[n++] = wall + (h - wall) * 0.56f;
-    px[n] = 0; py[n++] = h;
-    vec3 in = v3(0, h * 0.3f, 0);
-    int panels = stripe != canvas ? 3 : 1;
-    for (int side = -1; side <= 1; side += 2) {
-        for (int i = 0; i < n - 1; i++) {
-            float xa = px[i] * side, xb = px[i + 1] * side;
-            for (int p = 0; p < panels; p++) {
-                float za = -hl + 2 * hl * p / panels, zb = -hl + 2 * hl * (p + 1) / panels;
-                color_t c = (p & 1) ? stripe : canvas;
-                if (i < n - 2) {
-                    c = color_scale(c, 0.94f);
-                }
-                mesh_quad_out(m, v3(xa, py[i], za), v3(xa, py[i], zb), v3(xb, py[i + 1], zb), v3(xb, py[i + 1], za),
-                    in, c);
-            }
-        }
-    }
-    // back end
-    for (int side = -1; side <= 1; side += 2) {
-        for (int i = 0; i < n - 1; i++) {
-            mesh_tri_out(m, v3(0, 0, -hl), v3(px[i] * side, py[i], -hl), v3(px[i + 1] * side, py[i + 1], -hl), in,
-                color_scale(canvas, 0.97f));
-        }
-    }
-    // front end with the entrance
-    float ow = hw * 0.36f, ah = h * 0.78f;
-    for (int side = -1; side <= 1; side += 2) {
-        vec3 base = v3(ow * side, 0, hl);
-        for (int i = 0; i < n; i++) {
-            vec3 a = v3(px[i] * side, py[i], hl);
-            vec3 b = i < n - 1 ? v3(px[i + 1] * side, py[i + 1], hl) : v3(0, ah, hl);
-            mesh_tri_out(m, base, a, b, in, color_scale(canvas, 0.97f));
-        }
-    }
-    mesh_tri_out(m, v3(-ow, 0, hl - 0.01f), v3(ow, 0, hl - 0.01f), v3(0, ah, hl - 0.01f), in, OPENING);
-    int old = mesh_set_detail(m, 1);
-    // flaps tied back
-    for (int side = -1; side <= 1; side += 2) {
-        vec3 a = v3(ow * side, 0.01f, hl), b = v3(0, ah, hl);
-        vec3 c = v3((ow + 0.05f) * side, 0.04f, hl + 0.045f);
-        mesh_tri(m, a, b, c, color_scale(canvas, 0.85f));
-        mesh_tri(m, a, c, b, color_scale(canvas, 0.85f));
-    }
-    // poles, ridge pole and guy ropes
-    post(m, 0, hl + 0.004f, 0, h + 0.035f, 0.006f, WOOD_DARK);
-    post(m, 0, -hl - 0.004f, 0, h + 0.035f, 0.006f, WOOD_DARK);
-    mesh_box(m, -0.006f, h - 0.004f, -hl - 0.02f, 0.006f, h + 0.01f, hl + 0.02f, WOOD_DARK, WOOD);
-    for (int end = -1; end <= 1; end += 2) {
-        rope(m, v3(0, h + 0.025f, end * (hl + 0.004f)), v3(0, 0, end * (hl + 0.1f)));
-        for (int side = -1; side <= 1; side += 2) {
-            float zr = end * hl * 0.6f;
-            rope(m, v3(px[n - 2] * side, py[n - 2], zr), v3((hw + 0.1f) * side, 0, zr));
-        }
-    }
-    // a patch on the canvas
-    if (rnd(seed, 11) < 0.7f) {
-        int side = rnd(seed, 12) < 0.5f ? -1 : 1;
-        vec3 lo = v3(px[n - 2] * side, py[n - 2], 0), hi = v3(0, h, 0);
-        vec3 nrm = v3_normalize(v3(side * (hi.y - lo.y), fabsf(lo.x - hi.x), 0));
-        vec3 off = v3_scale(nrm, 0.004f);
-        float z0 = -hl * 0.6f + rnd(seed, 13) * hl * 0.6f, z1 = z0 + hl * 0.45f;
-        vec3 a = v3_add(v3_lerp(lo, hi, 0.2f), off), b = v3_add(v3_lerp(lo, hi, 0.65f), off);
-        mesh_quad_out(m, v3(a.x, a.y, z0), v3(a.x, a.y, z1), v3(b.x, b.y, z1), v3(b.x, b.y, z0), in,
-            color_scale(color_mix(canvas, 0x9a8a6a, 0.5f), 0.95f));
-    }
-    mesh_set_detail(m, old);
-}
-
-// ---------------------------------------------------------------------------------------------
-// Shacks: timber and wattle huts with sagging thatch and a lean-to
-
-// ---------------------------------------------------------------------------------------------
-// Hovels: mud brick with thatch, a yard and a fence
-
-// ---------------------------------------------------------------------------------------------
-// Casae: plastered, tiled roofs, shutters and a small garden
-
-// ---------------------------------------------------------------------------------------------
-// Low houses: one unit on 1x1, clusters of units around a yard when merged into 2x2
 
 // ---------------------------------------------------------------------------------------------
 // Vacant lot: stakes with a rope, a sign and a few building materials
@@ -447,9 +233,6 @@ static void vacant_lot(mesh *m, int size, unsigned int seed)
 }
 
 // ---------------------------------------------------------------------------------------------
-// Insulae, villas and palaces (first versions)
-
-// ---------------------------------------------------------------------------------------------
 // Shared pieces of the large houses
 
 /** Leafy potted shrub */
@@ -481,13 +264,9 @@ static void laundry(mesh *m, vec3 a, vec3 b, unsigned int seed)
 }
 
 // ---------------------------------------------------------------------------------------------
-// The small houses as the game draws them, one model for each of the game's pictures (two of each
-// level on one tile, one of four together on a merged 2x2 house)
+// The houses as the game draws them, one model for each of the game's pictures
 
 #define HOUSE_GRASS 0x5f7a2c
-#define THATCH_STRAW 0xb08a58
-#define HOVEL_STONE 0x4c4c5a
-#define CASA_PLASTER 0xdccfa6
 #define RUBBLE 0xd2c9b0
 
 /** The picture of the game's house group the house shows (0..5), as the map has it */
@@ -515,15 +294,6 @@ static int house_picture(const building *b, int level)
     return b->size >= 2 ? 4 + (level & 1) : (level & 1) * 2;
 }
 
-/** Grass over the whole house, a worn patch on it */
-static void house_ground(mesh *m, float size, float px, float pz, float rx, float rz, color_t patch, unsigned int seed)
-{
-    mesh_flat(m, 0.02f, 0.02f, size - 0.02f, size - 0.02f, 0.004f, color_vary(HOUSE_GRASS, seed, 0.04f));
-    if (rx > 0) {
-        ground_patch(m, px, pz, rx, rz, 0.006f, color_vary(patch, seed + 1, 0.05f), seed);
-    }
-}
-
 /** Ring of pale stones round a yard */
 static void stone_ring(mesh *m, float cx, float cz, float rx, float rz, int count, unsigned int seed)
 {
@@ -544,304 +314,6 @@ static void scattered_stones(mesh *m, const float *xz, int count, unsigned int s
         lump(m, xz[2 * i], s * 0.5f, xz[2 * i + 1], s * 1.2f, s * 0.8f, s, color_vary(RUBBLE, seed + i, 0.08f));
     }
     mesh_set_detail(m, old);
-}
-
-static void red_pots(mesh *m, const float *xz, int count)
-{
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < count; i++) {
-        jar(m, xz[2 * i], xz[2 * i + 1], 0, 0.08f, i & 1 ? 0xa8442e : 0xb8553a);
-    }
-    mesh_set_detail(m, old);
-}
-
-/** Hide tent on crossed poles: ridge along x (opening to the east) or z (opening to the south) */
-static void hide_tent(mesh *m, float x, float z, int along_z, int large, color_t cover, color_t side,
-    unsigned int seed)
-{
-    float hw = large ? 0.21f : 0.17f, hl = large ? 0.25f : 0.2f, h = large ? 0.3f : 0.25f;
-    int start = m->count;
-    tent(m, hw, hl, h, large ? 0.04f : 0, cover, side, seed);
-    int old = mesh_set_detail(m, 1);
-    for (int end = -1; end <= 1; end += 2) {
-        float ze = end * (hl + 0.006f);
-        log_between(m, v3(-hw * 0.35f, 0, ze), v3(hw * 0.18f, h + 0.07f, ze), 0.007f, 4, WOOD, 0);
-        log_between(m, v3(hw * 0.35f, 0, ze), v3(-hw * 0.18f, h + 0.07f, ze), 0.007f, 4, WOOD, 0);
-    }
-    mesh_set_detail(m, old);
-    place_since(m, start, along_z ? 0 : 3, 1, x, z);
-}
-
-/** Thatched A-frame hut, its roof down to the ground: ridge along x (door to the east) or z (door south) */
-static void thatch_hut(mesh *m, float x, float z, int along_z, float len, float width, unsigned int seed)
-{
-    int start = m->count;
-    float hw = width / 2, hl = len / 2, h = width * 0.72f, foot = 0.03f;
-    color_t straw = color_vary(THATCH_STRAW, seed, 0.06f);
-    // low walls of wattle at the foot
-    mesh_box(m, -hw + 0.02f, 0, -hl, hw - 0.02f, foot + 0.02f, hl, WATTLE, WATTLE);
-    for (int side = -1; side <= 1; side += 2) {
-        vec3 a = v3(side * (hw + 0.03f), foot, -hl - 0.03f), b = v3(side * (hw + 0.03f), foot, hl + 0.03f);
-        vec3 c = v3(0, h, hl + 0.03f), d = v3(0, h, -hl - 0.03f);
-        mesh_quad_out(m, a, b, c, d, v3(0, h * 0.3f, 0), straw);
-        // the thatch's ragged courses
-        int old = mesh_set_detail(m, 1);
-        for (int k = 1; k < 4; k++) {
-            float t = k / 4.0f;
-            vec3 p = v3_lerp(a, d, t), q = v3_lerp(b, c, t);
-            vec3 out = v3(side * 0.012f, 0.008f, 0);
-            mesh_quad_out(m, p, q, v3_add(q, out), v3_add(p, out), v3(0, 0, 0), color_scale(straw, 0.86f));
-        }
-        mesh_set_detail(m, old);
-    }
-    // the gable ends: the door at the front, plain at the back
-    for (int end = -1; end <= 1; end += 2) {
-        float ze = end * hl;
-        mesh_tri_out(m, v3(-hw, foot, ze), v3(hw, foot, ze), v3(0, h - 0.02f, ze), v3(0, h * 0.3f, -ze),
-            end > 0 ? OPENING : color_scale(WATTLE, 0.9f));
-    }
-    int old = mesh_set_detail(m, 1);
-    log_between(m, v3(0, h + 0.01f, -hl - 0.05f), v3(0, h + 0.01f, hl + 0.05f), 0.012f, 4, color_scale(straw, 0.8f), 0);
-    log_between(m, v3(-0.03f, h - 0.05f, hl + 0.04f), v3(0.04f, h + 0.06f, hl + 0.04f), 0.006f, 4, WOOD_DARK, 0);
-    log_between(m, v3(0.03f, h - 0.05f, hl + 0.04f), v3(-0.04f, h + 0.06f, hl + 0.04f), 0.006f, 4, WOOD_DARK, 0);
-    mesh_set_detail(m, old);
-    place_since(m, start, along_z ? 0 : 3, 1, x, z);
-}
-
-/** Hovel: dark fieldstone walls under a deep, shaggy thatch with a smoke hole */
-static void stone_hovel(mesh *m, float x, float z, float y, float w, float d, unsigned int seed)
-{
-    color_t stone = color_vary(HOVEL_STONE, seed, 0.05f);
-    color_t straw = color_vary(0xc8a068, seed + 1, 0.05f);
-    float x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2, wall = w * 0.32f;
-    mesh_box(m, x0, y, z0, x1, y + wall, z1, stone, stone);
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 6; i++) {
-        float t = (i + 0.5f) / 6;
-        mesh_box_c(m, x0 + w * t, z1 + 0.004f, 0.03f, 0.006f, y + wall * (0.2f + 0.5f * rnd(seed, i)),
-            y + wall * (0.4f + 0.5f * rnd(seed, i)), color_scale(stone, 1.25f), stone);
-    }
-    mesh_set_detail(m, old);
-    fquad(m, FACE_SOUTH, x + w * 0.18f, z1, -0.035f, 0.035f, y, y + wall * 0.85f, 0.003f, OPENING);
-    float rise = w * 0.42f;
-    shape_roof(m, x0, z0, x1, z1, y + wall, rise, SHAPE_ROOF_HIP, 0.07f, straw, straw);
-    lump(m, x, y + wall + rise * 0.55f, z, w * 0.42f, rise * 0.55f, d * 0.42f, color_scale(straw, 1.04f));
-    old = mesh_set_detail(m, 1);
-    // ragged eaves and the smoke hole
-    for (int i = 0; i < 8; i++) {
-        float t = (i + 0.5f) / 8;
-        lump(m, x0 - 0.04f + (w + 0.08f) * t, y + wall + 0.01f, z1 + 0.05f, 0.04f, 0.025f, 0.03f,
-            color_scale(straw, 0.9f + 0.15f * rnd(seed, i + 9)));
-    }
-    mesh_box_c(m, x + w * 0.05f, z + d * 0.16f, 0.03f, 0.03f, y + wall + rise * 0.55f, y + wall + rise * 0.62f + 0.04f,
-        OPENING, OPENING);
-    mesh_set_detail(m, old);
-}
-
-/** Rubble-stone cottage with a tiled roof (hipped, or gabled along x or z) */
-static void stone_cottage(mesh *m, float x, float z, float w, float d, float h, shape_roof_type roof_type,
-    int chimney, unsigned int seed)
-{
-    color_t wall = color_vary(CASA_PLASTER, seed, 0.03f);
-    color_t roof = color_vary(0xc8643a, seed + 1, 0.04f);
-    float x0 = x - w / 2, x1 = x + w / 2, z0 = z - d / 2, z1 = z + d / 2;
-    mesh_box(m, x0 - 0.01f, 0, z0 - 0.01f, x1 + 0.01f, 0.04f, z1 + 0.01f, color_scale(RUBBLE, 0.8f), RUBBLE);
-    mesh_box(m, x0, 0.04f, z0, x1, h, z1, wall, wall);
-    int old = mesh_set_detail(m, 1);
-    // stones showing through the plaster
-    for (int i = 0; i < 5; i++) {
-        float t = rnd(seed, i + 20), u = rnd(seed, i + 30);
-        fquad(m, FACE_SOUTH, x0 + w * (0.1f + 0.8f * t), z1, -0.025f, 0.025f, 0.06f + (h - 0.12f) * u,
-            0.09f + (h - 0.12f) * u, 0.002f, color_scale(wall, 0.84f));
-        fquad(m, FACE_EAST, x1, z0 + d * (0.1f + 0.8f * u), -0.025f, 0.025f, 0.06f + (h - 0.12f) * t,
-            0.09f + (h - 0.12f) * t, 0.002f, color_scale(wall, 0.84f));
-    }
-    mesh_set_detail(m, old);
-    if (roof_type == SHAPE_ROOF_GABLE_Z) {
-        // the door in the long east side, under the eaves
-        door_at(m, FACE_EAST, x1, z0 + d * 0.62f, 0.04f, 0.07f, h * 0.62f, wall, WOOD_DARK, 0);
-        small_window(m, FACE_EAST, x1, z0 + d * 0.28f, h * 0.5f, 0.05f, 0.06f, wall);
-        small_window(m, FACE_SOUTH, x, z1, h * 0.5f, 0.05f, 0.06f, wall);
-    } else {
-        door_at(m, FACE_SOUTH, x0 + w * 0.68f, z1, 0.04f, 0.07f, h * 0.62f, wall, WOOD_DARK, 0);
-        small_window(m, FACE_SOUTH, x0 + w * 0.3f, z1, h * 0.5f, 0.05f, 0.06f, wall);
-        small_window(m, FACE_EAST, x1, z, h * 0.5f, 0.05f, 0.06f, wall);
-    }
-    float rise = (roof_type == SHAPE_ROOF_GABLE_X ? d : roof_type == SHAPE_ROOF_GABLE_Z ? w : fminf(w, d)) * 0.42f;
-    shape_roof(m, x0, z0, x1, z1, h, rise, roof_type, 0.04f, roof, wall);
-    if (chimney) {
-        mesh_box_c(m, x0 + w * 0.25f, z, 0.025f, 0.025f, h + rise * 0.5f, h + rise + 0.08f, wall, wall);
-    }
-}
-
-static void tent_house(mesh *m, int pic, unsigned int seed)
-{
-    if (pic <= 3) {
-        static const float PATCH[4][4] = { { 0.45f, 0.5f, 0.4f, 0.36f }, { 0.48f, 0.5f, 0.38f, 0.38f },
-            { 0.45f, 0.55f, 0.42f, 0.38f }, { 0.45f, 0.55f, 0.4f, 0.4f } };
-        house_ground(m, 1, PATCH[pic][0], PATCH[pic][1], PATCH[pic][2], PATCH[pic][3], 0xc8b080, seed);
-        static const float STONES[4][8] = { { 0.18f, 0.62f, 0.3f, 0.78f, 0.24f, 0.7f, 0.62f, 0.8f },
-            { 0.2f, 0.58f, 0.3f, 0.74f, 0.4f, 0.8f, 0.24f, 0.66f },
-            { 0.82f, 0.72f, 0.3f, 0.82f, 0.4f, 0.86f, 0.88f, 0.55f },
-            { 0.24f, 0.8f, 0.36f, 0.86f, 0.5f, 0.88f, 0.86f, 0.62f } };
-        scattered_stones(m, STONES[pic], 4, seed);
-        static const float POTS[4][6] = { { 0.8f, 0.42f, 0.74f, 0.58f, 0.62f, 0.7f }, { 0.84f, 0.48f, 0.78f, 0.32f, 0.7f, 0.7f },
-            { 0.12f, 0.42f, 0.74f, 0.86f, 0.62f, 0.84f }, { 0.18f, 0.72f, 0.3f, 0.84f, 0.82f, 0.36f } };
-        red_pots(m, POTS[pic], 3);
-        switch (pic) {
-            case 0: hide_tent(m, 0.42f, 0.42f, 0, 0, color_vary(0x5e4e40, seed, 0.05f), color_vary(0x5e4e40, seed, 0.05f), seed); break;
-            case 1: hide_tent(m, 0.48f, 0.4f, 1, 0, color_vary(0x4a3022, seed, 0.05f), color_vary(0x4a3022, seed, 0.05f), seed); break;
-            case 2: hide_tent(m, 0.46f, 0.4f, 1, 1, color_vary(0x6e6a3a, seed, 0.05f), color_vary(0x6e6a3a, seed, 0.05f), seed); break;
-            default: hide_tent(m, 0.44f, 0.46f, 0, 1, color_vary(0x9e6a58, seed, 0.05f), color_vary(0x6e6a3a, seed, 0.05f), seed); break;
-        }
-        bedroll(m, 0.62f, 0.86f, 0.14f, 1, rnd(seed, 3) < 0.5f ? BLANKET_RED : BLANKET_BLUE);
-        return;
-    }
-    int large = pic == 5;
-    house_ground(m, 2, 0.95f, 1.0f, 0.8f, 0.75f, 0xb8b090, seed);
-    if (!large) {
-        // a grey rocky patch on the west, four tents round it
-        ground_patch(m, 0.5f, 1.3f, 0.42f, 0.38f, 0.01f, color_vary(0xb8b8a0, seed + 2, 0.04f), seed + 2);
-        hide_tent(m, 0.62f, 0.78f, 1, 0, color_vary(0xc89484, seed, 0.04f), color_vary(0xc89484, seed, 0.04f), seed);
-        hide_tent(m, 0.95f, 0.3f, 1, 0, color_vary(0xb86a2a, seed + 1, 0.04f), color_vary(0xb86a2a, seed + 1, 0.04f), seed + 1);
-        hide_tent(m, 1.6f, 0.42f, 1, 0, color_vary(0x4a3022, seed + 2, 0.04f), color_vary(0x4a3022, seed + 2, 0.04f), seed + 2);
-        hide_tent(m, 1.68f, 1.62f, 1, 0, color_vary(0x7a4a28, seed + 3, 0.04f), color_vary(0x7a4a28, seed + 3, 0.04f), seed + 3);
-    } else {
-        hide_tent(m, 0.48f, 0.58f, 1, 1, color_vary(0xd8c8a0, seed, 0.04f), color_vary(0xd8c8a0, seed, 0.04f), seed);
-        hide_tent(m, 0.72f, 1.22f, 0, 1, color_vary(0xc07a6a, seed + 1, 0.04f), color_vary(0x8a5a4a, seed + 1, 0.04f), seed + 1);
-        hide_tent(m, 1.2f, 0.45f, 1, 1, color_vary(0xd0c098, seed + 2, 0.04f), color_vary(0xd0c098, seed + 2, 0.04f), seed + 2);
-        hide_tent(m, 1.52f, 1.6f, 1, 1, color_vary(0x6a4a30, seed + 3, 0.04f), color_vary(0x6a4a30, seed + 3, 0.04f), seed + 3);
-    }
-    campfire(m, 1.1f, 1.05f, 1, seed);
-    static const float STONES[12] = { 0.2f, 1.8f, 0.3f, 1.86f, 1.25f, 1.75f, 1.85f, 0.95f, 1.92f, 1.1f, 0.4f, 0.4f };
-    scattered_stones(m, STONES, 6, seed);
-    static const float POTS[8] = { 0.18f, 1.6f, 1.3f, 1.72f, 1.88f, 0.75f, 0.95f, 1.5f };
-    red_pots(m, POTS, 4);
-    bedroll(m, 1.3f, 1.25f, 0.14f, 0, BLANKET_BLUE);
-}
-
-static void shack_house(mesh *m, int pic, unsigned int seed)
-{
-    if (pic <= 3) {
-        house_ground(m, 1, 0.5f, 0.5f, 0.4f, 0.38f, 0xc8b688, seed);
-        stone_ring(m, 0.5f, 0.5f, 0.42f, 0.4f, 22, seed);
-        switch (pic) {
-            case 0: thatch_hut(m, 0.45f, 0.44f, 0, 0.5f, 0.36f, seed); break;
-            case 1: thatch_hut(m, 0.5f, 0.42f, 1, 0.5f, 0.36f, seed); break;
-            case 2: thatch_hut(m, 0.52f, 0.46f, 1, 0.68f, 0.4f, seed); break;
-            default: thatch_hut(m, 0.5f, 0.5f, 0, 0.72f, 0.4f, seed); break;
-        }
-        static const float POTS[4] = { 0.78f, 0.74f, 0.7f, 0.82f };
-        red_pots(m, POTS, 2);
-        return;
-    }
-    int large = pic == 5;
-    house_ground(m, 2, 1.0f, 1.0f, 0.82f, 0.8f, 0xc8b688, seed);
-    stone_ring(m, 1.0f, 1.0f, 0.86f, 0.84f, 44, seed);
-    if (!large) {
-        thatch_hut(m, 0.6f, 0.52f, 0, 0.6f, 0.38f, seed);
-        thatch_hut(m, 0.5f, 1.2f, 0, 0.55f, 0.36f, seed + 1);
-        thatch_hut(m, 1.2f, 0.75f, 1, 0.55f, 0.38f, seed + 2);
-        thatch_hut(m, 1.68f, 0.38f, 0, 0.5f, 0.34f, seed + 3);
-        laundry(m, v3(0.3f, 0.2f, 1.55f), v3(0.95f, 0.2f, 1.5f), seed);
-    } else {
-        thatch_hut(m, 0.62f, 0.52f, 0, 0.7f, 0.42f, seed);
-        thatch_hut(m, 0.95f, 1.15f, 1, 0.65f, 0.4f, seed + 1);
-        thatch_hut(m, 1.58f, 0.55f, 1, 0.7f, 0.4f, seed + 2);
-        thatch_hut(m, 1.62f, 1.62f, 0, 0.7f, 0.4f, seed + 3);
-    }
-    campfire(m, 1.05f, 1.55f, 1, seed);
-    static const float POTS[6] = { 0.3f, 1.0f, 0.36f, 1.12f, 1.3f, 1.3f };
-    red_pots(m, POTS, 3);
-}
-
-static void hovel_house(mesh *m, int pic, unsigned int seed)
-{
-    if (pic <= 3) {
-        house_ground(m, 1, 0.5f, 0.55f, 0.42f, 0.38f, 0xc8b688, seed);
-        int large = pic >= 2;
-        float w = large ? 0.5f : 0.44f, d = large ? 0.46f : 0.4f;
-        float x = (pic & 1) ? 0.52f : 0.46f, z = (pic & 1) ? 0.5f : 0.46f;
-        stone_hovel(m, x, z, 0, w, d, seed);
-        static const float POTS[4][4] = { { 0.18f, 0.78f, 0.8f, 0.3f }, { 0.16f, 0.5f, 0.24f, 0.62f },
-            { 0.82f, 0.62f, 0.2f, 0.82f }, { 0.3f, 0.82f, 0.82f, 0.72f } };
-        red_pots(m, POTS[pic], 2);
-        static const float STONES[6] = { 0.85f, 0.85f, 0.7f, 0.92f, 0.15f, 0.2f };
-        scattered_stones(m, STONES, 3, seed);
-        return;
-    }
-    int large = pic == 5;
-    house_ground(m, 2, 1.0f, 1.0f, 0.85f, 0.85f, 0x8a9a5a, seed);
-    // the rocky knoll in the middle with steps up it
-    float mx = large ? 1.2f : 1.0f, mz = large ? 1.15f : 0.95f;
-    float pr[] = { 0.68f, 0.6f, 0.42f, 0.18f, 0 };
-    float ph[] = { 0, 0.14f, 0.28f, 0.36f, 0.37f };
-    shape_lathe(m, mx, 0, mz, pr, ph, 5, 12, color_vary(0xb0b48c, seed + 3, 0.04f), 0);
-    shape_stairs(m, mx + 0.05f, mz + 0.2f, mx + 0.25f, mz + 0.66f, 0, 0.3f, FACE_SOUTH, 6, color_vary(0xc8c4a4, seed + 4, 0.03f));
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 10; i++) {
-        float a = 2 * (float) M_PI * rnd(seed, i), r = 0.2f + 0.4f * rnd(seed, i + 10);
-        lump(m, mx + cosf(a) * r, 0.36f * (1 - r / 0.68f), mz + sinf(a) * r, 0.06f, 0.04f, 0.05f,
-            color_vary(0x9aa078, seed + i, 0.08f));
-    }
-    mesh_set_detail(m, old);
-    if (!large) {
-        stone_hovel(m, 0.38f, 1.6f, 0, 0.5f, 0.46f, seed);
-        stone_hovel(m, 0.62f, 0.45f, 0.12f, 0.52f, 0.46f, seed + 1);
-        stone_hovel(m, 1.35f, 0.48f, 0.12f, 0.52f, 0.46f, seed + 2);
-        stone_hovel(m, 1.64f, 1.56f, 0, 0.52f, 0.48f, seed + 3);
-    } else {
-        stone_hovel(m, 0.36f, 1.64f, 0, 0.5f, 0.48f, seed);
-        stone_hovel(m, 0.75f, 0.88f, 0.08f, 0.56f, 0.5f, seed + 1);
-        stone_hovel(m, 0.62f, 0.34f, 0.04f, 0.54f, 0.48f, seed + 2);
-        stone_hovel(m, 1.68f, 0.52f, 0, 0.52f, 0.48f, seed + 3);
-    }
-    static const float POTS[8] = { 1.85f, 0.95f, 1.8f, 1.25f, 1.1f, 1.85f, 1.45f, 1.85f };
-    red_pots(m, POTS, 4);
-}
-
-static void casa_house(mesh *m, int pic, unsigned int seed)
-{
-    if (pic <= 3) {
-        house_ground(m, 1, 0.5f, 0.55f, 0.42f, 0.38f, 0xc8b688, seed);
-        static const float STONES[10] = { 0.12f, 0.58f, 0.2f, 0.72f, 0.3f, 0.84f, 0.52f, 0.9f, 0.86f, 0.4f };
-        scattered_stones(m, STONES, 5, seed);
-        switch (pic) {
-            case 0: stone_cottage(m, 0.46f, 0.44f, 0.46f, 0.42f, 0.3f, SHAPE_ROOF_HIP, 0, seed); break;
-            case 1: stone_cottage(m, 0.52f, 0.44f, 0.5f, 0.44f, 0.3f, SHAPE_ROOF_HIP, 0, seed); break;
-            case 2: stone_cottage(m, 0.46f, 0.48f, 0.46f, 0.62f, 0.3f, SHAPE_ROOF_GABLE_Z, 0, seed); break;
-            default: stone_cottage(m, 0.5f, 0.45f, 0.66f, 0.46f, 0.32f, SHAPE_ROOF_GABLE_X, 1, seed); break;
-        }
-        if (pic >= 2) {
-            // the low white wall and step along the front
-            shape_low_wall(m, 0.12f, 0.12f, 0.9f, 0.88f, 0, 0.05f, 0.03f, 0xe8e2d0);
-        }
-        return;
-    }
-    int large = pic == 5;
-    house_ground(m, 2, 1.05f, 1.0f, 0.8f, 0.8f, 0xb8ae94, seed);
-    // rubble walls of the yards between the houses
-    color_t rubble = color_vary(RUBBLE, seed + 5, 0.04f);
-    shape_low_wall(m, 0.8f, 0.7f, 1.45f, 1.35f, 0, 0.12f, 0.06f, rubble);
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 14; i++) {
-        float t = rnd(seed, i + 40);
-        lump(m, 0.8f + 0.65f * t, 0.05f, 1.0f + 0.4f * rnd(seed, i + 60), 0.05f, 0.04f, 0.04f,
-            color_vary(RUBBLE, seed + i, 0.08f));
-    }
-    mesh_set_detail(m, old);
-    if (!large) {
-        stone_cottage(m, 0.58f, 1.5f, 0.48f, 0.44f, 0.32f, SHAPE_ROOF_HIP, 0, seed);
-        stone_cottage(m, 0.72f, 0.5f, 0.46f, 0.42f, 0.46f, SHAPE_ROOF_HIP, 0, seed + 1);
-        stone_cottage(m, 1.5f, 0.5f, 0.46f, 0.44f, 0.36f, SHAPE_ROOF_HIP, 0, seed + 2);
-        stone_cottage(m, 1.55f, 1.55f, 0.42f, 0.4f, 0.3f, SHAPE_ROOF_HIP, 0, seed + 3);
-    } else {
-        mesh_box(m, 0.15f, 0, 1.3f, 1.9f, 0.08f, 1.95f, color_scale(rubble, 0.85f), rubble);
-        stone_cottage(m, 0.62f, 1.62f, 0.86f, 0.5f, 0.36f, SHAPE_ROOF_GABLE_X, 0, seed);
-        stone_cottage(m, 0.85f, 0.55f, 0.66f, 0.48f, 0.44f, SHAPE_ROOF_GABLE_X, 1, seed + 1);
-        stone_cottage(m, 1.62f, 0.72f, 0.46f, 0.52f, 0.36f, SHAPE_ROOF_HIP, 0, seed + 2);
-        stone_cottage(m, 1.42f, 1.66f, 0.8f, 0.5f, 0.34f, SHAPE_ROOF_GABLE_X, 0, seed + 3);
-    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1502,13 +974,7 @@ static void house(mesh *m, const building *b)
     } else if (level >= HOUSE_SMALL_INSULA) {
         insula_house(m, level, house_picture(b, level), seed);
     } else {
-        int pic = house_picture(b, level);
-        switch (level) {
-            case HOUSE_SMALL_TENT: case HOUSE_LARGE_TENT: tent_house(m, pic, seed); break;
-            case HOUSE_SMALL_SHACK: case HOUSE_LARGE_SHACK: shack_house(m, pic, seed); break;
-            case HOUSE_SMALL_HOVEL: case HOUSE_LARGE_HOVEL: hovel_house(m, pic, seed); break;
-            default: casa_house(m, pic, seed); break;
-        }
+        models_small_house(m, level, house_picture(b, level), seed);
     }
     (void) size;
 }
