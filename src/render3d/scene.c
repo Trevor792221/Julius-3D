@@ -53,7 +53,12 @@ typedef struct {
     int capacity;
     unsigned char *baked; // shadows looked up for each vertex, for far away
     int baked_capacity;
+    vec3 *bounds;         // lowest and highest corner of each run of BLOCK vertices, to skip what is out of sight
+    int bounded;          // vertices the bounds were made for
+    int bounds_capacity;
 } batch;
+
+#define BLOCK (3 * 96)
 
 typedef struct chunk {
     mesh geometry;    // plain coloured triangles
@@ -241,6 +246,53 @@ static float corner_min_height(int cx, int cy)
     return best < 1e8f ? best : 0;
 }
 
+/** Whether a tile rises from one level to the next as a cliff */
+static int is_cliff(int x, int y)
+{
+    int grid_offset = offset_of(x, y);
+    const float *h = tile_at(x, y)->corner;
+    return map_terrain_is(grid_offset, TERRAIN_ELEVATION) &&
+        !map_terrain_is(grid_offset, TERRAIN_ACCESS_RAMP | TERRAIN_WATER | TERRAIN_BUILDING) &&
+        (h[0] != h[1] || h[1] != h[2] || h[2] != h[3]);
+}
+
+/** Where a ramp of 2x2 tiles rises to: south, west, north or east (0-3); (x, y) becomes its first tile. -1 if it is none */
+static int ramp_direction(int *x, int *y)
+{
+    int grid_offset = offset_of(*x, *y);
+    if (!map_terrain_is(grid_offset, TERRAIN_ACCESS_RAMP) || map_property_multi_tile_size(grid_offset) != 2) {
+        return -1;
+    }
+    *x -= map_property_multi_tile_x(grid_offset) != 0;
+    *y -= map_property_multi_tile_y(grid_offset) != 0;
+    if (!inside(*x, *y) || !inside(*x + 1, *y + 1)) {
+        return -1;
+    }
+    int a = map_elevation_at(offset_of(*x, *y)), b = map_elevation_at(offset_of(*x + 1, *y));
+    int c = map_elevation_at(offset_of(*x + 1, *y + 1)), d = map_elevation_at(offset_of(*x, *y + 1));
+    int east = b + c - a - d, south = c + d - a - b;
+    return east || south ? (abs(south) >= abs(east) ? (south > 0 ? 0 : 2) : (east > 0 ? 3 : 1)) : -1;
+}
+
+/** A ramp rises evenly over both of its tiles */
+static void set_ramp_heights(int x, int y, float *corner)
+{
+    int x0 = x, y0 = y, towards = ramp_direction(&x0, &y0);
+    if (towards < 0) {
+        return;
+    }
+    int low = map_elevation_at(offset_of(x0, y0));
+    for (int i = 1; i < 4; i++) {
+        int e = map_elevation_at(offset_of(x0 + (i & 1), y0 + (i >> 1)));
+        low = e < low ? e : low;
+    }
+    for (int i = 0; i < 4; i++) {
+        int cx = x - x0 + (i == 1 || i == 2), cy = y - y0 + (i >> 1);
+        int up = towards == 0 ? cy : (towards == 1 ? 2 - cx : (towards == 2 ? 2 - cy : cx));
+        corner[i] = (low + up * 0.5f) * MODEL_ELEVATION_HEIGHT;
+    }
+}
+
 static void compute_heights(void)
 {
     for (int y = 0; y < scene.height; y++) {
@@ -253,6 +305,7 @@ static void compute_heights(void)
                 t->corner[1] = corner_min_height(x + 1, y);
                 t->corner[2] = corner_min_height(x + 1, y + 1);
                 t->corner[3] = corner_min_height(x, y + 1);
+                set_ramp_heights(x, y, t->corner);
             } else {
                 t->corner[0] = t->corner[1] = t->corner[2] = t->corner[3] = base;
             }
@@ -346,7 +399,7 @@ static void clear_batches(chunk *c)
     unbake(c);
     c->lod_valid[0] = c->lod_valid[1] = 0;
     for (int i = 0; i < c->batch_count; i++) {
-        c->batches[i].count = 0;
+        c->batches[i].count = c->batches[i].bounded = 0;
     }
 }
 
@@ -355,6 +408,7 @@ static void free_batches(chunk *c)
     for (int i = 0; i < c->batch_count; i++) {
         free(c->batches[i].v);
         free(c->batches[i].baked);
+        free(c->batches[i].bounds);
     }
     free(c->batches);
     c->batches = 0;
@@ -923,18 +977,74 @@ static shore_tile shore_at(int x, int y)
     return s;
 }
 
-/** Water with a bank: grass from the game's own pictures down to the stones and the sand */
-static void add_shore(chunk *c, int x, int y)
+static int is_crack(int x, int y)
+{
+    // rock with the mark of a plaza
+    int grid_offset = offset_of(x, y);
+    return map_terrain_is(grid_offset, TERRAIN_ROCK) && !map_terrain_is(grid_offset, TERRAIN_ROAD) &&
+        map_property_is_plaza_or_earthquake(grid_offset);
+}
+
+static shore_tile crack_at(int x, int y)
 {
     shore_tile s = shore_at(x, y);
+    s.land = s.ends = s.picture = 0;
+    for (int i = 0; i < 8; i++) {
+        static const int DX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, DY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+        if (!inside(x + DX[i], y + DY[i]) || !is_crack(x + DX[i], y + DY[i])) {
+            s.land |= 1 << i;
+        }
+    }
+    s.depth = 0.42f;
+    s.is_crack = 1;
+    return s;
+}
+
+static float lowest_corner(const tile_info *t)
+{
+    return fminf(fminf(t->corner[0], t->corner[1]), fminf(t->corner[2], t->corner[3]));
+}
+
+static cliff_tile cliff_at(int x, int y)
+{
+    static const int DX[4] = { 0, 1, 0, -1 }, DY[4] = { -1, 0, 1, 0 };
+    const tile_info *t = tile_at(x, y);
+    cliff_tile c;
+    memset(&c, 0, sizeof(c));
+    for (int i = 0; i < 4; i++) {
+        c.corner[i] = t->corner[i] - lowest_corner(t);
+        int differs = t->corner[i] != t->corner[(i + 1) & 3], nx = x + DX[i], ny = y + DY[i];
+        if (differs && (!inside(nx, ny) || !is_cliff(nx, ny))) {
+            c.ends |= 1 << i;
+        }
+    }
+    c.climate = scene.climate;
+    c.x = (float) x;
+    c.z = (float) y;
+    c.ground_pattern = scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS;
+    c.ground = grass_color();
+    return c;
+}
+
+/** Shaped land, with grass from the game's own pictures where it has the colour of the ground */
+static void add_land(chunk *c, int x, int y)
+{
     mesh *m = &scene.scratch;
     mesh_clear(m);
-    model_shore(m, &s);
+    if (is_cliff(x, y)) {
+        cliff_tile cliff = cliff_at(x, y);
+        model_cliff(m, &cliff);
+    } else {
+        shore_tile s = is_crack(x, y) ? crack_at(x, y) : shore_at(x, y);
+        model_shore(m, &s);
+    }
     art_projection art;
     int grass = image_group(GROUP_TERRAIN_GRASS_1) + (map_random_get(offset_of(x, y)) & 7);
     int has_art = scene.art && artmap_setup(&art, grass, x, y, 1, 0);
     art.vertical = 0;
-    float base = tile_at(x, y)->corner[0];
+    const int ground_pattern = scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS;
+    const color_t ground = grass_color();
+    float base = lowest_corner(tile_at(x, y));
     for (int i = 0; i + 2 < m->count; i += 3) {
         vec3 p[3];
         color_t colors[3];
@@ -943,7 +1053,7 @@ static void add_shore(chunk *c, int x, int y)
             colors[k] = m->v[i + k].color & 0xffffff;
         }
         int pattern = (int) (m->v[i].color >> 24) - 1;
-        int is_ground = pattern == s.ground_pattern && colors[0] == s.ground;
+        int is_ground = pattern == ground_pattern && colors[0] == ground;
         emit_surface(c, p[0], p[1], p[2], colors, is_ground && has_art ? &art : 0, pattern);
     }
 }
@@ -964,7 +1074,7 @@ static void add_terrain_tile(chunk *c, int x, int y)
     int has_art = 0;
     int house = map_terrain_is(grid_offset, TERRAIN_BUILDING) && is_house_tile(grid_offset);
     color_t tint = overlay_tile_color(grid_offset);
-    int shore = !tint && is_shore(x, y);
+    int shaped = !tint && (is_shore(x, y) || is_cliff(x, y) || is_crack(x, y));
     if (tint) {
         // overlay colours (water coverage, desirability...): plain and even, like the 2D tiles
         color = tint;
@@ -973,8 +1083,9 @@ static void add_terrain_tile(chunk *c, int x, int y)
         }
         pattern = PATTERN_SAND;
     } else if (scene.art && !map_terrain_is(grid_offset, TERRAIN_WATER) && (house || !map_terrain_is(grid_offset, TERRAIN_BUILDING))) {
+        int wild = map_image_at(grid_offset) - image_group(GROUP_TERRAIN_GRASS_2);
         if (!ART_ON_MODELS && (house || map_terrain_is(grid_offset, TERRAIN_TREE | TERRAIN_ROCK |
-            TERRAIN_SHRUB | TERRAIN_GARDEN))) {
+            TERRAIN_SHRUB | TERRAIN_GARDEN) || (scene.climate == CLIMATE_CENTRAL && wild >= 0 && wild < 8))) {
             // the picture of a tree or a rock laid flat would smudge the ground under its 3D
             // model: plain grass from the game's own grass pictures instead
             int grass = image_group(GROUP_TERRAIN_GRASS_1) + (map_random_get(grid_offset) & 7);
@@ -1004,10 +1115,11 @@ static void add_terrain_tile(chunk *c, int x, int y)
     vec3 p2 = v3((float) x + 1, t->corner[2], (float) y + 1);
     vec3 p3 = v3((float) x, t->corner[3], (float) y + 1);
     // counter-clockwise seen from above: p0, p3, p2, p1
-    if (own_ground) {
-        // nothing: the building's model has the ground with its pit
-    } else if (shore) {
-        add_shore(c, x, y);
+    int rx = x, ry = y;
+    if (own_ground || (!tint && ramp_direction(&rx, &ry) >= 0)) {
+        // nothing: the building's model has the ground with its pit, and a ramp has its stairs
+    } else if (shaped) {
+        add_land(c, x, y);
     } else if (t->corner[0] == t->corner[2]) {
         const color_t first[3] = { corner[0], corner[3], corner[2] }, second[3] = { corner[0], corner[2], corner[1] };
         emit_surface(c, p0, p3, p2, first, top_art, pattern);
@@ -1043,6 +1155,9 @@ static void add_terrain_tile(chunk *c, int x, int y)
                 // the bank begins at the height of the land
                 la += WATER_DEPTH;
                 lb += WATER_DEPTH;
+            } else if (is_cliff(nx, ny) && !is_cliff(x, y)) {
+                // cliffs are hollow at their foot
+                la = lb = fminf(la, lb);
             }
         } else {
             la = lb = -0.3f;
@@ -1239,7 +1354,24 @@ static void add_tile_features(chunk *c, int x, int y)
         model_shore_growth(m, &s, seed);
         fit = 0;
     }
-    if (map_is_bridge(grid_offset)) {
+    if (is_cliff(x, y)) {
+        if (!overlay_tile_color(grid_offset)) {
+            cliff_tile cliff = cliff_at(x, y);
+            model_cliff_growth(m, &cliff, seed);
+        }
+        base = lowest_corner(t);
+        fit = 0;
+    } else if (is_crack(x, y)) {
+        return;
+    } else if (terrain & TERRAIN_ACCESS_RAMP) {
+        int x0 = x, y0 = y, towards = ramp_direction(&x0, &y0);
+        if (towards < 0 || x0 != x || y0 != y) {
+            return;
+        }
+        model_ramp(m, towards, scene.climate, seed);
+        base = fminf(lowest_corner(t), lowest_corner(tile_at(x + 1, y + 1)));
+        fit = 0;
+    } else if (map_is_bridge(grid_offset)) {
         bridge_shape shape = bridge_shape_at(x, y);
         model_bridge(m, &shape);
         feature_top = fmaxf(shape.y0, shape.y1);
@@ -1310,11 +1442,20 @@ static void add_tile_features(chunk *c, int x, int y)
         model_rubble(m, kind < 0 || kind > 7 ? (int) (seed & 7) : kind, seed);
         feature_top = 0.5f;
         fit = 0;
+    } else if (!(terrain & (TERRAIN_WATER | TERRAIN_ELEVATION)) && !overlay_tile_color(grid_offset)) {
+        int image = map_image_at(grid_offset);
+        int tall = image - image_group(GROUP_TERRAIN_MEADOW), wild = image - image_group(GROUP_TERRAIN_GRASS_2);
+        if (terrain & TERRAIN_MEADOW && tall >= 0 && tall < 12) {
+            model_meadow(m, scene.climate, tall, seed);
+        } else {
+            model_grass(m, scene.climate, wild >= 0 && wild < 8 ? wild : -1, seed);
+        }
+        fit = 0;
     }
     if (!m->count) {
         return;
     }
-    if (is_slope(grid_offset)) {
+    if (is_slope(grid_offset) && !is_cliff(x, y) && !(terrain & TERRAIN_ACCESS_RAMP)) {
         base = (t->corner[0] + t->corner[1] + t->corner[2] + t->corner[3]) / 4;
     }
     art_projection art;
@@ -2651,6 +2792,66 @@ static void bake_shadows(chunk *c)
     c->baked = 1;
 }
 
+static int make_bounds(batch *tb)
+{
+    int blocks = (tb->count + BLOCK - 1) / BLOCK;
+    if (tb->bounds_capacity < blocks) {
+        vec3 *bounds = realloc(tb->bounds, (size_t) blocks * 2 * sizeof(vec3));
+        if (!bounds) {
+            return 0;
+        }
+        tb->bounds = bounds;
+        tb->bounds_capacity = blocks;
+    }
+    for (int i = 0; i < blocks; i++) {
+        const r3d_tvertex *v = &tb->v[i * BLOCK];
+        const int count = i == blocks - 1 ? tb->count - i * BLOCK : BLOCK;
+        vec3 lo = v3(v->x, v->y, v->z), hi = lo;
+        for (int k = 1; k < count; k++) {
+            lo = v3(fminf(lo.x, v[k].x), fminf(lo.y, v[k].y), fminf(lo.z, v[k].z));
+            hi = v3(fmaxf(hi.x, v[k].x), fmaxf(hi.y, v[k].y), fmaxf(hi.z, v[k].z));
+        }
+        tb->bounds[2 * i] = lo;
+        tb->bounds[2 * i + 1] = hi;
+    }
+    tb->bounded = tb->count;
+    return 1;
+}
+
+static float gap(float at, float lo, float hi)
+{
+    return at < lo ? lo - at : (at > hi ? at - hi : 0);
+}
+
+/** Draws the parts of a batch that are in sight; small detail only up to `reach` from the eye */
+static void draw_batch(batch *tb, const unsigned char *baked, vec3 eye, float reach)
+{
+    const r3d_texture *texture = texture3d_get(tb->key);
+    int bounded = tb->bounded == tb->count || make_bounds(tb);
+    for (int from = 0, to; from < tb->count; from = to) {
+        to = from;
+        // as many blocks in a row as can be seen
+        while (to < tb->count) {
+            if (bounded) {
+                vec3 lo = tb->bounds[2 * (to / BLOCK)], hi = tb->bounds[2 * (to / BLOCK) + 1];
+                float dx = gap(eye.x, lo.x, hi.x), dy = gap(eye.y, lo.y, hi.y), dz = gap(eye.z, lo.z, hi.z);
+                if ((reach > 0 && dx * dx + dy * dy + dz * dz > reach * reach) || !r3d_box_visible(lo, hi)) {
+                    break;
+                }
+            }
+            to = to + BLOCK < tb->count ? to + BLOCK : tb->count;
+        }
+        if (to == from) {
+            to = from + BLOCK;
+            continue;
+        }
+        if (baked) {
+            r3d_set_vertex_light(baked + from);
+        }
+        r3d_draw_textured(tb->v + from, to - from, texture, R3D_TEXTURE_FALLBACK, 0, 0, 0, 0, tb->double_sided);
+    }
+}
+
 void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
 {
     if (!scene.width) {
@@ -2708,12 +2909,9 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
         }
         r3d_use_shadows(near);
         for (int b = 0; b < c->batch_count; b++) {
-            const batch *tb = &c->batches[b];
+            batch *tb = &c->batches[b];
             // small detail is only drawn near the camera
             if (tb->count && (!(tb->detail & BATCH_DETAIL) || solo_building || order[i].distance < DETAIL_DISTANCE)) {
-                if (baked && tb->baked_capacity >= tb->count) {
-                    r3d_set_vertex_light(tb->baked);
-                }
                 int glow = night_marks ? ((tb->detail & BATCH_WINDOW) ? 1 : ((tb->detail & BATCH_FLAME) ? 2 : 0)) : 0;
                 if (glow) {
                     r3d_set_emissive(glow);
@@ -2722,8 +2920,8 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
                 if (is_water) {
                     r3d_set_reflection(1);
                 }
-                r3d_draw_textured(tb->v, tb->count, texture3d_get(tb->key), R3D_TEXTURE_FALLBACK, 0, 0, 0, 0,
-                    tb->double_sided);
+                draw_batch(tb, baked && tb->baked_capacity >= tb->count ? tb->baked : 0, eye,
+                    tb->detail & BATCH_DETAIL && !solo_building && !(photo & SCENE3D_PHOTO_DETAIL) ? DETAIL_DISTANCE : 0);
                 if (is_water) {
                     r3d_set_reflection(0);
                 }
@@ -2956,6 +3154,11 @@ float scene3d_ground_height(float x, float z)
     if (map_is_bridge(grid_offset)) {
         bridge_shape shape = bridge_shape_at(tx, tz);
         return t->corner[0] + shape.y0 + (shape.y1 - shape.y0) * (shape.along_x ? x - tx : z - tz);
+    }
+    int x0 = tx, z0 = tz, towards = ramp_direction(&x0, &z0);
+    if (towards >= 0) {
+        float along = towards == 0 ? z - z0 : (towards == 1 ? 2 - x + x0 : (towards == 2 ? 2 - z + z0 : x - x0));
+        return fminf(lowest_corner(tile_at(x0, z0)), lowest_corner(tile_at(x0 + 1, z0 + 1))) + model_ramp_height(along);
     }
     float fx = x - tx, fz = z - tz;
     float top = t->corner[0] + (t->corner[1] - t->corner[0]) * fx;

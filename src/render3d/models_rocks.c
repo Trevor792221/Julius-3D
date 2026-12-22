@@ -262,7 +262,7 @@ static void growth(mesh *m, int climate, int size, unsigned int seed)
 
 void model_rock(mesh *out, int climate, int on_hill, int picture, unsigned int seed)
 {
-    static const color_t FLANK[3] = { 0x86982c, 0x68622e, 0xd0c6ac }, LOW_FLANK[3] = { 0x6a8c34, 0x4a6a24, 0xb8ae94 };
+    static const color_t FLANK[3] = { 0x647c28, 0x68622e, 0xd0c6ac }, LOW_FLANK[3] = { 0x6a8c34, 0x4a6a24, 0xb8ae94 };
     static const color_t STONE_COLOR[3] = { 0xa49680, 0x96948a, 0xa89480 };
     static const color_t HILL_STONE[3] = { 0x9a8678, 0x8c8a7e, 0xa88e7c };
     picture = picture < 0 || picture >= PICTURES ? 0 : picture;

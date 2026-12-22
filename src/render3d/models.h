@@ -131,6 +131,7 @@ typedef struct {
     int picture;            // number of its picture among those of the water, MODEL_QUAY or more for walled shores
     float x, z;             // place on the map: the bank goes on evenly from tile to tile
     float depth;            // of the water under the land
+    int is_crack;           // a crack of an earthquake that deep instead, seen the same way, with the land at height 0
     int ground_pattern;     // of the land behind the bank
     color_t ground;
 } shore_tile;
@@ -140,6 +141,33 @@ void model_shore(mesh *m, const shore_tile *shore);
 
 /** Stones and plants on the bank */
 void model_shore_growth(mesh *m, const shore_tile *shore, unsigned int seed);
+
+/** A tile where the land rises to the next level */
+typedef struct {
+    float corner[4];        // heights above the lowest, at (0, 0), (1, 0), (1, 1) and (0, 1)
+    int ends;               // sides (north, east, south, west) where the cliff stops at something else
+    int climate;
+    float x, z;             // place on the map
+    int ground_pattern;
+    color_t ground;
+} cliff_tile;
+
+void model_cliff(mesh *m, const cliff_tile *cliff);
+
+/** Broken rocks and grass on a cliff */
+void model_cliff_growth(mesh *m, const cliff_tile *cliff, unsigned int seed);
+
+/** Stairs up a hill on 2x2 tiles, rising to the south, west, north or east (0-3) */
+void model_ramp(mesh *m, int towards, int climate, unsigned int seed);
+
+/** Height of the stairs of a ramp, `along` tiles from their foot (0-2) */
+float model_ramp_height(float along);
+
+/** The tall yellow grass of the fertile land, by its picture (0-11) */
+void model_meadow(mesh *m, int climate, int picture, unsigned int seed);
+
+/** Tufts and stones on empty land; picture 0-7 of the second kind of grass, or -1 */
+void model_grass(mesh *m, int climate, int picture, unsigned int seed);
 
 /** The open water of a climate */
 color_t model_water_color(int climate);

@@ -1550,7 +1550,7 @@ static void change_climate(void)
 
 /**
  * RENDER3D_NATURE=<letter>[:<first>:<count>:<columns>]: pictures of the land on cleared ground, a tile apart, compared
- * as nature.ppm, or the one in the middle seen from RENDER3D_LOOK_HOUSE. T trees, S scrub, R rocks, E rocks on hills, W water
+ * as nature.ppm, or the one in the middle seen from RENDER3D_LOOK_HOUSE. T trees, S scrub, R rocks, E rocks on hills, W water, H hills, C cracks, M meadows, G grass
  */
 static void compare_nature(const char *dir, const char *what)
 {
@@ -1559,6 +1559,9 @@ static void compare_nature(const char *dir, const char *what)
         int group, count, columns, gap, terrain;
     } KINDS[] = {
         { 'T', GROUP_TERRAIN_TREE, 32, 8, 1, TERRAIN_TREE }, { 'S', GROUP_TERRAIN_SHRUB, 8, 4, 1, TERRAIN_SHRUB },
+        { 'M', GROUP_TERRAIN_MEADOW, 12, 4, 0, TERRAIN_MEADOW }, { 'G', GROUP_TERRAIN_GRASS_2, 8, 4, 0, 0 },
+        // H: hills with two ramps; C: the cracks of an earthquake
+        { 'H', GROUP_TERRAIN_ELEVATION, 0, 1, 1, 0 }, { 'C', GROUP_TERRAIN_EARTHQUAKE, 0, 1, 1, 0 },
         // W: a lake with an island, a bay, ponds and a stream (`first` = 1: with a wall along the shore)
         { 'W', GROUP_TERRAIN_WATER, 0, 1, 1, TERRAIN_WATER },
         { 'R', GROUP_TERRAIN_ROCK, 14, 4, 1, TERRAIN_ROCK }, { 'E', GROUP_TERRAIN_ELEVATION_ROCK, 14, 4, 1, TERRAIN_ROCK },
@@ -1585,7 +1588,17 @@ static void compare_nature(const char *dir, const char *what)
         "..............", ".~~~~~....~...", ".~~~~~~..~~~..", ".~~~~~~~..~...", ".~~..~~~~.....", ".~~..~~~~~~~~~",
         ".~~~~~~~~~....", "..~~~~~~~..~~.", "...~~~~....~~.", "....~~..~..~..", ".~...~.....~~.", ".....~........"
     };
-    if (what[0] == 'W') {
+    // height of the land; r and s are the low and the high tiles of a ramp to the south, e and f to the east
+    static const char *const HILLS[12] = {
+        "..............", "..........11..", ".....rr..1111.", "..111ss1111111", "..111111111111", "..111122221111", "..ef11222211..", "..ef1122221...",
+        "..11111111....", "..111111.11...", "...1111..11...", ".............."
+    };
+    static const char *const CRACKS[12] = {
+        "..............", "..xxxx........", ".....x..x.....", ".....xxxxxxx..", "....x...x..x..", "....x......x..", "..xxxxx....x..", "....x...xxxx..",
+        "....x......x..", ".x..xx....xx..", ".............x", ".............."
+    };
+    const char kind = what[0];
+    if (kind == 'W' || kind == 'H' || kind == 'C') {
         ACROSS = 14;
         DOWN = 12;
     }
@@ -1625,6 +1638,25 @@ static void compare_nature(const char *dir, const char *what)
         }
         mx = px + 5;
         my = py + 4;
+    }
+    for (int i = 0; i < ACROSS * DOWN && kind == 'H'; i++) {
+        char h = HILLS[i / ACROSS][i % ACROSS];
+        int offset = map_grid_offset(px + i % ACROSS, py + i / ACROSS);
+        map_elevation_set(offset, h == '2' ? 2 : (h == '1' || h == 's' || h == 'f'));
+        map_terrain_set(offset, h == 'r' || h == 'e' ? TERRAIN_ACCESS_RAMP : (h == 's' || h == 'f' ? TERRAIN_ELEVATION : 0));
+    }
+    if (kind == 'H') {
+        map_image_context_reset_elevation();
+        map_tiles_update_all_elevation();
+        mx = px + 6;
+        my = py + 5;
+    }
+    for (int i = 0; i < ACROSS * DOWN && kind == 'C'; i++) {
+        if (CRACKS[i / ACROSS][i % ACROSS] == 'x') {
+            map_tiles_set_earthquake(px + i % ACROSS, py + i / ACROSS);
+        }
+        mx = px + 6;
+        my = py + 5;
     }
     if (what[0] == 'W') {
         map_image_context_reset_water();
