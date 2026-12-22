@@ -1,7 +1,8 @@
 ### New in this beta
-- **Theatre and amphitheatre** remodelled: a horseshoe of slate seats before a stage front with columns, red hangings and a scrolled gable; the amphitheatre's raised arena with its plank stage, white marble seats, brick arches you can look into and the ring of columns over the stage
+- **Colosseum** remodelled: three storeys of open arches with a statue in each, flared ledges on columns, masonry and corbels under the ring of red masts, a columned gallery with a marble roof, two banks of seats with gangways and doors, and a sand arena with trapdoors
 
 ### Also rebuilt from the original art in recent betas
+* **Theatre and amphitheatre** remodelled: a horseshoe of slate seats before a stage front with columns, red hangings and a scrolled gable; the amphitheatre's raised arena with its plank stage, white marble seats, brick arches you can look into and the ring of columns over the stage
 * **Granary** remodelled: two storeys of ten bays between green marble piers, brick piers below, old clay tiles laid one by one; a crate of grain sacks goes up on its rope under the beam on the roof, and full bays show their sacks
 * **City walls, towers and gatehouses** remodelled: walls are smooth slabs of squared stone, two tiles wide they carry a paved walk with battlements and doors into the towers; plank decks on top, yellow stone arches and open gates below; the guards walk in the middle of the wall
 * **Statues, fountains and well** remodelled: flower beds, brick paths and carved pedestals, all four fountains, and the well with its windlass and tiled roof

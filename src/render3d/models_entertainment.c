@@ -253,35 +253,6 @@ static void oval_band(mesh *m, oval o, float a0, float a1, int segs, float y, fl
     }
 }
 
-/**
- * Tiers of seats in an oval ring between the inner radii (rx0, rz0) and the outer (rx1, rz1),
- * climbing from y0 to y1 in `rows` rows; every `band` rows a walkway with a taller wall.
- */
-static void oval_seats(mesh *m, oval o, float rx0, float rz0, float rx1, float rz1, float y0, float y1, int rows,
-    float a0, float a1, int segs, color_t c, unsigned int seed)
-{
-    oval in = { o.cx, o.cz, 0, 0 };
-    vec3 center = v3(o.cx, 0, o.cz);
-    for (int k = 0; k < rows; k++) {
-        float f0 = (float) k / rows, f1 = (float) (k + 1) / rows;
-        float ya = y0 + (y1 - y0) * f0, yb = y0 + (y1 - y0) * f1;
-        float ra_x = rx0 + (rx1 - rx0) * f0, ra_z = rz0 + (rz1 - rz0) * f0;
-        float rb_x = rx0 + (rx1 - rx0) * f1, rb_z = rz0 + (rz1 - rz0) * f1;
-        color_t tread = color_vary(c, seed + (unsigned int) k * 3u, 0.03f);
-        color_t riser = color_scale(tread, 0.8f);
-        for (int i = 0; i < segs; i++) {
-            float b0 = a0 + (a1 - a0) * i / segs, b1 = a0 + (a1 - a0) * (i + 1) / segs;
-            in.rx = ra_x; in.rz = ra_z;
-            vec3 r0 = oval_pt(in, b0, 0, ya), r1 = oval_pt(in, b1, 0, ya);
-            vec3 far = v3(center.x + (r0.x - center.x) * 3, ya, center.z + (r0.z - center.z) * 3);
-            mesh_quad_out(m, r0, r1, v3(r1.x, yb, r1.z), v3(r0.x, yb, r0.z), far, riser);
-            in.rx = rb_x; in.rz = rb_z;
-            vec3 s0 = oval_pt(in, b0, 0, yb), s1 = oval_pt(in, b1, 0, yb);
-            mesh_quad_out(m, v3(r0.x, yb, r0.z), v3(r1.x, yb, r1.z), s1, s0, v3(o.cx, yb - 1, o.cz), tread);
-        }
-    }
-}
-
 /** Flat oval floor (fan) */
 static void oval_floor(mesh *m, oval o, float a0, float a1, int segs, float y, color_t c)
 {
@@ -302,16 +273,6 @@ static void oval_inner_wall(mesh *m, oval o, float a0, float a1, int segs, float
         mesh_quad_out(m, p0, p1, v3(p1.x, y1, p1.z), v3(p0.x, y1, p0.z), far, c);
         vec3 q0 = oval_pt(o, b0, thick, y1), q1 = oval_pt(o, b1, thick, y1);
         mesh_quad_out(m, v3(p0.x, y1, p0.z), v3(p1.x, y1, p1.z), q1, q0, v3(o.cx, y1 - 1, o.cz), color_scale(c, 1.05f));
-    }
-}
-
-/** Flat ring between two ovals at height y */
-static void oval_ring_top(mesh *m, oval o, float grow0, float grow1, float a0, float a1, int segs, float y, color_t c)
-{
-    for (int i = 0; i < segs; i++) {
-        float b0 = a0 + (a1 - a0) * i / segs, b1 = a0 + (a1 - a0) * (i + 1) / segs;
-        mesh_quad_out(m, oval_pt(o, b0, grow0, y), oval_pt(o, b1, grow0, y), oval_pt(o, b1, grow1, y),
-            oval_pt(o, b0, grow1, y), v3(o.cx, y - 1, o.cz), c);
     }
 }
 
@@ -347,261 +308,6 @@ static void arena_gate(mesh *m, float x, float z, int face, float w, float h, fl
 
 // ---------------------------------------------------------------------------------------------
 // Amphitheater (3x3)
-
-/** A low niche statue: a robed figure of a few triangles */
-static void niche_statue(mesh *m, vec3 p, float h, color_t c)
-{
-    const float r[] = { h * 0.2f, h * 0.15f, h * 0.19f, h * 0.07f };
-    const float y[] = { 0, h * 0.4f, h * 0.68f, h * 0.78f };
-    shape_lathe(m, p.x, p.y, p.z, r, y, 4, 5, c, 0);
-    mesh_blob(m, p.x, p.y + h * 0.88f, p.z, h * 0.1f, h * 0.13f, h * 0.1f, c);
-}
-
-// ---------------------------------------------------------------------------------------------
-// Colosseum (5x5)
-
-#define COLOSSEUM_SAND 0.82f // the picture looks down on the arena over the rim: the floor lies high
-#define COLOSSEUM_RIM 2.04f
-
-static const float COLOSSEUM_ROW[4] = { 1.26f, 1.56f, 1.86f, 2.24f };  // walls of the bands of seats
-static const float COLOSSEUM_ROW_Y[4] = { COLOSSEUM_SAND + 0.16f, 1.14f, 1.32f, 1.5f };
-
-/** One storey of the outer wall: arches between pairs of engaged columns, a statue in each, a broad ledge above */
-static void colosseum_storey(mesh *m, oval o, int storey, float y, float h, color_t wall, color_t brick, unsigned int seed)
-{
-    const int segs = 28;
-    const float full = 2 * PI_F, da = full / segs;
-    const float ledge = 0.075f;
-    color_t shaft = color_scale(wall, 1.08f), statue = 0xf0ece2;
-    for (int i = 0; i < segs; i++) {
-        float b0 = da * i, b1 = da * (i + 1), bm = (b0 + b1) / 2;
-        vec3 p0 = oval_pt(o, b0, 0, 0), p1 = oval_pt(o, b1, 0, 0), n = seg_normal(p0, p1);
-        bay(m, p0, p1, n, y, h - 0.07f, 0.4f, storey ? 0.5f : 0.46f, brick, ARCH_DARK);
-        // a pair of columns between two arches, on a common foot, with capitals under the ledge
-        for (int k = -1; k <= 1; k += 2) {
-            vec3 q = oval_pt(o, b0 + k * da * 0.115f, 0.034f, 0);
-            float r[] = { 0.036f, 0.03f, 0.027f, 0.038f }, hh[] = { 0, 0.05f, h - 0.15f, h - 0.1f };
-            shape_lathe(m, q.x, y, q.z, r, hh, 4, 6, shaft, 0);
-            int old = mesh_set_detail(m, 1);
-            shape_sector_block(m, o.cx, o.cz, o.rx, o.rx + 0.075f, b0 + k * da * 0.115f - 0.018f, b0 + k * da * 0.115f + 0.018f,
-                y + h - 0.105f, y + h - 0.07f, shaft, shaft);
-            shape_sector_block(m, o.cx, o.cz, o.rx, o.rx + 0.075f, b0 + k * da * 0.115f - 0.018f, b0 + k * da * 0.115f + 0.018f,
-                y, y + 0.03f, color_scale(wall, 0.9f), shaft);
-            mesh_set_detail(m, old);
-        }
-        int old = mesh_set_detail(m, 1);
-        if (storey) {
-            // a white statue on a foot in the arch
-            vec3 q = oval_pt(o, bm, 0.012f, y);
-            shape_sector_block(m, o.cx, o.cz, o.rx - 0.02f, o.rx + 0.05f, bm - 0.028f, bm + 0.028f, y, y + 0.05f, wall, shaft);
-            niche_statue(m, v3(q.x, y + 0.05f, q.z), h * 0.5f, color_vary(statue, seed + (unsigned int) i, 0.03f));
-        }
-        // keystone and the moulding round the arch
-        shape_sector_block(m, o.cx, o.cz, o.rx, o.rx + 0.025f, bm - 0.012f, bm + 0.012f, y + h * 0.72f, y + h - 0.07f, shaft, shaft);
-        for (int k = 0; k < 6; k++) {
-            float c0 = PI_F * k / 6, c1 = PI_F * (k + 1) / 6, w = da * 0.225f, rise = o.rx * w;
-            float ys = y + (h - 0.07f) * (storey ? 0.5f : 0.46f);
-            vec3 a = oval_pt(o, bm + w * cosf(c0), 0.008f, ys + rise * sinf(c0));
-            vec3 b = oval_pt(o, bm + w * cosf(c1), 0.008f, ys + rise * sinf(c1));
-            beam_caps(m, a, b, 0.012f, shaft, 0);
-        }
-        mesh_set_detail(m, old);
-    }
-    // architrave, and the ledge that throws the storey below into shade
-    oval_band(m, o, 0, full, 56, y + h - 0.07f, 0.045f, 0.05f, wall);
-    oval_band(m, o, 0, full, 56, y + h - 0.025f, 0.035f, ledge, color_scale(wall, 1.12f));
-}
-
-static void colosseum(mesh *m, unsigned int seed)
-{
-    oval o = { 2.5f, 2.5f, 2.26f, 2.26f };
-    color_t wall = color_vary(0xe6d4ae, seed, 0.02f);
-    color_t brick = PATTERN_COLOR(PATTERN_STONE, color_vary(0x9c7c5c, seed + 1, 0.03f));
-    const float full = 2 * PI_F;
-    // the ground: a pale kerb round the square, dark paving, a ring of slabs and a pale step
-    mesh_box(m, 0.03f, 0, 0.03f, 4.97f, 0.02f, 4.97f, 0xd8ccb0, 0xe8dcc0);
-    mesh_flat(m, 0.13f, 0.13f, 4.87f, 4.87f, 0.022f, COBBLES(color_vary(0x86807a, seed + 3, 0.03f)));
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 36; i++) {
-        float a = full * i / 36;
-        if (i % 9 == 4 || i % 3 == 0) {
-            shape_sector_block(m, o.cx, o.cz, 2.44f, 2.54f, a, a + 0.12f, 0.02f, 0.035f, 0xd8c89c, 0xe4d6ac);
-        }
-    }
-    mesh_set_detail(m, old);
-    for (int k = 0; k < 2; k++) {
-        oval step = { o.cx, o.cz, 2.42f - 0.06f * k, 2.42f - 0.06f * k };
-        oval_band(m, step, 0, full, 40, 0.02f * k, 0.02f + 0.01f * k, 0, 0xe8dca8);
-        oval_ring_top(m, step, -0.2f, 0, 0, full, 40, 0.02f + 0.03f * k, k ? 0xf0e6b8 : 0xc8b890);
-    }
-    // three storeys of arches
-    const float storey = 0.5f, y0 = 0.05f;
-    for (int s = 0; s < 3; s++) {
-        colosseum_storey(m, o, s, y0 + storey * s, storey, wall, brick, seed + (unsigned int) s * 31u);
-    }
-    // the attic: brackets over the last ledge, courses of blocks, a second moulding and the coping
-    const float top = y0 + 3 * storey, rim = COLOSSEUM_RIM;
-    color_t blocks = MASONRY(color_vary(0xc8ae88, seed + 2, 0.02f));
-    const int segs = 56;
-    for (int i = 0; i < segs; i++) {
-        float b0 = full * i / segs, b1 = full * (i + 1) / segs, bm = (b0 + b1) / 2;
-        vec3 p0 = oval_pt(o, b0, 0.03f, 0), p1 = oval_pt(o, b1, 0.03f, 0);
-        attic_bay(m, p0, p1, seg_normal(p0, p1), top, rim - top, (i & 3) == 1, blocks);
-        old = mesh_set_detail(m, 1);
-        for (int k = 0; k < 2; k++) {
-            float a = b0 + (b1 - b0) * (0.25f + 0.5f * k);
-            shape_sector_block(m, o.cx, o.cz, o.rx, o.rx + 0.08f, a - 0.012f, a + 0.012f, top + 0.012f, top + 0.06f,
-                color_scale(wall, 0.92f), color_scale(wall, 1.1f));
-        }
-        if (!(i & 1)) {
-            shape_sector_block(m, o.cx, o.cz, o.rx, o.rx + 0.05f, b0 - 0.012f, b0 + 0.012f, top + 0.06f, rim - 0.06f, wall, wall);
-        }
-        // masts of the awning, each held by a bracket on the wall
-        vec3 p = oval_pt(o, bm, 0.075f, 0);
-        mesh_set_detail(m, 0);
-        beam_caps(m, v3(p.x, rim - 0.16f, p.z), v3(p.x, rim + 0.24f, p.z), 0.017f, i & 1 ? 0xd8382a : 0xc83022, 1);
-        mesh_set_detail(m, 1);
-        shape_sector_block(m, o.cx, o.cz, o.rx, o.rx + 0.1f, bm - 0.016f, bm + 0.016f, rim - 0.18f, rim - 0.14f, wall, wall);
-        mesh_set_detail(m, old);
-    }
-    oval_band(m, o, 0, full, segs, top + 0.06f, 0.03f, 0.09f, color_scale(wall, 1.12f));
-    oval_band(m, o, 0, full, segs, rim - 0.05f, 0.05f, 0.055f, 0xd8b088);
-    // the flat roof of the gallery: slabs of many-coloured marble, on columns before a dark wall
-    static const color_t SLAB[5] = { 0xe8dcb8, 0xe0c0a0, 0xd8dcae, 0xecd0b4, 0xe4e0c4 };
-    const float inner = 1.98f;
-    oval_ring_top(m, o, -0.12f, 0.055f, 0, full, segs, rim, 0xdcb890);
-    for (int i = 0; i < 20; i++) {
-        float a0 = full * i / 20, a1 = full * (i + 1) / 20;
-        color_t c = PATTERN_COLOR(PATTERN_MARBLE, SLAB[(i * 7) % 5]);
-        for (int k = 0; k < 3; k++) {
-            float b0 = a0 + (a1 - a0) * k / 3, b1 = a0 + (a1 - a0) * (k + 1) / 3;
-            shape_sector_block(m, o.cx, o.cz, inner - 0.05f, 2.16f, b0, b1, rim - 0.06f, rim + 0.004f, 0xc8b088, c);
-        }
-    }
-    oval_inner_wall(m, (oval) { o.cx, o.cz, 2.22f, 2.22f }, 0, full, 40, 1.4f, rim - 0.02f, 0.0f, 0x4a3626);
-    for (int i = 0; i < 40; i++) {
-        float a = full * i / 40;
-        vec3 p = oval_pt((oval) { o.cx, o.cz, inner, inner }, a, 0, 0);
-        float r[] = { 0.036f, 0.027f, 0.024f, 0.036f }, hh[] = { 0, 0.04f, 0.38f, 0.48f };
-        shape_lathe(m, p.x, 1.5f, p.z, r, hh, 4, 6, 0xf0e4c8, 0);
-    }
-    // the seats: three bands of grey stone parted by dark gangways and walks
-    oval arena = { o.cx, o.cz, 1.24f, 1.24f };
-    const int sseg = 32;
-    for (int band = 0; band < 3; band++) {
-        float w = band ? 0.04f : 0;
-        const float *rx = COLOSSEUM_ROW, *ys = COLOSSEUM_ROW_Y;
-        oval_seats(m, o, rx[band] + w, rx[band] + w, rx[band + 1], rx[band + 1], ys[band] + w, ys[band + 1], 3, 0, full, sseg,
-            band == 0 ? 0xc8c4bc : 0xa8a49e, seed + (unsigned int) band * 7u);
-        if (band) {
-            oval ring = { o.cx, o.cz, rx[band], rx[band] };
-            oval_ring_top(m, ring, -0.01f, w, 0, full, sseg, ys[band], 0xc8c0b0);
-            oval_inner_wall(m, (oval) { o.cx, o.cz, rx[band] + w, rx[band] + w }, 0, full, sseg, ys[band], ys[band] + 0.05f, 0.0f,
-                0x5a5048);
-        }
-        for (int k = 0; k < 12; k++) {
-            float a = full * (k + 0.5f) / 12;
-            vec3 p0 = oval_pt((oval) { o.cx, o.cz, rx[band] + 0.04f, rx[band] + 0.04f }, a, 0, ys[band] + 0.05f);
-            vec3 p1 = oval_pt((oval) { o.cx, o.cz, rx[band + 1] - 0.01f, rx[band + 1] - 0.01f }, a, 0, ys[band + 1] + 0.006f);
-            beam_caps(m, p0, p1, 0.022f, 0x3a322c, 0);
-        }
-    }
-    // arena: sand, the podium wall with its rail, trapdoors
-    oval_floor(m, arena, 0, full, sseg, COLOSSEUM_SAND, PATTERN_COLOR(PATTERN_SAND, color_vary(0xc8a040, seed, 0.03f)));
-    oval_inner_wall(m, (oval) { o.cx, o.cz, 1.26f, 1.26f }, 0, full, sseg, COLOSSEUM_SAND, COLOSSEUM_ROW_Y[0], 0.03f, 0xe8dcc0);
-    old = mesh_set_detail(m, 1);
-    for (int i = 0; i < sseg; i++) {
-        float a = full * i / sseg;
-        vec3 p = oval_pt((oval) { o.cx, o.cz, 1.24f, 1.24f }, a, 0, COLOSSEUM_ROW_Y[0]);
-        beam_caps(m, p, v3(p.x, p.y + 0.05f, p.z), 0.008f, BRONZE, 0);
-    }
-    for (int i = -2; i <= 2; i++) {
-        mesh_flat(m, o.cx + i * 0.36f - 0.06f, o.cz - 0.8f, o.cx + i * 0.36f + 0.06f, o.cz - 0.7f, COLOSSEUM_SAND + 0.005f, WOOD_DARK);
-        mesh_flat(m, o.cx + i * 0.36f - 0.06f, o.cz + 0.7f, o.cx + i * 0.36f + 0.06f, o.cz + 0.8f, COLOSSEUM_SAND + 0.005f, WOOD_DARK);
-    }
-    mesh_set_detail(m, old);
-    // the winners' statues at the corners of the square, arms raised, a cloak behind them
-    for (int i = 0; i < 4; i++) {
-        float x = (i & 1) ? 4.72f : 0.28f, z = (i & 2) ? 4.72f : 0.28f;
-        mesh_box_c(m, x, z, 0.16f, 0.16f, 0, 0.05f, 0xd8ccb0, 0xf0e8d0);
-        mesh_box_c(m, x, z, 0.11f, 0.11f, 0.05f, 0.11f, 0xe8e0d0, 0xf8f4ec);
-        person p = person_statue(i & 1 ? PERSON_LOIN : PERSON_TOGA, HEAD_CURLS, 0xf6f2ea);
-        p.hand_r = v3(0.1f, 1.0f, 0.24f);
-        p.hand_l = i & 1 ? v3(0.16f, 0.72f, -0.24f) : v3(0.12f, 0.6f, -0.16f);
-        p.foot_l = v3(-0.08f, 0, -0.08f);
-        p.cape = i & 1;
-        p.wreath = 1;
-        person_build(m, x, 0.11f, z, 0.6f, atan2f(x - 2.5f, z - 2.5f), &p);
-    }
-}
-
-/** Rows of spectators on seats that rise in a round, some of them on their feet */
-static void round_crowd(mesh *m, float cx, float cz, float r0, float y0, float r1, float y1, int rows, float a0, float a1,
-    float gap, float h, float share, float t, unsigned int seed)
-{
-    static const color_t CLOTH[8] = { 0xe8dcc0, 0xb84a34, 0xd8b040, 0x5a7aa8, 0xf0ece0, 0x8a5a3a, 0xc89050, 0x7a9a5a };
-    int n = 0;
-    for (int k = 0; k < rows; k++) {
-        float f = (k + 0.55f) / rows, r = r0 + (r1 - r0) * f, y = y0 + (y1 - y0) * (float) (k + 1) / rows;
-        int count = (int) (r * (a1 - a0) / gap);
-        for (int i = 0; i < count; i++, n++) {
-            if (rnd(seed, n) > share) {
-                continue;
-            }
-            float a = a0 + (a1 - a0) * (i + 0.5f + 0.3f * (rnd(seed + 1, n) - 0.5f)) / count;
-            // some cheer, each in its own time
-            float cheer = rnd(seed + 2, n) > 0.6f ? models_swing(t * 2 + rnd(seed + 3, n)) : 0;
-            person_spectator(m, cx + r * cosf(a), y + 0.02f * cheer, cz + r * sinf(a), h * (0.92f + 0.16f * rnd(seed + 4, n)),
-                atan2f(-cosf(a), -sinf(a)), CLOTH[(int) (rnd(seed + 5, n) * 7.99f)], cheer);
-        }
-    }
-}
-
-/** Two gladiators fight in the arena: one swings the sword from above, the other parries and thrusts back */
-static void colosseum_moving(mesh *m, float t)
-{
-    const float cx = 2.5f, cz = 2.5f, y = COLOSSEUM_SAND, h = 0.52f;
-    static const vec3 SWING[8] = { { 0.18f, 0.6f, 0.18f }, { 0.02f, 0.95f, 0.2f }, { -0.02f, 1.04f, 0.14f }, { 0.28f, 0.82f, 0.05f },
-        { 0.3f, 0.6f, 0.02f }, { 0.16f, 0.5f, 0.18f }, { 0.1f, 0.56f, 0.2f }, { 0.16f, 0.58f, 0.2f } };
-    static const vec3 SWING_AIM[8] = { { 0.6f, 1, 0 }, { -0.3f, 1, 0.1f }, { -0.7f, 0.9f, 0 }, { 1, 0.6f, -0.1f }, { 1, -0.2f, -0.1f },
-        { 0.8f, 0.5f, 0 }, { 0.5f, 1, 0 }, { 0.5f, 1, 0 } };
-    static const vec3 COVER[8] = { { 0.18f, 0.6f, -0.1f }, { 0.16f, 0.58f, -0.12f }, { 0.12f, 0.58f, -0.15f }, { 0.12f, 0.55f, -0.17f },
-        { 0.2f, 0.6f, -0.1f }, { 0.27f, 0.68f, -0.03f }, { 0.26f, 0.64f, -0.04f }, { 0.2f, 0.6f, -0.1f } };
-    static const float LEAN[8] = { 0.05f, -0.08f, -0.14f, 0.26f, 0.3f, 0.02f, -0.1f, 0 };
-    static const float STEP[8] = { 0.04f, 0.03f, 0.06f, 0.16f, 0.18f, 0.1f, 0.02f, 0.03f };
-    static const vec3 THRUST[8] = { { 0.1f, 0.5f, 0.2f }, { 0.08f, 0.52f, 0.2f }, { 0.06f, 0.54f, 0.2f }, { 0.02f, 0.56f, 0.2f },
-        { 0.06f, 0.56f, 0.2f }, { 0.31f, 0.64f, 0.06f }, { 0.28f, 0.62f, 0.08f }, { 0.14f, 0.54f, 0.2f } };
-    static const vec3 PARRY[8] = { { 0.18f, 0.58f, -0.1f }, { 0.2f, 0.64f, -0.08f }, { 0.22f, 0.76f, -0.05f }, { 0.24f, 0.82f, -0.03f },
-        { 0.24f, 0.76f, -0.04f }, { 0.14f, 0.56f, -0.17f }, { 0.14f, 0.55f, -0.16f }, { 0.17f, 0.57f, -0.12f } };
-    static const float LEAN2[8] = { 0, 0, -0.06f, -0.16f, -0.1f, 0.24f, 0.2f, 0.04f };
-    const float turn = 0.5f * sinf(2 * PI_F * t) * 0.35f; // they circle a little
-    for (int k = 0; k < 2; k++) {
-        float away = 0.27f - 0.03f * person_key1(k ? LEAN2 : LEAN, 8, t) * 4;
-        float at = PI_F / 4 + turn + (k ? PI_F : 0); // round the middle
-        float x = cx - away * sinf(at + PI_F / 2), z = cz - away * cosf(at + PI_F / 2);
-        float heading = at + PI_F / 2;
-        person p = person_living(PERSON_LOIN, k ? HEAD_BRIM : HEAD_CREST, k ? 0xe8e4dc : 0xb83020);
-        p.hair = k ? 0xf0f0ec : 0xc89838;
-        p.trim = k ? 0xe8e8e4 : 0xc02820;
-        p.hand_r = person_key(k ? THRUST : SWING, 8, t);
-        p.hand_l = person_key(k ? PARRY : COVER, 8, t);
-        p.bend = person_key1(k ? LEAN2 : LEAN, 8, t);
-        p.foot_l = v3(person_key1(STEP, 8, k ? t + 0.75f : t) + 0.06f, 0, -0.08f);
-        p.foot_r = v3(-0.11f, 0, 0.09f);
-        p.sink = 0.04f;
-        person_joints j = person_build(m, x, y, z, h, heading, &p);
-        vec3 zero = person_point(0, 0, 0, 1, heading, v3(0, 0, 0));
-        vec3 aim = k ? v3(1, 0.12f + 0.5f * (1 - models_ease(p.hand_r.x, 0.1f, 0.28f)), 0) : person_key(SWING_AIM, 8, t);
-        person_sword(m, j.hand_r, v3_sub(person_point(0, 0, 0, 1, heading, aim), zero), h * 0.36f, 0xd8dce0, BRONZE);
-        vec3 out = v3_sub(person_point(0, 0, 0, 1, heading, v3(1, 0.1f, -0.3f)), zero);
-        person_shield(m, v3_add(j.hand_l, v3_scale(out, h * 0.04f)), out, h * (k ? 0.15f : 0.14f), h * (k ? 0.15f : 0.22f), !k,
-            k ? 0x3a6aa8 : 0xc02a20, GOLD, 0xd8d8d0);
-    }
-    for (int band = 0; band < 3; band++) {
-        round_crowd(m, cx, cz, COLOSSEUM_ROW[band] + 0.03f, COLOSSEUM_ROW_Y[band] + 0.02f, COLOSSEUM_ROW[band + 1],
-            COLOSSEUM_ROW_Y[band + 1], 3, 0, 2 * PI_F, 0.26f, 0.16f, 0.4f, t, 70u + (unsigned int) band);
-    }
-}
 
 // ---------------------------------------------------------------------------------------------
 // Theater (2x2): cavea towards -z, stage building at the front (+z)
@@ -1291,7 +997,7 @@ void models_entertainment_moving(mesh *out, const building *b, int state, float 
     switch (b->type) {
         case BUILDING_THEATER: if (working) models_theater_moving(out, t); break;
         case BUILDING_AMPHITHEATER: if (working) models_amphitheater_moving(out, t); break;
-        case BUILDING_COLOSSEUM: if (working) colosseum_moving(out, t); break;
+        case BUILDING_COLOSSEUM: if (working) models_colosseum_moving(out, t); break;
         case BUILDING_HIPPODROME: if (working) hippodrome_moving(out, state >> 1, t); break;
         case BUILDING_GLADIATOR_SCHOOL: models_gladiator_school_moving(out, t); break;
         case BUILDING_LION_HOUSE: lion_house_moving(out, state, t); break;
@@ -1311,7 +1017,7 @@ int models_entertainment(mesh *out, const building *b)
             // the same seed for all three parts, so that they match
             hippodrome(out, b, hash(BUILDING_HIPPODROME * 977u));
             return MODEL_FIXED;
-        case BUILDING_COLOSSEUM: colosseum(out, seed); return MODEL_FIXED;
+        case BUILDING_COLOSSEUM: models_colosseum(out, seed); return MODEL_FIXED;
         case BUILDING_GLADIATOR_SCHOOL: models_gladiator_school(out, seed); return MODEL_FIXED;
         case BUILDING_LION_HOUSE: lion_house(out, seed); return MODEL_FIXED;
         case BUILDING_ACTOR_COLONY: models_actor_colony(out, seed); return MODEL_FIXED;

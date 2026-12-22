@@ -57,5 +57,8 @@ void models_theater(mesh *m, unsigned int seed);
 void models_theater_moving(mesh *m, float t);
 void models_amphitheater(mesh *m, unsigned int seed);
 void models_amphitheater_moving(mesh *m, float t);
+/** Colosseum (5x5), in models_colosseum.c */
+void models_colosseum(mesh *m, unsigned int seed);
+void models_colosseum_moving(mesh *m, float t);
 
 #endif // RENDER3D_MODELS_ARCADES_H

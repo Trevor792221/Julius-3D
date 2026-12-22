@@ -85,7 +85,7 @@ void arcade_bay(mesh *m, arcade_line at, const void *line, float s0, float s1, f
     if (arch->trim_width > 0) {
         // the stones round the arch stand out a little
         const float d = 0.012f, w = arch->trim_width;
-        const int stones = 9;
+        const int stones = 9, old = mesh_set_detail(m, 1);
         for (int k = 0; k < stones; k++) {
             const float a = PI * k / stones, b = PI * (k + 1) / stones;
             const float ia = mid - half * cosf(a), ib = mid - half * cosf(b), oa = mid - (half + w * unit) * cosf(a), ob = mid - (half + w * unit) * cosf(b);
@@ -104,6 +104,7 @@ void arcade_bay(mesh *m, arcade_line at, const void *line, float s0, float s1, f
                 mesh_quad_out(m, AT(b, 0, ya), AT(b, d, ya), AT(b, d, yb), AT(b, 0, yb), v3(middle.x, ya, middle.z), color_scale(c, 0.8f));
             }
         }
+        mesh_set_detail(m, old);
     }
 #undef AT
 }
