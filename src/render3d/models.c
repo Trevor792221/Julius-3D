@@ -32,7 +32,7 @@ int model_building(mesh *out, const building *b)
 int model_has_own_ground(building_type type)
 {
     // dug into the ground: the model draws the ground around its pit
-    return type == BUILDING_MARBLE_QUARRY || type == BUILDING_CLAY_PIT;
+    return type == BUILDING_MARBLE_QUARRY || type == BUILDING_CLAY_PIT || type == BUILDING_LION_HOUSE;
 }
 
 int model_has_picture_colors(building_type type)
