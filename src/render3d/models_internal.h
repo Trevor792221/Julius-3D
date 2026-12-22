@@ -121,6 +121,8 @@ int models_services(mesh *out, const building *b);
 void models_small_house(mesh *m, int level, int picture, unsigned int seed);
 /** Insulae (models_insulae.c): house level 8 to 11 */
 void models_insula(mesh *m, int level, int picture, unsigned int seed);
+/** Villas (models_villas.c): house level 12 to 15 */
+void models_villa(mesh *m, int level, int picture, unsigned int seed);
 
 /** Builders of the moving parts of each group, see model_building_moving() */
 void models_religion_moving(mesh *out, const building *b, int state, float t);

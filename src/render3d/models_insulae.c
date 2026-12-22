@@ -12,17 +12,10 @@
 #define SLAB 0xe4e2bc
 #define TILE 0xc85f36
 
-/** Something on a wall, see on_wall for face and s; y its lower edge */
-typedef struct {
-    int face;
-    float s, y;
-    char kind;
-} feature;
-
 // ---------------------------------------------------------------------------------------------
 // Parts, round the origin
 
-static void hood(mesh *m, int face, float hw, float hl, float s, float y, float r, float w, color_t c)
+void hood(mesh *m, int face, float hw, float hl, float s, float y, float r, float w, color_t c)
 {
     static const int LOOKS[4] = { FACE_SOUTH, FACE_EAST, FACE_NORTH, FACE_WEST };
     float x = face == 0 || face == 2 ? s : face == 1 ? hw : -hw, z = face == 1 || face == 3 ? s : face == 0 ? hl : -hl;
@@ -30,7 +23,7 @@ static void hood(mesh *m, int face, float hw, float hl, float s, float y, float 
 }
 
 /** Arched opening: a rectangle and a half round top */
-static void arched(mesh *m, int face, float hw, float hl, float s, float y0, float spring, float r, float d, color_t c)
+void arched(mesh *m, int face, float hw, float hl, float s, float y0, float spring, float r, float d, color_t c)
 {
     on_wall(m, face, hw, hl, s, r, y0, spring, d, c);
     for (int i = 0; i < 4; i++) {
@@ -42,9 +35,10 @@ static void arched(mesh *m, int face, float hw, float hl, float s, float y0, flo
 /**
  * Windows and doors by kind: w = window with a red lintel, n = without one, a = tall window under a red arch, r = window
  * under a red hood, d = plank door, g = wide grey door, D = arched door under a red arch, o = dark archway,
- * s = shop open to the street
+ * s = shop open to the street; of the villas: v = small window in a white frame, V = arched door in a red frame,
+ * p = light plank door
  */
-static void put(mesh *m, float hw, float hl, const feature *f)
+void put(mesh *m, float hw, float hl, const feature *f)
 {
     int face = f->face, old;
     float s = f->s, y = f->y;
@@ -108,8 +102,30 @@ static void put(mesh *m, float hw, float hl, const feature *f)
             hood(m, face, hw, hl, s, y + 0.17f, 0.07f, 0.022f, 0xc4622c);
             mesh_set_detail(m, old);
             break;
+        case 'v':
+            on_wall(m, face, hw, hl, s, 0.026f, y, y + 0.075f, 0.006f, WINDOW_GLASS);
+            old = mesh_set_detail(m, 1);
+            on_wall(m, face, hw, hl, s, 0.037f, y - 0.012f, y + 0.087f, 0.004f, sill);
+            on_wall(m, face, hw, hl, s - 0.013f, 0.013f, y, y + 0.075f, 0.0075f, 0x26343c);
+            mesh_set_detail(m, old);
+            break;
+        case 'V':
+            arched(m, face, hw, hl, s, y, y + 0.13f, 0.05f, 0.006f, WINDOW);
+            old = mesh_set_detail(m, 1);
+            hood(m, face, hw, hl, s, y + 0.13f, 0.06f, 0.03f, 0xb84838);
+            on_wall(m, face, hw, hl, s - 0.063f, 0.013f, y, y + 0.13f, 0.012f, 0xb84838);
+            on_wall(m, face, hw, hl, s + 0.063f, 0.013f, y, y + 0.13f, 0.012f, 0xb84838);
+            mesh_set_detail(m, old);
+            break;
+        case 'p':
+            on_wall(m, face, hw, hl, s, 0.045f, y, y + 0.17f, 0.006f, PATTERN_COLOR(PATTERN_WOOD, 0xc4806c));
+            old = mesh_set_detail(m, 1);
+            on_wall(m, face, hw, hl, s, 0.058f, y, y + 0.185f, 0.004f, 0x8c4438);
+            on_wall(m, face, hw, hl, s, 0.003f, y, y + 0.165f, 0.008f, 0x7c4840);
+            mesh_set_detail(m, old);
+            break;
         default:
-            on_wall(m, face, hw, hl, s, 0.1f, y, y + 0.27f, 0.006f, DARK);
+            on_wall(m, face, hw, hl, s, 0.1f, y, y + 0.27f, 0.006f, WINDOW);
             old = mesh_set_detail(m, 1);
             on_wall(m, face, hw, hl, s, 0.12f, y + 0.27f, y + 0.292f, 0.016f, red);
             on_wall(m, face, hw, hl, s + 0.03f, 0.055f, y, y + 0.08f, 0.012f, PATTERN_COLOR(PATTERN_WOOD, 0xc09a58));
@@ -119,28 +135,39 @@ static void put(mesh *m, float hw, float hl, const feature *f)
     }
 }
 
-/** Walls w by len from y0 to y1, open at the top, stained and patched, with what is on them */
-static void walls(mesh *m, float w, float len, float y0, float y1, const feature *f, int count, unsigned int seed)
+void stains(mesh *m, int face, float hw, float hl, float y0, float y1, color_t wall, unsigned int seed)
 {
-    static const color_t STAIN[4] = { 0xc8b468, 0xfff4c4, 0xaa9254, 0xe2cc84 };
-    float hw = w / 2, hl = len / 2, h = y1 - y0;
-    color_t wall = PLASTERED(color_vary(WALL, seed, 0.03f));
+    // brighter and darker than the wall; ochre plaster has the stronger ones
+    static const float SHADE[4][3] = { { 0.8f, 0.75f, 0.63f }, { 1.0f, 1.0f, 1.18f }, { 0.67f, 0.61f, 0.51f }, { 0.89f, 0.85f, 0.8f } };
+    int old = mesh_set_detail(m, 1);
+    float half = face & 1 ? hl : hw, h = y1 - y0, strong = (wall & 0xff) < 0xc0 ? 1 : 0.45f;
+    int n = 3 + (int) (half * h * 16);
+    for (int i = 0; i < n; i++) {
+        // damp that rises from the foot, streaks below the eaves, plaster come off in between
+        int q = face * 40 + i, where = i % 3;
+        float hs = half * (0.06f + 0.13f * rnd(seed + 1, q)), s = (half - hs) * (2 * rnd(seed + 2, q) - 1), tall = fminf(h * 0.4f, 0.03f + 0.09f * rnd(seed + 4, q));
+        float at = where == 0 ? y0 : where == 1 ? y1 - tall - 0.01f : y0 + (h - tall) * rnd(seed + 3, q);
+        color_t c = 0;
+        for (int k = 0; k < 3; k++) {
+            float v = (float) (wall >> (16 - 8 * k) & 0xff), to = v * SHADE[(q + i / 3) & 3][k];
+            c = c << 8 | (color_t) fminf(255, v + (to - v) * strong);
+        }
+        on_wall(m, face, hw, hl, s, where == 1 ? hs * 0.35f : hs, at, at + tall, 0.0012f + 0.0002f * (i & 7), PLASTERED(c));
+    }
+    mesh_set_detail(m, old);
+}
+
+/** Walls w by len from y0 to y1, open at the top, stained and patched, with what is on them */
+void walls(mesh *m, float w, float len, float y0, float y1, color_t color, const feature *f, int count, unsigned int seed)
+{
+    float hw = w / 2, hl = len / 2;
+    color_t wall = PLASTERED(color_vary(color, seed, 0.03f));
     for (int face = 0; face < 4; face++) {
         on_wall(m, face, hw, hl, 0, face & 1 ? hl : hw, y0, y1, 0, wall);
     }
-    int old = mesh_set_detail(m, 1);
     for (int face = 0; face < 4; face++) {
-        float half = face & 1 ? hl : hw;
-        int n = 3 + (int) (half * h * 16);
-        for (int i = 0; i < n; i++) {
-            // damp that rises from the foot, streaks below the eaves, plaster come off in between
-            int q = face * 40 + i, where = i % 3;
-            float hs = half * (0.06f + 0.13f * rnd(seed + 1, q)), s = (half - hs) * (2 * rnd(seed + 2, q) - 1), tall = 0.03f + 0.09f * rnd(seed + 4, q);
-            float at = where == 0 ? y0 : where == 1 ? y1 - tall - 0.01f : y0 + (h - tall) * rnd(seed + 3, q);
-            on_wall(m, face, hw, hl, s, where == 1 ? hs * 0.35f : hs, at, at + tall, 0.0012f + 0.0002f * (i & 7), PLASTERED(STAIN[(q + i / 3) & 3]));
-        }
+        stains(m, face, hw, hl, y0, y1, color, seed);
     }
-    mesh_set_detail(m, old);
     for (int i = 0; i < count; i++) {
         put(m, hw, hl, &f[i]);
     }
@@ -152,7 +179,7 @@ static vec3 corner(float x, float y, float z, int i)
 }
 
 /** Four slopes from the rectangle (hx, hz) at y0 to (ix, iz) at y1, moved by (dx, dz) at the inner end */
-static void slopes(mesh *m, float hx, float hz, float y0, float ix, float iz, float y1, float dx, float dz, vec3 in, color_t c)
+void slopes(mesh *m, float hx, float hz, float y0, float ix, float iz, float y1, float dx, float dz, vec3 in, color_t c)
 {
     for (int i = 0; i < 4; i++) {
         int j = (i + 1) & 3;
@@ -163,7 +190,7 @@ static void slopes(mesh *m, float hx, float hz, float y0, float ix, float iz, fl
 }
 
 /** String course round the walls at y */
-static void band(mesh *m, float w, float len, float y, float h, float d, color_t c)
+void band(mesh *m, float w, float len, float y, float h, float d, color_t c)
 {
     float hw = w / 2, hl = len / 2;
     slopes(m, hw + d, hl + d, y, hw + d, hl + d, y + h, 0, 0, v3(0, y + h / 2, 0), PLASTERED(color_scale(c, 0.95f)));
@@ -172,7 +199,7 @@ static void band(mesh *m, float w, float len, float y, float h, float d, color_t
 }
 
 /** String course on one face that rises over the middle, s0 to s1 */
-static void arched_band(mesh *m, int face, float w, float len, float y, float rise, float width, color_t c)
+void arched_band(mesh *m, int face, float w, float len, float y, float rise, float width, color_t c)
 {
     static const int LOOKS[4] = { FACE_SOUTH, FACE_EAST, FACE_NORTH, FACE_WEST };
     float hw = w / 2, hl = len / 2, half = face & 1 ? hl : hw, pt[9][2];
@@ -195,7 +222,7 @@ static void tiles(mesh *m, float w, float len, float y, float rise, shape_roof_t
  * Roof that slopes inwards to an opening over the court, behind a rim of plaster: w by len at y, the opening `hole` as wide
  * and long as the roof, moved back by `back`
  */
-static void inward_roof(mesh *m, float w, float len, float y, float depth, float hole_w, float hole_len, float back, unsigned int seed)
+void inward_roof(mesh *m, float w, float len, float y, float depth, float hole_w, float hole_len, float back, unsigned int seed)
 {
     float hw = w / 2, hl = len / 2, rim = 0.03f;
     color_t plaster = PLASTERED(color_vary(0xfcf0b8, seed, 0.02f)), tile = TILED(color_vary(TILE, seed + 1, 0.04f));
@@ -203,10 +230,6 @@ static void inward_roof(mesh *m, float w, float len, float y, float depth, float
     slopes(m, hw, hl, y, hw - rim, hl - rim, y + 0.004f, 0, 0, v3(0, y - 5, 0), plaster);
     slopes(m, hw - rim, hl - rim, y, hole_w / 2, hole_len / 2, y - depth, 0, -back, v3(0, y - 5, 0), tile);
     mesh_flat(m, -hole_w / 2, -back - hole_len / 2, hole_w / 2, -back + hole_len / 2, y - depth + 0.002f, DARK);
-    int old = mesh_set_detail(m, 1);
-    float hz = -back + hole_len / 2;
-    mesh_box(m, -hole_w / 2 - 0.02f, y - depth, hz, hole_w / 2 + 0.02f, y - depth + 0.03f, hz + 0.025f, plaster, plaster);
-    mesh_set_detail(m, old);
 }
 
 /** Tiled skirt round the top of a house, from its eaves up to an attic that stands `inset` further in */
@@ -218,7 +241,7 @@ static void skirt(mesh *m, float w, float len, float y, float inset, float rise,
 }
 
 /** Pierced balustrade from (x0, z0) to (x1, z1) */
-static void rail(mesh *m, float x0, float z0, float x1, float z1, float y, float h, color_t c)
+void rail(mesh *m, float x0, float z0, float x1, float z1, float y, float h, color_t c)
 {
     float dx = x1 - x0, dz = z1 - z0, len = sqrtf(dx * dx + dz * dz);
     int n = (int) (len / 0.07f) + 1;
@@ -238,7 +261,7 @@ static void rail(mesh *m, float x0, float z0, float x1, float z1, float y, float
 }
 
 /** Steps of white stone: w wide, `run` long, from y0 at (x, z) up to y1, climbing away from (sin yaw, cos yaw) */
-static void steps(mesh *m, float x, float z, float yaw, float w, float run, float y0, float y1, int count, unsigned int seed)
+void steps(mesh *m, float x, float z, float yaw, float w, float run, float y0, float y1, int count, unsigned int seed)
 {
     int first = m->count;
     for (int i = 0; i < count; i++) {
@@ -249,7 +272,7 @@ static void steps(mesh *m, float x, float z, float yaw, float w, float run, floa
 }
 
 /** Block of rough courses of stone, x0..x1 by z0..z1 and h high */
-static void stone_block(mesh *m, float x0, float z0, float x1, float z1, float y0, float h, color_t c, unsigned int seed)
+void stone_block(mesh *m, float x0, float z0, float x1, float z1, float y0, float h, color_t c, unsigned int seed)
 {
     mesh_box(m, x0, y0, z0, x1, y0 + h, z1, MASONRY(c), ROCKY(color_scale(c, 1.1f)));
     int old = mesh_set_detail(m, 1), n = (int) ((x1 - x0 + z1 - z0) / 0.07f);
@@ -264,7 +287,7 @@ static void stone_block(mesh *m, float x0, float z0, float x1, float z1, float y
 }
 
 /** Leaves: little tilted quads scattered in an egg round (x, y, z) */
-static void leaves(mesh *m, float x, float y, float z, float r, float ry, int count, unsigned int seed)
+void leaves(mesh *m, float x, float y, float z, float r, float ry, int count, unsigned int seed)
 {
     static const color_t GREENS[4] = { 0x1c8a34, 0x2aa244, 0x146a28, 0x3cb450 };
     for (int i = 0; i < count; i++) {
@@ -277,7 +300,7 @@ static void leaves(mesh *m, float x, float y, float z, float r, float ry, int co
 }
 
 /** Little tree of a roof garden */
-static void roof_tree(mesh *m, float x, float y, float z, float h, float r, unsigned int seed)
+void roof_tree(mesh *m, float x, float y, float z, float h, float r, unsigned int seed)
 {
     decor_beam(m, v3(x, y, z), v3(x + 0.02f, y + h * 0.6f, z - 0.01f), 0.014f, 0x5c4630);
     mesh_blob(m, x + 0.01f, y + h * 0.7f, z, r * 0.8f, h * 0.27f, r * 0.8f, PATTERN_COLOR(PATTERN_FOLIAGE, 0x187030));
@@ -286,7 +309,7 @@ static void roof_tree(mesh *m, float x, float y, float z, float h, float r, unsi
     mesh_set_detail(m, old);
 }
 
-static void shrub(mesh *m, float x, float y, float z, float r, int in_pot, unsigned int seed)
+void shrub(mesh *m, float x, float y, float z, float r, int in_pot, unsigned int seed)
 {
     float foot = 0;
     if (in_pot) {
@@ -322,14 +345,12 @@ static void barrel(mesh *m, float x, float y, float z, float h)
 // ---------------------------------------------------------------------------------------------
 // Small and medium insulae
 
-#define COUNT(a) ((int) (sizeof(a) / sizeof((a)[0])))
-
 /** A house of two storeys: walls from y0 to y1, a course at `course`, a tiled roof */
 static void storeys(mesh *m, float x, float z, float yaw, float w, float len, float y0, float y1, float course, color_t course_color,
     shape_roof_type roof, float rise, const feature *f, int count, unsigned int seed)
 {
     int first = m->count;
-    walls(m, w, len, y0, y1, f, count, seed);
+    walls(m, w, len, y0, y1, WALL, f, count, seed);
     if (course > 0) {
         band(m, w, len, course, 0.022f, 0.009f, course_color);
     }
@@ -363,7 +384,7 @@ static void single_insula(mesh *m, int pic, unsigned int seed)
             kerb(m, SIDE, 2, 0.03f, 0.02f, 0xb8b09c, seed + 1);
             boulders(m, STONES, 9, 0, seed);
             int first = m->count;
-            walls(m, 0.52f, 0.66f, 0, 0.6f, F, COUNT(F), seed);
+            walls(m, 0.52f, 0.66f, 0, 0.6f, WALL, F, COUNT(F), seed);
             band(m, 0.52f, 0.66f, 0.355f, 0.022f, 0.01f, CREAM_BAND);
             arched_band(m, 0, 0.52f, 0.66f, 0.31f, 0.07f, 0.02f, 0xb8a05c);
             tiles(m, 0.52f, 0.66f, 0.6f, 0.21f, SHAPE_ROOF_HIP, 0.045f, 0xb85432, seed + 3);
@@ -378,7 +399,7 @@ static void single_insula(mesh *m, int pic, unsigned int seed)
             mesh_box(m, 0.08f, 0, 0.06f, 0.9f, 0.05f, 0.86f, ROCKY(0xb8b890), PATTERN_COLOR(PATTERN_PAVING, 0xdcdcb0));
             kerb(m, EDGE, 3, 0.05f, 0.062f, 0xf8f2cc, seed);
             int first = m->count;
-            walls(m, 0.62f, 0.6f, 0.05f, 0.76f, F, COUNT(F), seed);
+            walls(m, 0.62f, 0.6f, 0.05f, 0.76f, WALL, F, COUNT(F), seed);
             band(m, 0.62f, 0.6f, 0.4f, 0.05f, 0.012f, 0xe8d490);
             band(m, 0.62f, 0.6f, 0.43f, 0.022f, 0.022f, 0xf6e6a4);
             tiles(m, 0.62f, 0.6f, 0.76f, 0.24f, SHAPE_ROOF_HIP, 0.05f, 0xd4663c, seed + 3);
@@ -395,12 +416,12 @@ static void single_insula(mesh *m, int pic, unsigned int seed)
             kerb(m, EDGE, 3, 0.05f, 0.07f, 0xf6f0c4, seed);
             steps(m, 0.74f, 0.98f, 0, 0.2f, 0.12f, 0, 0.06f, 3, seed);
             int first = m->count;
-            walls(m, 0.84f, 0.76f, 0.05f, 0.5f, LOW, COUNT(LOW), seed);
+            walls(m, 0.84f, 0.76f, 0.05f, 0.5f, WALL, LOW, COUNT(LOW), seed);
             // the double course over the ground floor
             band(m, 0.84f, 0.76f, 0.47f, 0.03f, 0.022f, 0xc4705a);
             band(m, 0.84f, 0.76f, 0.5f, 0.018f, 0.03f, 0xf0dc9c);
             band(m, 0.84f, 0.76f, 0.518f, 0.026f, 0.022f, BRICK_RED);
-            walls(m, 0.78f, 0.7f, 0.5f, 0.8f, HIGH, COUNT(HIGH), seed + 1);
+            walls(m, 0.78f, 0.7f, 0.5f, 0.8f, WALL, HIGH, COUNT(HIGH), seed + 1);
             tiles(m, 0.78f, 0.7f, 0.8f, 0.25f, SHAPE_ROOF_GABLE_Z, 0.04f, 0xd85a2c, seed + 3);
             // the moulding that follows the gable
             static const float LINE[5][2] = { { -0.39f, 0.79f }, { -0.16f, 0.82f }, { 0, 0.92f }, { 0.16f, 0.82f }, { 0.39f, 0.79f } };
@@ -436,13 +457,13 @@ static void four_small_insulae(mesh *m, unsigned int seed)
     storeys(m, 0.43f, 1.46f, 0, 0.5f, 0.6f, 0, 0.62f, 0.34f, BRICK_RED, SHAPE_ROOF_HIP, 0.19f, A, COUNT(A), seed);
     // tall house at the back, its courses rising over the windows
     int first = m->count;
-    walls(m, 0.52f, 0.7f, 0.05f, 1.06f, B, COUNT(B), seed + 1);
+    walls(m, 0.52f, 0.7f, 0.05f, 1.06f, WALL, B, COUNT(B), seed + 1);
     band(m, 0.52f, 0.7f, 0.72f, 0.02f, 0.008f, 0xd8c078);
     arched_band(m, 0, 0.52f, 0.7f, 0.66f, 0.06f, 0.018f, 0xa89460);
     tiles(m, 0.52f, 0.7f, 1.06f, 0.2f, SHAPE_ROOF_HIP, 0.04f, 0xb8522e, seed + 8);
     settle(m, first, 0.46f, 0.47f, 0, 0.5f);
     first = m->count;
-    walls(m, 0.7f, 0.56f, 0, 0.66f, C, COUNT(C), seed + 2);
+    walls(m, 0.7f, 0.56f, 0, 0.66f, WALL, C, COUNT(C), seed + 2);
     band(m, 0.7f, 0.56f, 0.36f, 0.02f, 0.008f, 0xe4d088);
     arched_band(m, 0, 0.7f, 0.56f, 0.31f, 0.07f, 0.02f, 0xa89460);
     tiles(m, 0.7f, 0.56f, 0.66f, 0.19f, SHAPE_ROOF_HIP, 0.045f, 0xd85a30, seed + 9);
@@ -451,7 +472,7 @@ static void four_small_insulae(mesh *m, unsigned int seed)
     // archway between the two front houses, tiles on top
     first = m->count;
     static const feature GATE[] = { { 0, 0, 0.02f, 'o' } };
-    walls(m, 0.34f, 0.14f, 0, 0.36f, GATE, 1, seed + 7);
+    walls(m, 0.34f, 0.14f, 0, 0.36f, WALL, GATE, 1, seed + 7);
     tiles(m, 0.34f, 0.14f, 0.36f, 0.07f, SHAPE_ROOF_GABLE_X, 0.03f, 0xc8502c, seed + 7);
     settle(m, first, 0, 0.84f, 0, 1.58f);
     // washing from house to house
@@ -494,26 +515,26 @@ static void four_medium_insulae(mesh *m, unsigned int seed)
     mesh_set_detail(m, old);
     settle(m, first, 0, 0.425f, 0, 1.405f);
     first = m->count;
-    walls(m, 0.58f, 0.6f, 0.64f, 1.3f, A, COUNT(A), seed);
+    walls(m, 0.58f, 0.6f, 0.64f, 1.3f, WALL, A, COUNT(A), seed);
     band(m, 0.58f, 0.6f, 0.95f, 0.02f, 0.009f, 0xd0bc74);
     tiles(m, 0.58f, 0.6f, 1.3f, 0.21f, SHAPE_ROOF_HIP, 0.045f, 0xb45030, seed + 6);
     settle(m, first, 0.12f, 0.42f, 0, 1.32f);
     // the house at the back
     first = m->count;
-    walls(m, 0.72f, 0.74f, 0, 1.06f, B, COUNT(B), seed + 1);
+    walls(m, 0.72f, 0.74f, 0, 1.06f, WALL, B, COUNT(B), seed + 1);
     band(m, 0.72f, 0.74f, 0.7f, 0.026f, 0.03f, BRICK_RED);
     band(m, 0.72f, 0.74f, 0.726f, 0.02f, 0.042f, 0xc87858);
     tiles(m, 0.72f, 0.74f, 1.06f, 0.22f, SHAPE_ROOF_GABLE_X, 0.045f, 0xd05c36, seed + 7);
     settle(m, first, 0, 0.64f, 0, 0.5f);
     // in front, with the archway
     first = m->count;
-    walls(m, 0.64f, 0.62f, 0, 0.74f, C, COUNT(C), seed + 2);
+    walls(m, 0.64f, 0.62f, 0, 0.74f, WALL, C, COUNT(C), seed + 2);
     band(m, 0.64f, 0.62f, 0.38f, 0.024f, 0.012f, 0xe8d490);
     tiles(m, 0.64f, 0.62f, 0.74f, 0.19f, SHAPE_ROOF_HIP, 0.045f, 0xdc5a30, seed + 8);
     settle(m, first, 0, 1.17f, 0, 1.47f);
     // on the right, a double course round it like a gallery
     first = m->count;
-    walls(m, 0.6f, 0.8f, 0, 0.8f, D, COUNT(D), seed + 3);
+    walls(m, 0.6f, 0.8f, 0, 0.8f, WALL, D, COUNT(D), seed + 3);
     band(m, 0.6f, 0.8f, 0.4f, 0.024f, 0.03f, BRICK_RED);
     band(m, 0.6f, 0.8f, 0.424f, 0.016f, 0.045f, 0xecd890);
     band(m, 0.6f, 0.8f, 0.44f, 0.022f, 0.035f, 0xc4644c);
@@ -572,22 +593,22 @@ static void large_insula(mesh *m, int pic, unsigned int seed)
         steps(m, 1.52f, 1.8f, 0, 0.26f, 0.26f, 0.014f, 0.14f, 5, seed + 1);
         // left house: a tiled skirt, on it an attic whose roof slopes inwards
         int first = m->count;
-        walls(m, 0.6f, 0.72f, 0.1f, 1.06f, A, COUNT(A), seed);
+        walls(m, 0.6f, 0.72f, 0.1f, 1.06f, WALL, A, COUNT(A), seed);
         shop_front(m, 0.6f, 0.72f, 0.1f, 0.38f, seed);
         skirt(m, 0.6f, 0.72f, 1.06f, 0.07f, 0.1f, 0.03f, seed + 4);
-        walls(m, 0.44f, 0.56f, 1.1f, 1.28f, 0, 0, seed + 5);
+        walls(m, 0.44f, 0.56f, 1.1f, 1.28f, WALL, 0, 0, seed + 5);
         inward_roof(m, 0.44f, 0.56f, 1.28f, 0.16f, 0.1f, 0.1f, 0.02f, seed + 6);
         settle(m, first, 0.3f, 0.47f, 0, 1.28f);
         // tall house at the back
         first = m->count;
-        walls(m, 0.66f, 0.68f, 0.1f, 1.34f, B, COUNT(B), seed + 1);
+        walls(m, 0.66f, 0.68f, 0.1f, 1.34f, WALL, B, COUNT(B), seed + 1);
         slopes(m, 0.35f, 0.36f, 1.31f, 0.35f, 0.36f, 1.362f, 0, 0, v3(0, 1.33f, 0), PLASTERED(0xf8eab0));
         slopes(m, 0.35f, 0.36f, 1.31f, 0.33f, 0.34f, 1.3f, 0, 0, v3(0, 3, 0), PLASTERED(0xb0a070));
         inward_roof(m, 0.7f, 0.72f, 1.362f, 0.24f, 0.13f, 0.12f, 0, seed + 7);
         settle(m, first, 0.36f, 0.78f, 0, 0.5f);
         // the long house on the right with its balcony
         first = m->count;
-        walls(m, 0.6f, 1.2f, 0.1f, 1.12f, C, COUNT(C), seed + 2);
+        walls(m, 0.6f, 1.2f, 0.1f, 1.12f, WALL, C, COUNT(C), seed + 2);
         tiles(m, 0.6f, 1.2f, 1.12f, 0.19f, SHAPE_ROOF_GABLE_Z, 0.035f, TILE, seed + 8);
         static const float LINE[7][2] = { { -0.3f, 1.0f }, { -0.18f, 1.0f }, { -0.1f, 1.08f }, { 0, 1.1f }, { 0.1f, 1.08f }, { 0.18f, 1.0f }, { 0.3f, 1.0f } };
         static const float SIDE[7][2] = { { -0.6f, 1.0f }, { -0.3f, 1.0f }, { -0.24f, 1.05f }, { -0.16f, 1.075f }, { -0.08f, 1.05f }, { -0.02f, 1.0f }, { 0.6f, 1.0f } };
@@ -606,7 +627,7 @@ static void large_insula(mesh *m, int pic, unsigned int seed)
         // gateway to the court, green growing over it
         first = m->count;
         static const feature GATE[] = { { 0, 0, 0.0f, 'o' }, { 2, 0, 0.0f, 'o' } };
-        walls(m, 0.38f, 0.14f, 0.1f, 0.5f, 0, 0, seed + 9);
+        walls(m, 0.38f, 0.14f, 0.1f, 0.5f, WALL, 0, 0, seed + 9);
         for (int i = 0; i < 2; i++) {
             feature gate = GATE[i];
             gate.y = 0.12f;
@@ -627,23 +648,23 @@ static void large_insula(mesh *m, int pic, unsigned int seed)
     pavement(m, 0, seed);
     stone_block(m, 0.08f, 0.1f, 1.88f, 1.4f, 0, 0.1f, 0xc4c08c, seed + 1);
     int first = m->count;
-    walls(m, 0.56f, 1.3f, 0.02f, 1.24f, A, COUNT(A), seed);
+    walls(m, 0.56f, 1.3f, 0.02f, 1.24f, WALL, A, COUNT(A), seed);
     shop_front(m, 0.56f, 1.3f, 0.02f, 0.52f, seed);
     skirt(m, 0.56f, 1.3f, 1.24f, 0.065f, 0.1f, 0.03f, seed + 3);
-    walls(m, 0.42f, 1.16f, 1.28f, 1.44f, 0, 0, seed + 4);
+    walls(m, 0.42f, 1.16f, 1.28f, 1.44f, WALL, 0, 0, seed + 4);
     inward_roof(m, 0.42f, 1.16f, 1.44f, 0.14f, 0.08f, 0.18f, 0.05f, seed + 5);
     settle(m, first, 0.04f, 0.4f, 0, 0.98f);
     first = m->count;
-    walls(m, 0.42f, 1.02f, 0.06f, 1.3f, B, COUNT(B), seed + 1);
+    walls(m, 0.42f, 1.02f, 0.06f, 1.3f, WALL, B, COUNT(B), seed + 1);
     shop_front(m, 0.42f, 1.02f, 0.1f, 0.46f, seed + 1);
     skirt(m, 0.42f, 1.02f, 1.3f, 0.055f, 0.07f, 0.03f, seed + 6);
     inward_roof(m, 0.33f, 0.93f, 1.378f, 0.11f, 0.07f, 0.2f, 0, seed + 7);
     settle(m, first, 0.02f, 0.93f, 0, 0.86f);
     first = m->count;
-    walls(m, 0.56f, 1.38f, 0.02f, 1.26f, C, COUNT(C), seed + 2);
+    walls(m, 0.56f, 1.38f, 0.02f, 1.26f, WALL, C, COUNT(C), seed + 2);
     shop_front(m, 0.56f, 1.38f, 0.02f, 0.48f, seed + 2);
     skirt(m, 0.56f, 1.38f, 1.26f, 0.065f, 0.1f, 0.03f, seed + 8);
-    walls(m, 0.42f, 1.22f, 1.3f, 1.46f, 0, 0, seed + 9);
+    walls(m, 0.42f, 1.22f, 1.3f, 1.46f, WALL, 0, 0, seed + 9);
     inward_roof(m, 0.42f, 1.22f, 1.46f, 0.14f, 0.08f, 0.17f, 0.02f, seed + 10);
     settle(m, first, 0.03f, 1.6f, 0, 0.8f);
     // the slabs and stones of the forecourt, steps up between the houses
@@ -672,14 +693,14 @@ static void grand_insula(mesh *m, int pic, unsigned int seed)
         kerb(m, SLOPE, 3, 0.04f, 0.09f, 0xf2eed0, seed + 9);
         int first = m->count, part = m->count;
         // two tall wings with a roof garden between them
-        walls(m, 0.64f, 0.56f, 0, 1.28f, A, COUNT(A), seed);
+        walls(m, 0.64f, 0.56f, 0, 1.28f, WALL, A, COUNT(A), seed);
         tiles(m, 0.64f, 0.56f, 1.28f, 0.19f, SHAPE_ROOF_GABLE_X, 0.035f, TILE, seed + 3);
         arched_band(m, 1, 0.64f, 0.56f, 1.16f, 0.09f, 0.024f, BRICK_RED);
         arched_band(m, 3, 0.64f, 0.56f, 1.16f, 0.09f, 0.024f, BRICK_RED);
         arched_band(m, 0, 0.64f, 0.56f, 1.16f, 0.0f, 0.024f, BRICK_RED);
         settle(m, part, 0, -0.42f, 0, 0.5f);
         part = m->count;
-        walls(m, 0.64f, 0.58f, 0, 1.44f, B, COUNT(B), seed + 1);
+        walls(m, 0.64f, 0.58f, 0, 1.44f, WALL, B, COUNT(B), seed + 1);
         tiles(m, 0.64f, 0.58f, 1.44f, 0.19f, SHAPE_ROOF_GABLE_X, 0.035f, TILE, seed + 4);
         arched_band(m, 1, 0.64f, 0.58f, 1.33f, 0.08f, 0.024f, BRICK_RED);
         arched_band(m, 3, 0.64f, 0.58f, 1.33f, 0.08f, 0.024f, BRICK_RED);
@@ -691,7 +712,7 @@ static void grand_insula(mesh *m, int pic, unsigned int seed)
         roof_tree(m, -0.42f, 1.17f, 0.03f, 0.44f, 0.19f, seed);
         // the lower block with an inward roof
         part = m->count;
-        walls(m, 0.52f, 0.94f, 0, 0.98f, C, COUNT(C), seed + 2);
+        walls(m, 0.52f, 0.94f, 0, 0.98f, WALL, C, COUNT(C), seed + 2);
         slopes(m, 0.275f, 0.485f, 0.955f, 0.275f, 0.485f, 0.99f, 0, 0, v3(0, 0.97f, 0), PLASTERED(0xf8eab0));
         slopes(m, 0.275f, 0.485f, 0.955f, 0.26f, 0.47f, 0.95f, 0, 0, v3(0, 3, 0), PLASTERED(0xb0a070));
         inward_roof(m, 0.55f, 0.97f, 0.99f, 0.16f, 0.1f, 0.2f, 0.02f, seed + 5);
@@ -735,10 +756,10 @@ static void grand_insula(mesh *m, int pic, unsigned int seed)
     color_t white = PATTERN_COLOR(PATTERN_PAVING, 0xfaf4e2);
     // the body of the house; its left front is open: piers with a loggia over them
     int first = m->count;
-    walls(m, 1.66f, 1.2f, 0, 0.98f, LOW, COUNT(LOW), seed);
+    walls(m, 1.66f, 1.2f, 0, 0.98f, WALL, LOW, COUNT(LOW), seed);
     settle(m, first, 0, 0.89f, 0, 0.7f);
     first = m->count;
-    walls(m, 0.5f, 0.34f, 0, 0.98f, 0, 0, seed + 1);
+    walls(m, 0.5f, 0.34f, 0, 0.98f, WALL, 0, 0, seed + 1);
     for (int i = 0; i < 3; i++) {
         feature f = LOW[i];
         f.s -= 0.58f;
@@ -797,11 +818,11 @@ static void grand_insula(mesh *m, int pic, unsigned int seed)
     mesh_box(m, 0.04f, 0.98f, 1.62f, 1.73f, 1.03f, 1.655f, cornice, white);
     // two wings round a court whose roofs slope inwards
     first = m->count;
-    walls(m, 0.5f, 1.2f, 0.96f, 1.26f, EASTW, COUNT(EASTW), seed + 2);
+    walls(m, 0.5f, 1.2f, 0.96f, 1.26f, WALL, EASTW, COUNT(EASTW), seed + 2);
     tiles(m, 0.5f, 1.2f, 1.26f, 0.19f, SHAPE_ROOF_GABLE_Z, 0.04f, TILE, seed + 4);
     settle(m, first, 0, 1.47f, 0, 0.7f);
     first = m->count;
-    walls(m, 1.34f, 0.5f, 0.96f, 1.27f, NORTHW, COUNT(NORTHW), seed + 3);
+    walls(m, 1.34f, 0.5f, 0.96f, 1.27f, WALL, NORTHW, COUNT(NORTHW), seed + 3);
     tiles(m, 1.34f, 0.5f, 1.27f, 0.19f, SHAPE_ROOF_GABLE_X, 0.04f, TILE, seed + 5);
     settle(m, first, 0, 1.05f, 0, 0.35f);
     // the court: its roofs fall from the walls of the wings into an opening, level with the terrace on the other sides

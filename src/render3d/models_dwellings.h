@@ -33,6 +33,21 @@
 #define washing models_washing
 #define on_wall models_on_wall
 #define kerb models_kerb
+#define put models_put
+#define band models_band
+#define arched_band models_arched_band
+#define slopes models_slopes
+#define inward_roof models_inward_roof
+#define rail models_rail
+#define steps models_steps
+#define stone_block models_stone_block
+#define roof_tree models_roof_tree
+#define shrub models_shrub
+#define leaves models_leaves
+#define hood models_hood
+#define arched models_arched
+#define walls models_walls
+#define stains models_stains
 
 /** Turns what was added since `first` so that its front (+z) looks along (sin yaw, cos yaw), and moves it to (x, y, z) */
 void settle(mesh *m, int first, float yaw, float x, float y, float z);
@@ -58,5 +73,33 @@ void washing(mesh *m, float x0, float z0, float x1, float z1, float h, unsigned 
 void on_wall(mesh *m, int face, float hw, float hl, float s, float half, float y0, float y1, float d, color_t c);
 /** Low kerb of dressed stone along the points (x, z) */
 void kerb(mesh *m, const float (*pt)[2], int count, float width, float h, color_t c, unsigned int seed);
+
+/** Something on a wall, see on_wall for face and s; y its lower edge, kind see put() */
+typedef struct {
+    int face;
+    float s, y;
+    char kind;
+} feature;
+
+/** Windows and doors, in models_insulae.c */
+void put(mesh *m, float hw, float hl, const feature *f);
+void hood(mesh *m, int face, float hw, float hl, float s, float y, float r, float w, color_t c);
+void arched(mesh *m, int face, float hw, float hl, float s, float y0, float spring, float r, float d, color_t c);
+/** Walls w by len from y0 to y1, open at the top, stained and patched, with what is on them */
+void walls(mesh *m, float w, float len, float y0, float y1, color_t color, const feature *f, int count, unsigned int seed);
+void stains(mesh *m, int face, float hw, float hl, float y0, float y1, color_t wall, unsigned int seed);
+void band(mesh *m, float w, float len, float y, float h, float d, color_t c);
+void arched_band(mesh *m, int face, float w, float len, float y, float rise, float width, color_t c);
+/** Four slopes from the rectangle (hx, hz) at y0 to (ix, iz) at y1, moved by (dx, dz) at the inner end */
+void slopes(mesh *m, float hx, float hz, float y0, float ix, float iz, float y1, float dx, float dz, vec3 in, color_t c);
+void inward_roof(mesh *m, float w, float len, float y, float depth, float hole_w, float hole_len, float back, unsigned int seed);
+void rail(mesh *m, float x0, float z0, float x1, float z1, float y, float h, color_t c);
+void steps(mesh *m, float x, float z, float yaw, float w, float run, float y0, float y1, int count, unsigned int seed);
+void stone_block(mesh *m, float x0, float z0, float x1, float z1, float y0, float h, color_t c, unsigned int seed);
+void leaves(mesh *m, float x, float y, float z, float r, float ry, int count, unsigned int seed);
+void roof_tree(mesh *m, float x, float y, float z, float h, float r, unsigned int seed);
+void shrub(mesh *m, float x, float y, float z, float r, int in_pot, unsigned int seed);
+
+#define COUNT(a) ((int) (sizeof(a) / sizeof((a)[0])))
 
 #endif // RENDER3D_MODELS_DWELLINGS_H
