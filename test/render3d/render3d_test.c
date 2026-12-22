@@ -1472,15 +1472,22 @@ static void look_at_bridges(const char *dir)
     }
 }
 
-/** The plot at (px, py) as seen from RENDER3D_LOOK_HOUSE=<yaw in degrees>,<distance>,<pitch in degrees>[,<tiles east>,<tiles south>] */
+/** The plot at (px, py) as seen from RENDER3D_LOOK_HOUSE=<yaw in degrees>,<distance>,<pitch in degrees>[,<tiles east>,<tiles south>[,<height>]] */
 static void look_at_plot(const char *dir, const char *name, int px, int py, int size)
 {
-    float at[5] = { -135, 4, 35 };
-    sscanf(getenv("RENDER3D_LOOK_HOUSE"), "%f,%f,%f,%f,%f", &at[0], &at[1], &at[2], &at[3], &at[4]);
+    float at[6] = { -135, 4, 35 };
+    int given = sscanf(getenv("RENDER3D_LOOK_HOUSE"), "%f,%f,%f,%f,%f,%f", &at[0], &at[1], &at[2], &at[3], &at[4], &at[5]);
     camera3d cam;
     camera3d_init(&cam, px + size / 2.0f + at[3], py + size / 2.0f + at[4], at[0] * (float) M_PI / 180);
     cam.distance = at[1] * size;
     cam.orbit_pitch = at[2] * (float) M_PI / 180;
+    if (given == 6) {
+        // by someone in the street who looks at what is that high up
+        cam.mode = CAMERA3D_STREET;
+        cam.street_x -= cam.distance * cosf(cam.yaw);
+        cam.street_z -= cam.distance * sinf(cam.yaw);
+        cam.street_pitch = atan2f(at[5] - CAMERA3D_EYE_HEIGHT, cam.distance);
+    }
     const int w = 700, h = 520;
     color_t *pixels = calloc((size_t) w * h, sizeof(color_t));
     view3d_render(pixels, w, 0, 0, w, h, &cam, 0);

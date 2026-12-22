@@ -269,6 +269,12 @@ void mesh_box(mesh *m, float x0, float y0, float z0, float x1, float y1, float z
     mesh_quad_out(m, v3(x0, y0, z1), v3(x1, y0, z1), v3(x1, y1, z1), v3(x0, y1, z1), inside, side);
     mesh_quad_out(m, v3(x0, y0, z0), v3(x0, y0, z1), v3(x0, y1, z1), v3(x0, y1, z0), inside, side);
     mesh_quad_out(m, v3(x1, y0, z0), v3(x1, y0, z1), v3(x1, y1, z1), v3(x1, y1, z0), inside, side);
+    if (y0 > 0.15f && fminf(fabsf(x1 - x0), fabsf(z1 - z0)) > 0.04f) {
+        // seen from the street: without it one looks through ledges and cornices from below
+        const int old = mesh_set_detail(m, 1);
+        mesh_quad_out(m, v3(x0, y0, z0), v3(x1, y0, z0), v3(x1, y0, z1), v3(x0, y0, z1), inside, color_scale(side, 0.85f));
+        mesh_set_detail(m, old);
+    }
 }
 
 void mesh_box_c(mesh *m, float cx, float cz, float half_x, float half_z, float y0, float y1,

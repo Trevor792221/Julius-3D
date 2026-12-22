@@ -58,7 +58,7 @@ void mesh_tri_out(mesh *m, vec3 a, vec3 b, vec3 c, vec3 inside, color_t color);
 /** Horizontal quad facing up */
 void mesh_flat(mesh *m, float x0, float z0, float x1, float z1, float y, color_t color);
 
-/** Box without a bottom face */
+/** Box; it has a bottom face only where one can look at it from below, above the ground */
 void mesh_box(mesh *m, float x0, float y0, float z0, float x1, float y1, float z1, color_t side, color_t top);
 /** Box centered on (cx, cz) */
 void mesh_box_c(mesh *m, float cx, float cz, float half_x, float half_z, float y0, float y1,

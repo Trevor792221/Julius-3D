@@ -2,6 +2,7 @@
 
 #include "models_internal.h"
 #include "models_person.h"
+#include "models_statues.h"
 #include "models_sacred.h"
 
 #define PI_F 3.14159265f
@@ -406,98 +407,18 @@ void mars_statue(mesh *m, float x, float z, float y, float h, color_t c)
 // ---------------------------------------------------------------------------------------------
 // Statues
 
-/** Marble bust: shoulders in a folded toga cut off below the chest, a big head with curly hair */
-static void bust(mesh *m, float x, float z, float y, float s, color_t c)
-{
-    // built looking along +z, in units of its height, then turned to the corner that faces the player
-    const int first = m->count;
-    const color_t hair = color_scale(c, 0.9f), dark = color_scale(c, 0.55f), cloth = color_scale(c, 0.96f);
-#define BP(px, py, pz) v3(x + (px) * s, y + (py) * s, z + (pz) * s)
-#define BALL(px, py, pz, rx, ry, rz, n, k, top, low) person_ball(m, BP(px, py, pz), (rx) * s, (ry) * s, (rz) * s, n, k, top, low)
-    float fr[] = { 0.17f, 0.17f, 0.12f, 0.12f, 0.2f };
-    float fh[] = { 0, 0.035f, 0.05f, 0.07f, 0.12f };
-    for (int i = 0; i < 5; i++) {
-        fr[i] *= s;
-        fh[i] *= s;
-    }
-    shape_lathe(m, x, y, z, fr, fh, 5, 18, c, 0);
-    // chest and shoulders
-    BALL(0, 0.24f, 0, 0.33f, 0.2f, 0.2f, 18, 9, c, color_scale(c, 0.85f));
-    for (int k = -1; k <= 1; k += 2) {
-        BALL(k * 0.215f, 0.275f, -0.01f, 0.115f, 0.115f, 0.13f, 12, 7, k < 0 ? cloth : c, color_scale(c, 0.85f));
-    }
-    const vec3 neck[3] = { BP(0, 0.34f, -0.01f), BP(0, 0.44f, 0.0f), BP(0, 0.5f, 0.01f) };
-    const float nr[3] = { 0.13f * s, 0.095f * s, 0.095f * s };
-    person_tube(m, neck, nr, 3, 12, c);
-    // the toga: a thick roll from the left shoulder across the breast, folds under it, and over the back
-    for (int back = 0; back < 2; back++) {
-        for (int k = 0; k < 6; k++) {
-            vec3 q[8];
-            float qr[8];
-            for (int i = 0; i < 8; i++) {
-                float f = i / 7.0f, px = -0.29f + 0.57f * f, py = 0.41f - 0.05f * k - (0.1f + 0.01f * k) * f - 0.07f * sinf(PI_F * f);
-                float e = 1 - 0.8f * (px / 0.33f) * (px / 0.33f) - 0.6f * ((py - 0.24f) / 0.2f) * ((py - 0.24f) / 0.2f);
-                float depth = 0.03f + 0.175f * sqrtf(fmaxf(0, e));
-                q[i] = BP(px, py, back ? -depth : depth);
-                qr[i] = s * (k == 0 ? 0.045f : 0.03f) * (0.75f + 0.5f * sinf(PI_F * f));
-            }
-            person_tube(m, q, qr, 8, 6, k & 1 ? color_scale(cloth, 0.9f) : cloth);
-        }
-    }
-    const float hy = -0.09f; // how far the head is drawn down between the shoulders
-    // the head: skull, jaw, ears
-    BALL(0, hy + 0.76f, 0.01f, 0.145f, 0.2f, 0.165f, 18, 12, c, c);
-    BALL(0, hy + 0.65f, 0.045f, 0.11f, 0.095f, 0.115f, 14, 8, c, color_scale(c, 0.9f));
-    int old = mesh_set_detail(m, 1);
-    for (int k = -1; k <= 1; k += 2) {
-        BALL(k * 0.147f, hy + 0.75f, -0.005f, 0.018f, 0.045f, 0.03f, 7, 5, c, c);
-        // eyes deep under the brows
-        BALL(k * 0.058f, hy + 0.775f, 0.142f, 0.034f, 0.024f, 0.022f, 9, 5, dark, color_scale(c, 0.75f));
-        BALL(k * 0.057f, hy + 0.772f, 0.15f, 0.022f, 0.016f, 0.018f, 8, 5, c, c);
-        const vec3 brow[3] = { BP(k * 0.018f, hy + 0.803f, 0.172f), BP(k * 0.06f, hy + 0.818f, 0.165f), BP(k * 0.112f, hy + 0.798f, 0.125f) };
-        const float br[3] = { 0.012f * s, 0.017f * s, 0.009f * s };
-        person_tube(m, brow, br, 3, 6, c);
-        BALL(k * 0.07f, hy + 0.7f, 0.108f, 0.045f, 0.045f, 0.036f, 11, 7, color_scale(c, 1.04f), c);
-        BALL(k * 0.018f, hy + 0.695f, 0.19f, 0.015f, 0.013f, 0.016f, 6, 4, c, dark);
-    }
-    const vec3 nose[3] = { BP(0, hy + 0.8f, 0.168f), BP(0, hy + 0.745f, 0.192f), BP(0, hy + 0.7f, 0.208f) };
-    const float ns[3] = { 0.013f * s, 0.016f * s, 0.022f * s };
-    person_tube(m, nose, ns, 3, 7, c);
-    BALL(0, hy + 0.647f, 0.158f, 0.045f, 0.009f, 0.014f, 9, 4, dark, dark); // the mouth
-    BALL(0, hy + 0.632f, 0.158f, 0.034f, 0.011f, 0.016f, 8, 4, c, c);
-    // long hair, parted in the middle, in waves over the ears down to the shoulders
-    BALL(0, hy + 0.8f, -0.02f, 0.15f, 0.17f, 0.15f, 16, 10, hair, color_scale(c, 0.78f));
-    for (int i = 0; i < 21; i++) {
-        float a = PI_F * (0.07f - 1.14f * i / 20), sx = cosf(a), sz = sinf(a), wave = i & 1 ? 0.012f : 0;
-        const vec3 q[6] = { BP(0.01f * (sx > 0 ? 1 : -1), hy + 0.985f, 0.03f + 0.05f * sz), BP(0.12f * sx, hy + 0.945f, 0.02f + 0.13f * sz), BP((0.172f + wave) * sx, hy + 0.83f, 0.03f + 0.175f * sz),
-            BP(0.178f * sx, hy + 0.7f, 0.01f + (0.19f - wave) * sz), BP((0.17f + wave) * sx, hy + 0.58f, 0.01f + 0.185f * sz), BP(0.19f * sx, hy + 0.47f, 0.02f + 0.17f * sz) };
-        const float w = s * 0.026f, qr[6] = { w * 0.7f, w, w * 1.1f, w * 1.15f, w * 1.1f, w * 0.6f };
-        person_tube(m, q, qr, 6, 6, i & 1 ? hair : color_scale(c, 0.78f));
-    }
-    for (int k = -1; k <= 1; k += 2) {
-        // the locks that frame the brow
-        const vec3 q[4] = { BP(k * 0.008f, hy + 0.98f, 0.05f), BP(k * 0.07f, hy + 0.925f, 0.13f), BP(k * 0.135f, hy + 0.85f, 0.105f), BP(k * 0.172f, hy + 0.72f, 0.05f) };
-        const float qr[4] = { 0.02f * s, 0.032f * s, 0.034f * s, 0.026f * s };
-        person_tube(m, q, qr, 4, 7, hair);
-    }
-    mesh_set_detail(m, old);
-#undef BALL
-#undef BP
-    mesh_rotate(m, first, PI_F / 9, x, z);
-}
-
 static void small_statue(mesh *m, unsigned int seed)
 {
-    color_t marble = color_vary(0xece0c6, seed, 0.02f);
+    color_t marble = color_vary(0xf4e4c4, seed, 0.015f);
     color_t shade = color_scale(marble, 0.86f);
     // as the game draws it: a bust on a stepped pedestal, in grass inside a wide ring of red brick; pale tiles at the edge
     mesh_flat(m, 0, 0, 1, 1, 0.004f, PATTERN_COLOR(PATTERN_PAVING, color_vary(0xd0a488, seed, 0.03f)));
     for (int side = 0; side < 4; side++) {
-        for (int i = 0; i < 13; i++) {
-            float a = 0.01f + 0.98f * i / 13, z = side & 2 ? 0.955f : 0.01f;
+        for (int i = 0; i < 21; i++) {
+            float a = 0.01f + 0.98f * i / 21, z = side & 2 ? 0.95f : 0.01f;
             color_t c = i & 1 ? 0x8c7c5c : 0xf8f0d0;
-            if (side & 1) mesh_box(m, z, 0, a, z + 0.035f, 0.014f, a + 0.07f, c, c);
-            else mesh_box(m, a, 0, z, a + 0.07f, 0.014f, z + 0.035f, c, c);
+            if (side & 1) mesh_box(m, z, 0, a, z + 0.04f, 0.02f, a + 0.04f, c, c);
+            else mesh_box(m, a, 0, z, a + 0.04f, 0.02f, z + 0.04f, c, c);
         }
     }
     const float rr[] = { 0.475f, 0.47f, 0.4f, 0.395f }, rh[] = { 0.0f, 0.05f, 0.05f, 0.02f };
@@ -510,25 +431,36 @@ static void small_statue(mesh *m, unsigned int seed)
         decor_beam(m, v3(0.5f + 0.4f * cosf(a), 0.0475f, 0.5f + 0.4f * sinf(a)), v3(0.5f + 0.47f * cosf(a), 0.0475f, 0.5f + 0.47f * sinf(a)), 0.007f, 0x7c4438);
     }
     mesh_set_detail(m, old);
-    static const float HALF[] = { 0.235f, 0.215f, 0.195f, 0.165f, 0.18f, 0.2f }, TOP[] = { 0.06f, 0.09f, 0.12f, 0.31f, 0.33f, 0.36f };
-    for (int i = 0; i < 6; i++) {
-        mesh_box_c(m, 0.52f, 0.5f, HALF[i], HALF[i], i ? TOP[i - 1] : 0.02f, TOP[i], i == 3 ? marble : shade, color_scale(marble, 1.05f));
+    // the pedestal is broader than deep: a foot in steps, the die with its inscription, a heavy cap
+    static const float OUT[] = { 0.05f, 0.045f, 0.032f, 0.02f, 0.008f, 0, 0.01f, 0.024f, 0.038f, 0.03f };
+    static const float TOP[] = { 0.095f, 0.105f, 0.135f, 0.16f, 0.175f, 0.345f, 0.36f, 0.378f, 0.435f, 0.45f };
+    const float cx = 0.51f, cz = 0.49f, wide = 0.192f, deep = 0.125f;
+    for (int i = 0; i < 10; i++) {
+        mesh_box_c(m, cx, cz, wide + OUT[i], deep + OUT[i], i ? TOP[i - 1] : 0.02f, TOP[i], i == 5 || i == 0 || i == 8 ? marble : shade, color_scale(marble, 1.04f));
     }
     old = mesh_set_detail(m, 1);
     for (int side = 0; side < 4; side++) {
-        // a sunk tablet with letters
-        int first = m->count;
-        mesh_box(m, 0.395f, 0.16f, 0.664f, 0.645f, 0.275f, 0.668f, shade, shade);
-        for (int row = 0; row < 2; row++) {
-            for (int i = 0; i < 6; i++) {
-                float x = 0.42f + 0.036f * i, w = (i * 5 + row * 3) % 4 ? 0.022f : 0.012f;
-                mesh_box(m, x, 0.18f + 0.045f * row, 0.668f, x + w, 0.206f + 0.045f * row, 0.672f, color_scale(marble, 0.55f), marble);
-            }
+        // a sunk tablet with a line of large letters over a line of small ones
+        const float half = side & 1 ? deep : wide, reach = side & 1 ? wide : deep;
+        const int first = m->count, letters = side & 1 ? 4 : 7;
+        mesh_box(m, -half + 0.022f, 0.193f, 0, half - 0.022f, 0.328f, reach + 0.003f, color_scale(marble, 0.8f), shade);
+        for (int i = 0; i < letters; i++) {
+            const float step = (2 * half - 0.08f) / letters, x = -half + 0.04f + step * (i + 0.15f), w = step * ((i * 5) % 3 ? 0.66f : 0.4f);
+            mesh_box(m, x, 0.258f, reach, x + w, 0.302f, reach + 0.009f, color_scale(marble, 1.08f), marble);
+            mesh_box(m, x + 0.3f * w, 0.258f, reach, x + 0.6f * w, i & 1 ? 0.276f : 0.288f, reach + 0.0095f, color_scale(marble, 0.55f), shade);
+            mesh_box(m, x, 0.214f, reach, x + step * 0.75f, 0.23f, reach + 0.005f, color_scale(marble, 0.55f), shade);
         }
-        mesh_rotate(m, first, PI_F / 2 * side, 0.52f, 0.5f);
+        mesh_rotate(m, first, PI_F / 2 * side, 0, 0);
+        for (int i = first; i < m->count; i++) {
+            m->v[i].x += cx;
+            m->v[i].z += cz;
+        }
     }
     mesh_set_detail(m, old);
-    bust(m, 0.52f, 0.5f, 0.36f, 0.72f, marble);
+    // the round foot of the bust and the bust
+    const float br[] = { 0.095f, 0.095f, 0.07f, 0.062f, 0.075f }, bh[] = { 0, 0.018f, 0.028f, 0.05f, 0.11f };
+    shape_lathe(m, cx, 0.45f, cz, br, bh, 5, 20, marble, 0);
+    statue_build(m, STATUE_BUST, cx, 0.424f, cz, 1.0f, 0.06f, PATTERN_COLOR(PATTERN_MARBLE, marble));
 }
 
 // ---------------------------------------------------------------------------------------------

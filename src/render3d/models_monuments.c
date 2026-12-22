@@ -2,6 +2,8 @@
 
 #include "models_yards.h"
 #include "models_person.h"
+#include "models_plants.h"
+#include "models_statues.h"
 #include "models_sacred.h"
 
 #define PI ((float) M_PI)
@@ -64,8 +66,7 @@ static void bed(mesh *m, const float (*pt)[2], int n, float x, float z, color_t 
 /** Low bush of leaves */
 static void bush(mesh *m, float x, float z, float r, unsigned int seed)
 {
-    mesh_blob(m, x, 0.03f + r * 0.6f, z, r * 0.82f, r * 0.72f, r * 0.82f, PATTERN_COLOR(PATTERN_FOLIAGE, 0x1c5a26));
-    leaves(m, x, 0.03f + r * 0.62f, z, r, r * 0.85f, 46, seed);
+    plant_crown(m, CROWN_DOME, x, 0.03f, z, r, r, r * 1.15f, 0x2a7430, seed);
 }
 
 /** Bed full of flowers in clumps of one colour, on dark leaves */
@@ -92,7 +93,7 @@ static void flower_bed(mesh *m, float x0, float z0, float x1, float z1, unsigned
         mesh_set_detail(m, i & 1);
         for (int k = 0; k < 4; k++) {
             // four petals round a yellow eye
-            float a = PI / 2 * k + 3 * rnd(own, 5), b = a + 0.75f, r = 0.021f;
+            float a = PI / 2 * k + 3 * rnd(own, 5), b = a + 0.75f, r = 0.027f;
             mesh_tri_out(m, v3(x, y, z), v3(x + r * cosf(a), y + 0.008f, z + r * sinf(a)), v3(x + r * cosf(b), y + 0.008f, z + r * sinf(b)), v3(x, 0, z), c);
         }
         mesh_set_detail(m, 1);
@@ -128,28 +129,15 @@ static void sunk_panel(mesh *m, int face, float half, float w, float y0, float y
     mesh_set_detail(m, old);
 }
 
-/** Bearded head in high relief under a wreath, on the front of the origin's plane z = 0; r: half its height */
-static void relief_head(mesh *m, float y, float z, float r, color_t c)
+/** Clipped hedge from (x0, z0) to (x1, z1): dense dark leaves with an uneven top */
+static void hedge(mesh *m, float x0, float z0, float x1, float z1, float r, unsigned int seed)
 {
-    person_ball(m, v3(0, y, z), 0.62f * r, 0.8f * r, 0.42f * r, 12, 8, PALE(c), c);
-    person_ball(m, v3(0, y - 0.55f * r, z + 0.05f * r), 0.46f * r, 0.5f * r, 0.4f * r, 10, 6, SHADED(c), SHADED(c));
-    int old = mesh_set_detail(m, 1);
-    person_ball(m, v3(0, y - 0.08f * r, z + 0.42f * r), 0.09f * r, 0.2f * r, 0.12f * r, 6, 4, PALE(c), c);
-    for (int s = -1; s <= 1; s += 2) {
-        person_ball(m, v3(s * 0.22f * r, y + 0.06f * r, z + 0.36f * r), 0.09f * r, 0.055f * r, 0.05f * r, 6, 4, color_scale(c, 0.5f), color_scale(c, 0.5f));
-        decor_beam(m, v3(s * 0.08f * r, y + 0.17f * r, z + 0.4f * r), v3(s * 0.38f * r, y + 0.19f * r, z + 0.3f * r), 0.08f * r, SHADED(c));
+    const int n = (int) (hypotf(x1 - x0, z1 - z0) / (r * 1.3f)) + 1;
+    for (int i = 0; i <= n; i++) {
+        const float t = (float) i / n;
+        const unsigned int own = seed + 60u * (unsigned int) i;
+        bush(m, x0 + (x1 - x0) * t + 0.02f * (rnd(own, 1) - 0.5f), z0 + (z1 - z0) * t + 0.02f * (rnd(own, 2) - 0.5f), r * (0.85f + 0.3f * rnd(own, 3)), own);
     }
-    decor_beam(m, v3(-0.16f * r, y - 0.38f * r, z + 0.44f * r), v3(0.16f * r, y - 0.38f * r, z + 0.44f * r), 0.06f * r, color_scale(c, 0.55f));
-    for (int i = 0; i < 15; i++) {
-        float a = -0.35f + (PI + 0.7f) * i / 14;
-        person_ball(m, v3(0.68f * r * cosf(a), y + 0.1f * r + 0.72f * r * sinf(a), z + 0.1f * r), 0.16f * r, 0.16f * r, 0.16f * r, 6, 4, i & 1 ? c : PALE(c), SHADED(c));
-    }
-    for (int i = 0; i < 9; i++) {
-        // locks of the beard
-        float s = (i % 3 - 1) * 0.24f * r;
-        person_ball(m, v3(s, y - (0.52f + 0.18f * (i / 3)) * r, z + 0.36f * r), 0.13f * r, 0.15f * r, 0.1f * r, 6, 4, i & 1 ? c : SHADED(c), SHADED(c));
-    }
-    mesh_set_detail(m, old);
 }
 
 void models_medium_statue(mesh *m, unsigned int seed)
@@ -171,13 +159,15 @@ void models_medium_statue(mesh *m, unsigned int seed)
     bed(m, NORTH, 6, 0.7f, 0.45f, TURFED(0x4c6428), seed + 6);
     bed(m, WEST, 4, 0.5f, 1.5f, TURFED(0x4c6428), seed + 7);
     static const float TREE[][3] = { { 0.55f, 0.3f, 0.74f }, { 0.8f, 0.34f, 0.76f }, { 0.24f, 1.55f, 0.66f }, { 0.5f, 1.57f, 0.66f } };
-    static const float BUSH[][3] = { { 0.8f, 0.6f, 0.1f }, { 0.98f, 0.55f, 0.12f }, { 1.09f, 0.3f, 0.1f }, { 1.08f, 0.62f, 0.08f }, { 0.68f, 1.66f, 0.12f }, { 0.86f, 1.5f, 0.12f }, { 0.76f, 1.38f, 0.09f }, { 0.9f, 1.72f, 0.08f }, { 0.34f, 0.2f, 0.1f } };
     for (int i = 0; i < COUNT(TREE); i++) {
-        models_cypress(m, TREE[i][0], TREE[i][1], TREE[i][2], 0.085f, seed + 20 + (unsigned int) i * 80);
+        plant_crown(m, CROWN_SLIM, TREE[i][0], 0.03f, TREE[i][1], 0.085f, 0.085f, TREE[i][2], 0x26602a, seed + 20 + (unsigned int) i * 80);
     }
-    for (int i = 0; i < COUNT(BUSH); i++) {
-        bush(m, BUSH[i][0], BUSH[i][1], BUSH[i][2], seed + 400 + (unsigned int) i * 50);
-    }
+    // dense low hedges along the beds' inner edges
+    hedge(m, 0.74f, 0.62f, 1.1f, 0.62f, 0.08f, seed + 400);
+    hedge(m, 1.09f, 0.22f, 1.1f, 0.5f, 0.08f, seed + 900);
+    hedge(m, 0.28f, 1.34f, 0.9f, 1.34f, 0.075f, seed + 1400);
+    hedge(m, 0.68f, 1.54f, 0.9f, 1.7f, 0.09f, seed + 2100);
+    bush(m, 0.34f, 0.2f, 0.08f, seed + 2500);
     flower_bed(m, 1.2f, 1.33f, 1.74f, 1.86f, seed + 900);
     flower_bed(m, 1.35f, 0.33f, 1.88f, 0.87f, seed + 1300);
     // the pedestal: mouldings, a panel on each side, a broad cap
@@ -187,30 +177,17 @@ void models_medium_statue(mesh *m, unsigned int seed)
     courses(m, 0, 0, 0.145f, OUT, Y, 9, marble);
     for (int face = 0; face < 4; face++) {
         sunk_panel(m, face, 0.145f, 0.09f, 0.18f, 0.37f, marble);
-        int part = m->count, old = mesh_set_detail(m, 1);
-        // figures of the panel: a wreath over crossed palms
-        for (int i = 0; i < 10; i++) {
-            float a = 2 * PI * i / 10;
-            mesh_blob(m, 0.034f * cosf(a), 0.29f + 0.034f * sinf(a), 0.15f, 0.013f, 0.013f, 0.008f, PALE(marble));
-        }
-        for (int s = -1; s <= 1; s += 2) {
-            decor_beam(m, v3(s * 0.05f, 0.21f, 0.151f), v3(-s * 0.028f, 0.262f, 0.151f), 0.011f, PALE(marble));
-        }
-        mesh_set_detail(m, old);
-        settle(m, part, PI / 2 * face, 0, 0, 0);
     }
-    mesh_cylinder(m, 0, 0, 0.105f, 0.525f, 0.55f, 18, SHADED(marble), marble);
-    person p = person_statue(PERSON_TOGA, HEAD_CURLS, MARBLED(color_vary(0xe0dccc, seed + 3, 0.02f)));
-    p.hand_r = v3(0.24f, 0.78f, 0.16f), p.hand_l = v3(0.12f, 0.58f, -0.08f), p.foot_r = v3(0.06f, 0, 0.05f), p.look = 0.25f, p.wreath = 1;
-    person_build(m, 0, 0.55f, 0, 0.5f, person_heading(FACE_SOUTH) + 0.35f, &p);
+    mesh_cylinder(m, 0, 0, 0.135f, 0.525f, 0.545f, 20, SHADED(marble), marble);
+    statue_build(m, STATUE_SEATED, 0, 0.545f, 0.0f, 0.96f, 0.45f, MARBLED(color_vary(0xf8f0e0, seed + 3, 0.015f)));
     settle(m, first, 0, 0.3f, 0, 0.85f);
 }
 
-/** Domed round shield of radius r with rings and bolts, its face to +z */
+/** Domed round shield of radius r with rings and bolts, hollow behind, its face to +z */
 static void great_shield(mesh *m, vec3 c, float r, float yaw, color_t k)
 {
     enum { N = 20 };
-    static const float AT[] = { 0, 0.22f, 0.3f, 0.78f, 0.84f, 1 }, UP[] = { 0.3f, 0.24f, 0.15f, 0.07f, 0.1f, 0.02f };
+    static const float AT[] = { 0, 0.22f, 0.3f, 0.78f, 0.84f, 1 }, UP[] = { 0.45f, 0.39f, 0.31f, 0.15f, 0.17f, 0.02f };
     int first = m->count;
     for (int i = 0; i < N; i++) {
         float a = 2 * PI * i / N, b = 2 * PI * (i + 1) / N;
@@ -218,13 +195,17 @@ static void great_shield(mesh *m, vec3 c, float r, float yaw, color_t k)
             vec3 p = v3(r * AT[j] * cosf(a), r * AT[j] * sinf(a), r * UP[j]), q = v3(r * AT[j] * cosf(b), r * AT[j] * sinf(b), r * UP[j]), s = v3(r * AT[j + 1] * cosf(b), r * AT[j + 1] * sinf(b), r * UP[j + 1]), t = v3(r * AT[j + 1] * cosf(a), r * AT[j + 1] * sinf(a), r * UP[j + 1]);
             mesh_quad_out(m, p, q, s, t, v3(0, 0, -r), j == 2 ? SHADED(k) : (j & 1 ? k : PALE(k)));
         }
-        mesh_tri_out(m, v3(0, 0, 0), v3(r * cosf(a), r * sinf(a), 0), v3(r * cosf(b), r * sinf(b), 0), v3(0, 0, r), color_scale(k, 0.6f));
+        for (int j = 0; j < 4; j++) {
+            // hollow behind
+            const float d0 = 0.25f * j, d1 = 0.25f * (j + 1), u0 = r * 0.26f * (1 - d0 * d0), u1 = r * 0.26f * (1 - d1 * d1);
+            mesh_quad_out(m, v3(r * d0 * cosf(a), r * d0 * sinf(a), u0), v3(r * d0 * cosf(b), r * d0 * sinf(b), u0), v3(r * d1 * cosf(b), r * d1 * sinf(b), u1), v3(r * d1 * cosf(a), r * d1 * sinf(a), u1), v3(0, 0, 9 * r), color_scale(k, 0.5f + 0.05f * j));
+        }
         mesh_quad_out(m, v3(r * cosf(a), r * sinf(a), 0), v3(r * cosf(b), r * sinf(b), 0), v3(r * cosf(b), r * sinf(b), 0.02f * r), v3(r * cosf(a), r * sinf(a), 0.02f * r), v3(0, 0, 0), k);
     }
     int old = mesh_set_detail(m, 1);
     for (int i = 0; i < 8; i++) {
         float a = 2 * PI * i / 8;
-        decor_beam(m, v3(0.32f * r * cosf(a), 0.32f * r * sinf(a), 0.15f * r), v3(0.72f * r * cosf(a), 0.72f * r * sinf(a), 0.09f * r), 0.05f * r, PALE(k));
+        decor_beam(m, v3(0.32f * r * cosf(a), 0.32f * r * sinf(a), 0.31f * r), v3(0.72f * r * cosf(a), 0.72f * r * sinf(a), 0.18f * r), 0.05f * r, PALE(k));
     }
     mesh_set_detail(m, old);
     settle(m, first, yaw, c.x, c.y, c.z);
@@ -232,7 +213,7 @@ static void great_shield(mesh *m, vec3 c, float r, float yaw, color_t k)
 
 void models_large_statue(mesh *m, unsigned int seed)
 {
-    const color_t marble = MARBLED(color_vary(0xe8d8c0, seed, 0.015f)), grey = ROCKY(color_vary(0xb4ac94, seed + 1, 0.02f)), brick = color_vary(0xf0a07c, seed + 2, 0.02f), joint = PATTERN_COLOR(PATTERN_PAVING, color_scale(0xf0a07c, 0.72f));
+    const color_t marble = MARBLED(color_vary(0xe8d8c0, seed, 0.015f)), grey = ROCKY(color_vary(0xb4ac94, seed + 1, 0.02f)), brick = color_vary(0xf0a468, seed + 2, 0.02f), joint = PATTERN_COLOR(PATTERN_PAVING, color_scale(0xe89058, 0.72f));
     const float c = 1.5f, ring = 0.93f, half = 0.37f;
     // rough stones all over the plot, a cross of bricks that opens into a ring round the pool
     mesh_flat(m, 0, 0, 3, 3, 0.004f, COBBLES(grey));
@@ -289,7 +270,7 @@ void models_large_statue(mesh *m, unsigned int seed)
     static const float OUT[] = { 0.085f, 0.07f, 0.05f, 0.03f, 0.015f, 0, 0.014f, 0.034f, 0.054f, 0.075f };
     static const float Y[] = { 0.02f, 0.24f, 0.265f, 0.34f, 0.37f, 0.41f, 0.89f, 0.925f, 0.955f, 1.0f, 1.055f };
     courses(m, 0, 0, 0.225f, OUT, Y, 10, marble);
-    mesh_pyramid(m, -0.295f, -0.295f, 0.295f, 0.295f, 1.055f, 0.15f, PALE(marble));
+    mesh_pyramid(m, -0.295f, -0.295f, 0.295f, 0.295f, 1.055f, 0.21f, PALE(marble));
     old = mesh_set_detail(m, 1);
     for (int face = 0; face < 4; face++) {
         for (int i = 0; i < 3; i++) {
@@ -326,36 +307,40 @@ void models_large_statue(mesh *m, unsigned int seed)
                 decor_beam(m, v3(s * 0.13f, 0.6f, 0.236f), v3(s * 0.13f, 0.83f, 0.236f), 0.022f, PALE(marble));
                 decor_beam(m, v3(s * 0.13f, 0.83f, 0.236f), v3(0, 0.845f, 0.236f), 0.022f, PALE(marble));
             }
-            relief_head(m, 0.68f, 0.24f, 0.115f, marble);
+            statue_build(m, STATUE_FACE, 0, 0.565f, 0.232f, 0.25f, 0, PALE(marble));
         }
         settle(m, part, PI / 2 * face, 0, 0, 0);
     }
     settle(m, first, 0, c, 0, c);
     // two guards on low plinths: one in a cloak with his spear, one with a great round shield
-    static const float FOOT[] = { 0.02f, 0, 0.022f }, FY[] = { 0.004f, 0.04f, 0.205f, 0.245f };
-    const float ax = 0.76f, az = 2.63f, bx = 2.2f, bz = 2.66f;
-    courses(m, ax, az, 0.19f, FOOT, FY, 3, marble);
-    courses(m, bx, bz, 0.19f, FOOT, FY, 3, marble);
-    const color_t bronze = MARBLED(color_vary(0xd8d4c8, seed + 6, 0.02f));
-    person p = person_statue(PERSON_ROBE, HEAD_CREST, bronze);
-    p.cape = 1, p.mantle = SHADED(bronze), p.bulk = 1.1f;
-    p.hand_r = v3(0.14f, 0.62f, 0.24f), p.hand_l = v3(0.1f, 0.5f, -0.12f), p.look = 0.3f;
-    person_joints j = person_build(m, ax, 0.245f, az, 0.74f, person_heading(FACE_SOUTH), &p);
-    decor_beam(m, v3(j.hand_r.x, 0.25f, j.hand_r.z), v3(j.hand_r.x, 1.12f, j.hand_r.z), 0.018f, bronze);
-    mesh_cone(m, j.hand_r.x, j.hand_r.z, 0.03f, 1.1f, 1.22f, 6, PALE(bronze));
-    person_ball(m, v3(j.hand_r.x, 0.98f, j.hand_r.z), 0.024f, 0.03f, 0.024f, 8, 5, bronze, SHADED(bronze));
-    p = person_statue(PERSON_ARMOUR, HEAD_CREST, bronze);
-    p.hand_r = v3(0.16f, 0.58f, 0.24f), p.hand_l = v3(0.16f, 0.62f, -0.1f), p.foot_r = v3(-0.06f, 0, 0.07f), p.look = -0.2f;
-    j = person_build(m, bx, 0.245f, bz, 0.74f, person_heading(FACE_SOUTH), &p);
-    great_shield(m, v3(j.hand_r.x - 0.02f, 0.6f, j.hand_r.z + 0.03f), 0.2f, -0.35f, bronze);
-    person_sword(m, j.hand_l, v3(0.1f, -0.9f, 0.2f), 0.3f, PALE(bronze), bronze);
+    static const float FOOT[] = { 0.022f, 0, 0.024f }, FY[] = { 0.004f, 0.045f, 0.225f, 0.27f };
+    const float ax = 0.76f, az = 2.63f, bx = 2.2f, bz = 2.66f, foot = 0.27f;
+    courses(m, ax, az, 0.2f, FOOT, FY, 3, marble);
+    courses(m, bx, bz, 0.2f, FOOT, FY, 3, marble);
+    const color_t white = MARBLED(color_vary(0xf4ecdc, seed + 6, 0.015f));
+    const float tall = 0.72f, yaw = 0.15f;
+    statue_build(m, STATUE_CLOAKED_GUARD, ax + 0.03f, foot, az, tall, yaw, white);
+    const vec3 s = statue_point(ax + 0.03f, foot, az, tall, yaw, -0.322f, 0, 0.122f);
+    mesh_cylinder(m, s.x, s.z, 0.0105f, foot, 1.13f, 8, white, white);
+    person_ball(m, v3(s.x, foot + 0.02f, s.z), 0.018f, 0.02f, 0.018f, 8, 5, white, SHADED(white));
+    person_ball(m, v3(s.x, 1.0f, s.z), 0.02f, 0.028f, 0.02f, 8, 5, white, SHADED(white));
+    person_ball(m, v3(s.x, 1.15f, s.z), 0.02f, 0.05f, 0.009f, 8, 6, PALE(white), white);
+    const float high = 0.8f, turn = 0.5f;
+    statue_build(m, STATUE_SHIELD_GUARD, bx + 0.03f, foot, bz - 0.02f, high, turn, white);
+    const vec3 h = statue_point(bx + 0.03f, foot, bz - 0.02f, high, turn, -0.40f, 0.702f, 0.058f);
+    great_shield(m, h, 0.25f, turn - PI / 2, white);
+    const vec3 w = statue_point(bx + 0.03f, foot, bz - 0.02f, high, turn, 0.120f, 0, 0.175f);
+    // the sword stands before him on its point
+    mesh_box_c(m, w.x, w.z, 0.013f, 0.007f, foot, foot + 0.41f, white, white);
+    mesh_box_c(m, w.x, w.z, 0.045f, 0.012f, foot + 0.4f, foot + 0.418f, white, white);
+    person_ball(m, v3(w.x, foot + 0.475f, w.z), 0.016f, 0.016f, 0.016f, 8, 6, white, SHADED(white));
     // cypresses in beds with a stone edge
     static const float BED[2][6][2] = { { { 0.2f, 0.56f }, { 0.56f, 0.2f }, { 1.0f, 0.12f }, { 1.02f, 0.36f }, { 0.44f, 0.94f }, { 0.16f, 0.96f } }, { { 2.34f, 0.44f }, { 2.6f, 0.36f }, { 2.84f, 0.54f }, { 2.84f, 0.84f }, { 2.62f, 0.96f }, { 2.36f, 0.82f } } };
     bed(m, BED[0], 6, 0.55f, 0.5f, TURFED(0x54782c), seed + 7);
     bed(m, BED[1], 6, 2.6f, 0.66f, TURFED(0x54782c), seed + 8);
-    static const float TREE[][3] = { { 0.33f, 0.73f, 0.84f }, { 0.52f, 0.42f, 0.88f }, { 0.84f, 0.25f, 0.84f }, { 2.6f, 0.76f, 1.1f }, { 2.6f, 0.58f, 0.94f } };
+    static const float TREE[][3] = { { 0.33f, 0.73f, 0.84f }, { 0.52f, 0.42f, 0.88f }, { 0.84f, 0.25f, 0.84f }, { 2.6f, 0.66f, 1.12f } };
     for (int i = 0; i < COUNT(TREE); i++) {
-        models_cypress(m, TREE[i][0], TREE[i][1], TREE[i][2], 0.12f, seed + 500 + (unsigned int) i * 80);
+        plant_crown(m, CROWN_SLIM, TREE[i][0], 0.03f, TREE[i][1], 0.115f, 0.115f, TREE[i][2], 0x26602a, seed + 500 + (unsigned int) i * 80);
     }
     bush(m, 0.42f, 0.58f, 0.08f, seed + 960);
     bush(m, 0.7f, 0.35f, 0.08f, seed + 1010);

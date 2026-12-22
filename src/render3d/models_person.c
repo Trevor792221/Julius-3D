@@ -1,6 +1,7 @@
 // Statues and people that belong to buildings
 
 #include "models_person.h"
+#include "models_statues.h"
 
 #include <math.h>
 #include <string.h>
@@ -355,8 +356,45 @@ static void add_head(mesh *m, const person *p, const posture *body)
     }
 }
 
+/** A large statue is carved in one piece instead of put together */
+static person_joints carve(mesh *m, float x, float y, float z, float h, float heading, const person *p)
+{
+    statue_pose q;
+    memset(&q, 0, sizeof(q));
+    const vec3 to[2] = { p->hand_l, p->hand_r }, foot[2] = { p->foot_l, p->foot_r };
+    const float bulk = p->bulk > 0 ? p->bulk : 1;
+    const float broad = p->head == HEAD_BUN || p->head == HEAD_VEIL ? 0.094f : 0.12f;
+    person_joints joints;
+    memset(&joints, 0, sizeof(joints));
+#define SCULPTED(v) v3(-(v).z, (v).y, (v).x)
+    for (int s = 0; s < 2; s++) {
+        const float side = s ? 1.0f : -1.0f;
+        const vec3 shoulder = v3(0, SHOULDER_Y, side * broad), hip = v3(0, HIP_Y, side * 0.052f);
+        vec3 hand = to[s], ankle = v3(foot[s].x, foot[s].y + 0.035f, foot[s].z);
+        const vec3 elbow = bend_joint(shoulder, &hand, UPPER_ARM, FOREARM, v3(-0.5f, -0.45f, side * 0.75f));
+        const vec3 knee = bend_joint(hip, &ankle, THIGH, SHIN, v3(1, 0.25f, side * 0.15f));
+        q.shoulder[s] = SCULPTED(shoulder), q.elbow[s] = SCULPTED(elbow), q.hand[s] = SCULPTED(hand);
+        q.hip[s] = SCULPTED(hip), q.knee[s] = SCULPTED(knee), q.ankle[s] = SCULPTED(ankle);
+        *(s ? &joints.hand_r : &joints.hand_l) = person_point(x, y, z, h, heading, v3(hand.x * bulk, hand.y, hand.z * bulk));
+    }
+#undef SCULPTED
+    q.look = p->look;
+    q.dress = p->dress;
+    q.head = p->head;
+    q.beard = p->beard;
+    q.cape = p->cape;
+    q.wreath = p->wreath;
+    q.fine = h > 0.9f;
+    statue_carve(m, &q, x, y, z, h, bulk, heading, p->cloth);
+    joints.head = person_point(x, y, z, h, heading, v3(0, 0.905f, 0));
+    return joints;
+}
+
 person_joints person_build(mesh *m, float x, float y, float z, float h, float heading, const person *p)
 {
+    if (p->stone && !p->coarse && h > 0.39f && !p->sink && !p->bend && !p->twist) {
+        return carve(m, x, y, z, h, heading, p);
+    }
     int first = m->count, first_triangle = m->count / 3;
     posture b = { p->sink, cosf(p->bend), sinf(p->bend), cosf(p->tilt), sinf(p->tilt), cosf(p->twist), sinf(p->twist) };
     const float shade = p->stone ? 0.3f : 0.17f;
