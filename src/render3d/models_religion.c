@@ -145,23 +145,6 @@ void column(mesh *m, float x, float z, float y0, float y1, float r, int style, c
     }
 }
 
-/** Base moulding, die and cap; returns the top */
-static float pedestal(mesh *m, float cx, float cz, float y, float hw, float hd, float h, color_t c)
-{
-    color_t shade = color_scale(c, 0.88f);
-    float mo = fminf(hw, hd) * 0.2f + 0.005f;
-    mesh_box_c(m, cx, cz, hw + mo, hd + mo, y, y + h * 0.16f, shade, shade);
-    mesh_box_c(m, cx, cz, hw, hd, y + h * 0.16f, y + h * 0.84f, c, c);
-    mesh_box_c(m, cx, cz, hw + mo, hd + mo, y + h * 0.84f, y + h, shade, c);
-    return y + h;
-}
-
-static void cypress(mesh *m, float x, float z, float height, unsigned int seed)
-{
-    float h = height * (0.9f + rnd(seed, 3) * 0.2f);
-    shape_cypress(m, x, z, 0, h, h * 0.14f, color_vary(LEAF_DARK, seed, 0.08f));
-}
-
 static void flowers(mesh *m, float x, float z, float y, float r, color_t c, unsigned int seed, int count)
 {
     int old = mesh_set_detail(m, 1);
@@ -172,14 +155,6 @@ static void flowers(mesh *m, float x, float z, float y, float r, color_t c, unsi
             color_scale(c, 0.85f), color_vary(c, seed + (unsigned int) i, 0.1f));
     }
     mesh_set_detail(m, old);
-}
-
-static void bush(mesh *m, float x, float z, float r, color_t flower, unsigned int seed)
-{
-    shape_bush(m, x, z, 0, r, color_vary(LEAF, seed, 0.1f), seed);
-    if (flower) {
-        flowers(m, x, z, r * 1.05f, r * 0.8f, flower, seed, 5);
-    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -511,146 +486,49 @@ static void bust(mesh *m, float x, float z, float y, float s, color_t c)
     mesh_rotate(m, first, PI_F / 9, x, z);
 }
 
-/** Bed raised in a stone kerb, grass inside */
-static void garden_bed(mesh *m, float x0, float z0, float x1, float z1, color_t kerb, unsigned int seed)
+static void small_statue(mesh *m, unsigned int seed)
 {
-    mesh_box(m, x0, 0, z0, x1, 0.06f, z1, kerb, kerb);
-    mesh_box(m, x0 + 0.04f, 0.06f, z0 + 0.04f, x1 - 0.04f, 0.075f, z1 - 0.04f, color_vary(0x4a6e2a, seed, 0.05f),
-        color_vary(GRASS, seed, 0.05f));
-}
-
-static void statue(mesh *m, int size, unsigned int seed)
-{
-    float S = (float) size;
     color_t marble = color_vary(0xece0c6, seed, 0.02f);
     color_t shade = color_scale(marble, 0.86f);
-    if (size == 1) {
-        // as the game draws it: a bust on a stepped pedestal, in grass inside a wide ring of red brick; pale tiles at the edge
-        mesh_flat(m, 0, 0, 1, 1, 0.004f, PATTERN_COLOR(PATTERN_PAVING, color_vary(0xd0a488, seed, 0.03f)));
-        for (int side = 0; side < 4; side++) {
-            for (int i = 0; i < 13; i++) {
-                float a = 0.01f + 0.98f * i / 13, z = side & 2 ? 0.955f : 0.01f;
-                color_t c = i & 1 ? 0x8c7c5c : 0xf8f0d0;
-                if (side & 1) mesh_box(m, z, 0, a, z + 0.035f, 0.014f, a + 0.07f, c, c);
-                else mesh_box(m, a, 0, z, a + 0.07f, 0.014f, z + 0.035f, c, c);
-            }
+    // as the game draws it: a bust on a stepped pedestal, in grass inside a wide ring of red brick; pale tiles at the edge
+    mesh_flat(m, 0, 0, 1, 1, 0.004f, PATTERN_COLOR(PATTERN_PAVING, color_vary(0xd0a488, seed, 0.03f)));
+    for (int side = 0; side < 4; side++) {
+        for (int i = 0; i < 13; i++) {
+            float a = 0.01f + 0.98f * i / 13, z = side & 2 ? 0.955f : 0.01f;
+            color_t c = i & 1 ? 0x8c7c5c : 0xf8f0d0;
+            if (side & 1) mesh_box(m, z, 0, a, z + 0.035f, 0.014f, a + 0.07f, c, c);
+            else mesh_box(m, a, 0, z, a + 0.07f, 0.014f, z + 0.035f, c, c);
         }
-        const float rr[] = { 0.475f, 0.47f, 0.4f, 0.395f }, rh[] = { 0.0f, 0.05f, 0.05f, 0.02f };
-        color_t brick = PATTERN_COLOR(PATTERN_BRICK, color_vary(0xc07868, seed + 1, 0.03f)), grass = PATTERN_COLOR(PATTERN_GRASS, color_vary(0x4c7020, seed, 0.03f));
-        shape_lathe(m, 0.5f, 0, 0.5f, rr, rh, 4, 28, brick, 0);
-        mesh_cylinder(m, 0.5f, 0.5f, 0.4f, 0, 0.03f, 28, grass, grass);
-        int old = mesh_set_detail(m, 1);
-        for (int i = 0; i < 28; i++) {
-            float a = 2 * PI_F * i / 28; // joints of the bricks
-            decor_beam(m, v3(0.5f + 0.4f * cosf(a), 0.0475f, 0.5f + 0.4f * sinf(a)), v3(0.5f + 0.47f * cosf(a), 0.0475f, 0.5f + 0.47f * sinf(a)), 0.007f, 0x7c4438);
-        }
-        mesh_set_detail(m, old);
-        static const float HALF[] = { 0.235f, 0.215f, 0.195f, 0.165f, 0.18f, 0.2f }, TOP[] = { 0.06f, 0.09f, 0.12f, 0.31f, 0.33f, 0.36f };
-        for (int i = 0; i < 6; i++) {
-            mesh_box_c(m, 0.52f, 0.5f, HALF[i], HALF[i], i ? TOP[i - 1] : 0.02f, TOP[i], i == 3 ? marble : shade, color_scale(marble, 1.05f));
-        }
-        old = mesh_set_detail(m, 1);
-        for (int side = 0; side < 4; side++) {
-            // a sunk tablet with letters
-            int first = m->count;
-            mesh_box(m, 0.395f, 0.16f, 0.664f, 0.645f, 0.275f, 0.668f, shade, shade);
-            for (int row = 0; row < 2; row++) {
-                for (int i = 0; i < 6; i++) {
-                    float x = 0.42f + 0.036f * i, w = (i * 5 + row * 3) % 4 ? 0.022f : 0.012f;
-                    mesh_box(m, x, 0.18f + 0.045f * row, 0.668f, x + w, 0.206f + 0.045f * row, 0.672f, color_scale(marble, 0.55f), marble);
-                }
-            }
-            mesh_rotate(m, first, PI_F / 2 * side, 0.52f, 0.5f);
-        }
-        mesh_set_detail(m, old);
-        bust(m, 0.52f, 0.5f, 0.36f, 0.72f, marble);
-        return;
     }
-    if (size == 2) {
-        // a sandy garden square: the statue on a tall pedestal at the north-west, cypresses in beds to
-        // the north and south-west, two flower beds to the east and south
-        mesh_box(m, 0.04f, 0, 0.04f, 1.96f, 0.02f, 1.96f, color_vary(0xc8a084, seed, 0.03f), color_vary(0xc8a084, seed, 0.03f));
-        mesh_box(m, 0.1f, 0.02f, 0.1f, 1.9f, 0.03f, 1.9f, color_vary(0xe0d0a8, seed + 1, 0.03f), color_vary(0xe0d0a8, seed + 1, 0.03f));
-        color_t kerb = color_vary(0xc0b498, seed + 2, 0.03f);
-        // the pedestal on two steps
-        mesh_box_c(m, 0.32f, 0.78f, 0.26f, 0.26f, 0.03f, 0.08f, shade, marble);
-        mesh_box_c(m, 0.32f, 0.78f, 0.22f, 0.22f, 0.08f, 0.13f, shade, marble);
-        float top = pedestal(m, 0.32f, 0.78f, 0.13f, 0.15f, 0.15f, 0.48f, marble);
-        int old = mesh_set_detail(m, 1);
-        mesh_box_c(m, 0.32f, 0.78f, 0.1f, 0.154f, 0.26f, 0.48f, color_scale(marble, 0.7f), color_scale(marble, 0.7f));
-        mesh_box_c(m, 0.32f, 0.78f, 0.154f, 0.1f, 0.26f, 0.48f, color_scale(marble, 0.7f), color_scale(marble, 0.7f));
-        mesh_set_detail(m, old);
-        statue_fig(m, 0.32f, 0.78f, top, 0.5f, marble, POSE_ORATOR, FACE_SOUTH, marble);
-        // cypress beds
-        garden_bed(m, 0.62f, 0.1f, 1.3f, 0.62f, kerb, seed + 3);
-        cypress(m, 0.82f, 0.28f, 0.8f, seed + 4);
-        cypress(m, 1.06f, 0.26f, 0.76f, seed + 5);
-        bush(m, 1.14f, 0.48f, 0.1f, 0, seed + 6);
-        bush(m, 0.76f, 0.5f, 0.09f, 0, seed + 7);
-        garden_bed(m, 0.1f, 1.18f, 0.92f, 1.9f, kerb, seed + 8);
-        cypress(m, 0.26f, 1.4f, 0.8f, seed + 9);
-        cypress(m, 0.5f, 1.34f, 0.72f, seed + 10);
-        bush(m, 0.7f, 1.6f, 0.11f, 0, seed + 11);
-        bush(m, 0.42f, 1.7f, 0.1f, 0, seed + 12);
-        // flower beds of many colours
-        static const color_t COLS[4] = { FLOWER_RED, FLOWER_YELLOW, ROSE, 0x8a4ac8 };
-        for (int k = 0; k < 2; k++) {
-            float bx = k ? 1.36f : 1.12f, bz = k ? 0.6f : 1.36f;
-            garden_bed(m, bx, bz, bx + 0.5f, bz + 0.5f, kerb, seed + 13 + (unsigned int) k);
-            for (int c = 0; c < 4; c++) {
-                flowers(m, bx + 0.25f, bz + 0.25f, 0.075f, 0.2f, COLS[c], seed + 20 + (unsigned int) (k * 4 + c), 16);
-            }
-        }
-        return;
-    }
-    // large: a tall pedestal in a round pool on a cross of red brick, two statues of soldiers on
-    // plinths to the south, cypresses at the north and east, rough stone ground round it
-    mesh_box(m, 0.04f, 0, 0.04f, S - 0.04f, 0.02f, S - 0.04f, color_vary(0x8e8472, seed, 0.03f), color_vary(0x9a8e7a, seed, 0.03f));
-    color_t brick = color_vary(0xc07a5a, seed + 1, 0.04f);
-    color_t edge = color_vary(0xc4b89c, seed + 2, 0.03f);
-    mesh_box(m, 0.15f, 0.02f, 1.1f, 2.85f, 0.035f, 1.9f, edge, brick);
-    mesh_box(m, 1.1f, 0.02f, 0.15f, 1.9f, 0.035f, 2.85f, edge, brick);
+    const float rr[] = { 0.475f, 0.47f, 0.4f, 0.395f }, rh[] = { 0.0f, 0.05f, 0.05f, 0.02f };
+    color_t brick = PATTERN_COLOR(PATTERN_BRICK, color_vary(0xc07868, seed + 1, 0.03f)), grass = PATTERN_COLOR(PATTERN_GRASS, color_vary(0x4c7020, seed, 0.03f));
+    shape_lathe(m, 0.5f, 0, 0.5f, rr, rh, 4, 28, brick, 0);
+    mesh_cylinder(m, 0.5f, 0.5f, 0.4f, 0, 0.03f, 28, grass, grass);
     int old = mesh_set_detail(m, 1);
-    for (int i = 1; i < 12; i++) {
-        float t = 0.15f + 2.7f * i / 12;
-        mesh_quad(m, v3(t - 0.004f, 0.037f, 1.1f), v3(t - 0.004f, 0.037f, 1.9f), v3(t + 0.004f, 0.037f, 1.9f),
-            v3(t + 0.004f, 0.037f, 1.1f), color_scale(brick, 0.85f));
+    for (int i = 0; i < 28; i++) {
+        float a = 2 * PI_F * i / 28; // joints of the bricks
+        decor_beam(m, v3(0.5f + 0.4f * cosf(a), 0.0475f, 0.5f + 0.4f * sinf(a)), v3(0.5f + 0.47f * cosf(a), 0.0475f, 0.5f + 0.47f * sinf(a)), 0.007f, 0x7c4438);
     }
     mesh_set_detail(m, old);
-    // the pool
-    float pr[] = { 0.8f, 0.8f, 0.72f, 0.72f };
-    float ph[] = { 0.035f, 0.16f, 0.16f, 0.06f };
-    shape_lathe(m, 1.5f, 0, 1.5f, pr, ph, 4, 24, marble, 0);
-    mesh_cylinder(m, 1.5f, 1.5f, 0.72f, 0.035f, 0.11f, 24, color_vary(0x3a9aa8, seed + 3, 0.04f),
-        color_vary(0x3a9aa8, seed + 3, 0.04f));
-    // the pedestal: base, a tall die with a carved head on each face, cornice and a low cap
-    mesh_box_c(m, 1.5f, 1.5f, 0.34f, 0.34f, 0.0f, 0.2f, shade, marble);
-    mesh_box_c(m, 1.5f, 1.5f, 0.28f, 0.28f, 0.2f, 0.86f, marble, marble);
-    mesh_box_c(m, 1.5f, 1.5f, 0.32f, 0.32f, 0.86f, 0.94f, shade, marble);
-    mesh_pyramid(m, 1.2f, 1.2f, 1.8f, 1.8f, 0.94f, 0.12f, color_scale(marble, 1.03f));
+    static const float HALF[] = { 0.235f, 0.215f, 0.195f, 0.165f, 0.18f, 0.2f }, TOP[] = { 0.06f, 0.09f, 0.12f, 0.31f, 0.33f, 0.36f };
+    for (int i = 0; i < 6; i++) {
+        mesh_box_c(m, 0.52f, 0.5f, HALF[i], HALF[i], i ? TOP[i - 1] : 0.02f, TOP[i], i == 3 ? marble : shade, color_scale(marble, 1.05f));
+    }
     old = mesh_set_detail(m, 1);
-    for (int k = 0; k < 4; k++) {
-        float fx = FACE_X[k], fz = FACE_Z[k];
-        float px = 1.5f + fx * 0.285f, pz = 1.5f + fz * 0.285f;
-        mesh_box_c(m, px, pz, fabsf(fz) * 0.2f + 0.006f, fabsf(fx) * 0.2f + 0.006f, 0.36f, 0.76f,
-            color_scale(marble, 0.84f), marble);
-        mesh_blob(m, px + fx * 0.01f, 0.58f, pz + fz * 0.01f, fabsf(fz) * 0.08f + 0.02f, 0.1f, fabsf(fx) * 0.08f + 0.02f,
-            color_scale(marble, 0.92f));
+    for (int side = 0; side < 4; side++) {
+        // a sunk tablet with letters
+        int first = m->count;
+        mesh_box(m, 0.395f, 0.16f, 0.664f, 0.645f, 0.275f, 0.668f, shade, shade);
+        for (int row = 0; row < 2; row++) {
+            for (int i = 0; i < 6; i++) {
+                float x = 0.42f + 0.036f * i, w = (i * 5 + row * 3) % 4 ? 0.022f : 0.012f;
+                mesh_box(m, x, 0.18f + 0.045f * row, 0.668f, x + w, 0.206f + 0.045f * row, 0.672f, color_scale(marble, 0.55f), marble);
+            }
+        }
+        mesh_rotate(m, first, PI_F / 2 * side, 0.52f, 0.5f);
     }
     mesh_set_detail(m, old);
-    // two soldiers on plinths
-    for (int k = 0; k < 2; k++) {
-        float x = k ? 2.05f : 0.62f, z = k ? 2.55f : 2.5f;
-        mesh_box_c(m, x, z, 0.22f, 0.22f, 0.0f, 0.3f, marble, color_scale(marble, 1.03f));
-        mesh_box_c(m, x, z, 0.24f, 0.24f, 0.26f, 0.3f, shade, marble);
-        statue_fig(m, x, z, 0.3f, 0.58f, marble, POSE_SPEAR, FACE_SOUTH, marble);
-    }
-    // cypresses
-    cypress(m, 0.32f, 0.66f, 0.95f, seed + 5);
-    cypress(m, 0.5f, 0.42f, 1.0f, seed + 6);
-    cypress(m, 0.78f, 0.22f, 0.95f, seed + 7);
-    cypress(m, 2.5f, 0.6f, 0.9f, seed + 8);
-    cypress(m, 2.62f, 0.78f, 0.85f, seed + 9);
+    bust(m, 0.52f, 0.5f, 0.36f, 0.72f, marble);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1230,9 +1108,9 @@ int models_religion(mesh *out, const building *b)
 {
     unsigned int seed = hash((unsigned int) b->id * 7u + 3u);
     switch (b->type) {
-        case BUILDING_SMALL_STATUE: statue(out, 1, seed); return MODEL_FIXED;
-        case BUILDING_MEDIUM_STATUE: statue(out, 2, seed); return MODEL_FIXED;
-        case BUILDING_LARGE_STATUE: statue(out, 3, seed); return MODEL_FIXED;
+        case BUILDING_SMALL_STATUE: small_statue(out, seed); return MODEL_FIXED;
+        case BUILDING_MEDIUM_STATUE: models_medium_statue(out, seed); return MODEL_FIXED;
+        case BUILDING_LARGE_STATUE: models_large_statue(out, seed); return MODEL_FIXED;
         case BUILDING_TRIUMPHAL_ARCH:
             triumphal_arch(out, seed);
             return MODEL_FIXED_TURNS + models_passage_turns(b);

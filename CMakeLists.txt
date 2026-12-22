@@ -522,6 +522,7 @@ set(RENDER3D_FILES
     ${PROJECT_SOURCE_DIR}/src/render3d/models_natives.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_shrines.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_farms.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_monuments.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_forts.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_residences.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_services.c

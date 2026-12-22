@@ -1581,7 +1581,7 @@ static int compare_buildings(const char *file, const char *dir, const char *list
                 }
                 farm_growth(b);
                 building kept = *b;
-                if (getenv("RENDER3D_MOVING")) {
+                if (getenv("RENDER3D_MOVING") || (b->type == BUILDING_FOUNTAIN && getenv("RENDER3D_FOUNTAIN"))) {
                     put_to_work(b);
                 }
                 printf("  type %d: on building %d (type %d) at %d,%d size %d\n", t, b->id, host, b->x, b->y, b->size);

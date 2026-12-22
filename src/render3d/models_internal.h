@@ -186,8 +186,21 @@ void models_farmhouse(mesh *m, unsigned int seed);
 void models_wheat(mesh *m, float x0, float z0, int stage, unsigned int seed);
 void models_olive(mesh *m, float x0, float z0, int stage, unsigned int seed);
 void models_pigsty(mesh *m, float x0, float z0, int stage, unsigned int seed);
+/** Slope of old tiles like models_tiles, with single tiles that are bleached or blackened */
+void models_old_tiles(mesh *m, vec3 a, vec3 b, vec3 c, vec3 d, color_t k, unsigned int seed);
+/** Tapering cypress of many small tufts */
+void models_cypress(mesh *m, float x, float z, float h, float r, unsigned int seed);
 /** Ploughed field of the natives */
 void models_native_field(mesh *m, unsigned int seed);
+/** Statues with their squares, well and fountains (kinds 0 to 3), in models_monuments.c */
+void models_medium_statue(mesh *m, unsigned int seed);
+void models_large_statue(mesh *m, unsigned int seed);
+void models_well(mesh *m, unsigned int seed);
+void models_fountain(mesh *m, int kind, unsigned int seed);
+/** How the fountain with the lion (kind 1) stands on its tile; its water moves with it */
+#define MODELS_LION_YAW -0.237f
+#define MODELS_LION_X 0.47f
+#define MODELS_LION_Z 0.47f
 void models_vines(mesh *m, float x0, float z0, int stage, unsigned int seed);
 
 // The harbour, in models_harbour.c, with the water on the north side (z = 0)

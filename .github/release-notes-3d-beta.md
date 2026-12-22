@@ -1,7 +1,8 @@
 ### New in this beta
-- **Farms rebuilt:** a weathered farmhouse with old mottled tiles, a porch full of jars and tools, a hay cart and a great vat; wheat with single stalks and golden ears, open olive trees, proper pigs with piglets behind rough fences, and ploughed native fields.
+- **Statues, fountains and well** remodelled: flower beds, brick paths and carved pedestals, all four fountains, and the well with its windlass and tiled roof
 
 ### Also rebuilt from the original art in recent betas
+* **Farms rebuilt:** a weathered farmhouse with old mottled tiles, a porch full of jars and tools, a hay cart and a great vat; wheat with single stalks and golden ears, open olive trees, proper pigs with piglets behind rough fences, and ploughed native fields.
 * **Small temples and the oracle rebuilt:** fluted Ionic columns, bronze doors, veined marble, brick courtyards, carved altar signs, Venus with her round apse and half dome, and an oracle with ten stone arches under a gilded dome.
 * **Forts, small statue and triumphal arch rebuilt from the original pictures**: forts have walls of rough stone blocks, two roofed galleries over a yard with stairs, sentries and a worn parade ground that fades into the grass; the small statue is the long-haired bust on its stepped pedestal in a brick ring; the arch has carved figures between its columns
 * **Governor's house and villa, mission post and native huts rebuilt from the original pictures**: the house has its two tiled roofs, the low wing with red arches and the half-round porch with a mosaic on top; the villa its great hall over an arcade, the balcony on four columns and the rough garden wall; the mission post stands at its angle inside latticed walls; natives live in huts of poles and reeds, in both of the original's sizes

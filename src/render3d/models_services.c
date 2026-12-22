@@ -169,22 +169,6 @@ static void hcyl(mesh *m, int axis, float a0, float a1, float cy, float cw, floa
 #undef HP
 }
 
-/** Flat disc facing up */
-static void disc(mesh *m, float cx, float y, float cz, float r, int segments, color_t c)
-{
-    float pr[] = { r, 0 };
-    float ph[] = { 0, 0 };
-    shape_lathe(m, cx, y, cz, pr, ph, 2, segments, c, 0);
-}
-
-static void bucket(mesh *m, float x, float z, float y, float r, color_t c)
-{
-    float pr[] = { r * 0.8f, r };
-    float ph[] = { 0, r * 1.5f };
-    shape_lathe(m, x, y, z, pr, ph, 2, 6, c, 0);
-    disc(m, x, y + r * 1.2f, z, r * 0.95f, 6, 0x4a78a0);
-}
-
 /** Sloping slab roof over x0..x1, z0..z1, high on side `high` (a FACE_*), with thickness */
 static void shed_roof(mesh *m, float x0, float z0, float x1, float z1, float y_high, float y_low, int high,
     color_t roof)
@@ -1291,159 +1275,6 @@ static void academy(mesh *m, unsigned int seed)
  * Fountain as the game draws it: a square stone basin full of water, and a bronze figure on a
  * pedestal in the back corner pouring water into it.
  */
-/** The four fountains of the game; their water is a moving part */
-static void fountain(mesh *m, int kind, unsigned int seed)
-{
-    color_t stone = color_vary(0xa09078, seed, 0.03f);
-    color_t rim = color_scale(stone, 1.15f);
-    if (kind == 3) {
-        // a great round bowl on a pale foot
-        color_t bowl = color_vary(0xa09482, seed, 0.03f);
-        mesh_box(m, 0.03f, 0, 0.03f, 0.97f, 0.02f, 0.97f, 0xb0a898, PATTERN_COLOR(PATTERN_PAVING, 0xc8c0b0));
-        float fr[] = { 0.33f, 0.33f, 0.3f, 0.26f, 0.28f };
-        float fh[] = { 0.02f, 0.05f, 0.07f, 0.14f, 0.2f };
-        shape_lathe(m, 0.5f, 0, 0.5f, fr, fh, 5, 24, 0xdcd8cc, 0);
-        float pr[] = { 0.26f, 0.4f, 0.46f, 0.47f, 0.45f, 0.41f, 0.375f, 0.36f, 0.35f };
-        float ph[] = { 0.17f, 0.21f, 0.27f, 0.32f, 0.37f, 0.39f, 0.375f, 0.33f, 0.24f };
-        shape_lathe(m, 0.5f, 0, 0.5f, pr, ph, 9, 28, bowl, 0);
-        disc(m, 0.5f, 0.24f, 0.5f, 0.36f, 24, color_scale(bowl, 0.7f));
-        float nr[] = { 0.07f, 0.055f, 0.06f, 0.03f };
-        float nh[] = { 0.24f, 0.34f, 0.4f, 0.42f };
-        shape_lathe(m, 0.5f, 0, 0.5f, nr, nh, 4, 12, 0xd0ccc4, 2);
-        int old = mesh_set_detail(m, 1);
-        for (int i = 0; i < 12; i++) {
-            // blue studs round the foot
-            float a = 2 * PI_F * i / 12;
-            mesh_blob(m, 0.5f + 0.3f * cosf(a), 0.1f, 0.5f + 0.3f * sinf(a), 0.02f, 0.02f, 0.02f, 0x4a5aa8);
-        }
-        mesh_set_detail(m, old);
-        return;
-    }
-    if (kind == 0) {
-        // a low round basin in a paved square, jets on a stone in the middle
-        mesh_box(m, 0.02f, 0, 0.02f, 0.98f, 0.02f, 0.98f, color_scale(stone, 0.85f), PATTERN_COLOR(PATTERN_PAVING, color_vary(0xa49a86, seed + 1, 0.03f)));
-        float pr[] = { 0.45f, 0.45f, 0.43f, 0.38f, 0.37f, 0.37f };
-        float ph[] = { 0.02f, 0.08f, 0.1f, 0.1f, 0.08f, 0.03f };
-        shape_lathe(m, 0.5f, 0, 0.5f, pr, ph, 6, 28, rim, 0);
-        disc(m, 0.5f, 0.03f, 0.5f, 0.375f, 24, color_scale(stone, 0.7f));
-        float cr[] = { 0.12f, 0.12f, 0.09f, 0.1f, 0.07f };
-        float ch[] = { 0.03f, 0.1f, 0.13f, 0.19f, 0.21f };
-        shape_lathe(m, 0.5f, 0, 0.5f, cr, ch, 5, 14, 0x9a9690, 0);
-        disc(m, 0.5f, 0.21f, 0.5f, 0.072f, 12, 0xe0c0bc);
-        return;
-    }
-    if (kind == 1) {
-        // a square basin of brick-like stones with a pale rim, a lion's head at the back
-        const float x0 = 0.13f, x1 = 0.87f, z0 = 0.17f, z1 = 0.85f, h = 0.27f, t = 0.075f;
-        color_t wall = PATTERN_COLOR(PATTERN_MASONRY, color_vary(0x98906a, seed, 0.03f)), top = color_vary(0xc8b09a, seed + 1, 0.03f);
-        mesh_box(m, 0.03f, 0, 0.03f, 0.97f, 0.02f, 0.97f, color_scale(stone, 0.8f), stone);
-        for (int i = 0; i < 4; i++) {
-            float ax = i == 3 ? x1 - t : x0, bx = i == 2 ? x0 + t : x1, az = i == 1 ? z1 - t : z0, bz = i == 0 ? z0 + t : z1;
-            mesh_box(m, ax, 0.02f, az, bx, h, bz, wall, wall);
-            mesh_box(m, ax - 0.012f, h, az - 0.012f, bx + 0.012f, h + 0.035f, bz + 0.012f, color_scale(top, 0.9f), top);
-        }
-        mesh_flat(m, x0 + t, z0 + t, x1 - t, z1 - t, 0.12f, color_scale(stone, 0.6f));
-        // the lion on its block: mane, face, muzzle, ears
-        color_t cream = color_vary(0xe8c890, seed + 2, 0.03f), mane = color_scale(cream, 0.82f);
-        const float lx = 0.5f, lz = z0 + 0.04f, ly = h + 0.035f;
-        mesh_box_c(m, lx, lz - 0.01f, 0.1f, 0.05f, ly, ly + 0.06f, mane, cream);
-        person_ball(m, v3(lx, ly + 0.15f, lz - 0.005f), 0.1f, 0.115f, 0.06f, 12, 8, mane, mane);
-        person_ball(m, v3(lx, ly + 0.155f, lz + 0.035f), 0.066f, 0.078f, 0.05f, 10, 7, cream, cream);
-        person_ball(m, v3(lx, ly + 0.125f, lz + 0.08f), 0.036f, 0.032f, 0.035f, 9, 6, color_scale(cream, 1.08f), cream);
-        int old = mesh_set_detail(m, 1);
-        for (int k = 0; k < 12; k++) {
-            float a = 2 * PI_F * k / 12;
-            person_ball(m, v3(lx + 0.085f * cosf(a), ly + 0.15f + 0.1f * sinf(a), lz + 0.02f), 0.028f, 0.032f, 0.025f, 6, 4, mane, color_scale(mane, 0.85f));
-        }
-        for (int k = -1; k <= 1; k += 2) {
-            person_ball(m, v3(lx + k * 0.028f, ly + 0.175f, lz + 0.078f), 0.011f, 0.011f, 0.008f, 6, 4, 0x3a2a1c, 0x3a2a1c);
-            person_ball(m, v3(lx + k * 0.06f, ly + 0.23f, lz + 0.03f), 0.02f, 0.024f, 0.014f, 6, 4, cream, mane);
-        }
-        person_ball(m, v3(lx, ly + 0.1f, lz + 0.1f), 0.018f, 0.014f, 0.016f, 6, 4, 0x4a2a20, 0x4a2a20);
-        mesh_set_detail(m, old);
-        return;
-    }
-    // a half-round basin of pale blocks, a smaller one above it at the back with a pillar and a spout
-    color_t cream = color_vary(0xe0b880, seed, 0.03f), edge = color_vary(0xf0d0a0, seed + 1, 0.02f);
-    mesh_box(m, 0.03f, 0, 0.03f, 0.97f, 0.02f, 0.97f, color_scale(stone, 0.8f), stone);
-    const int n = 14;
-    for (int part = 0; part < 2; part++) {
-        // each a wall that follows a horseshoe: straight at the back, round at the front
-        const float cx = 0.5f, back = 0.12f, cz = part ? 0.2f : 0.46f, r = part ? 0.2f : 0.42f, w = part ? 0.045f : 0.08f;
-        const float y0 = part ? 0.2f : 0.02f, y1 = part ? 0.42f : 0.27f;
-        vec3 po = v3(cx + r, 0, back), pi = v3(cx + r - w, 0, back + w);
-        for (int i = 0; i <= n + 2; i++) {
-            float a = PI_F * (i - 1) / n;
-            int last = i == n + 2;
-            vec3 o = last ? v3(cx - r, 0, back) : v3(cx + r * cosf(a), 0, cz + r * sinf(a));
-            vec3 q = last ? v3(cx - r + w, 0, back + w) : v3(cx + (r - w) * cosf(a), 0, cz + (r - w) * sinf(a));
-            if (i == 0) {
-                continue;
-            }
-            if (i == 1) {
-                o = v3(cx + r, 0, cz);
-                q = v3(cx + r - w, 0, cz);
-            }
-            color_t c = (i & 1) ? cream : color_scale(cream, 0.9f);
-            vec3 in = v3(cx, 0.2f, cz);
-            mesh_quad_out(m, v3(po.x, y0, po.z), v3(o.x, y0, o.z), v3(o.x, y1, o.z), v3(po.x, y1, po.z), in, c);
-            mesh_quad_out(m, v3(pi.x, y0, pi.z), v3(q.x, y0, q.z), v3(q.x, y1, q.z), v3(pi.x, y1, pi.z),
-                v3(2 * po.x - in.x, 0.2f, 2 * po.z - in.z), color_scale(cream, 0.8f));
-            mesh_quad_out(m, v3(po.x, y1, po.z), v3(o.x, y1, o.z), v3(q.x, y1, q.z), v3(pi.x, y1, pi.z), v3(po.x, 0, po.z), edge);
-            po = o;
-            pi = q;
-        }
-        mesh_box(m, cx - r, y0, back, cx + r, y1, back + w, cream, edge);
-        if (part) {
-            mesh_box(m, cx - r + 0.02f, 0.02f, back + 0.02f, cx + r - 0.02f, y0 + 0.03f, cz + 0.13f, color_scale(cream, 0.85f), cream);
-        }
-        mesh_flat(m, cx - r + w, back + w, cx + r - w, cz + (r - w) * 0.7f, part ? 0.3f : 0.1f, color_scale(cream, 0.6f));
-    }
-    // the pillar with its cap
-    mesh_box_c(m, 0.5f, 0.15f, 0.07f, 0.05f, 0.42f, 0.66f, cream, edge);
-    mesh_box_c(m, 0.5f, 0.15f, 0.085f, 0.065f, 0.66f, 0.69f, edge, edge);
-    mesh_cone(m, 0.5f, 0.15f, 0.06f, 0.69f, 0.75f, 4, cream);
-    beam(m, v3(0.5f, 0.58f, 0.18f), v3(0.5f, 0.575f, 0.25f), 0.03f, 0x9a6a3a);
-}
-
-/**
- * Well as the game draws it: a square plastered curb with a dark water hole, a post at each corner
- * holding a tiled hip roof, a windlass under it and buckets by the curb.
- */
-static void well(mesh *m, unsigned int seed)
-{
-    color_t plaster = color_vary(0xe0d6bc, seed, 0.03f);
-    color_t roof = color_vary(TERRACOTTA, seed + 2, 0.06f);
-    color_t post_c = color_vary(0xd8d0bc, seed + 3, 0.03f);
-    mesh_flat(m, 0.1f, 0.1f, 0.9f, 0.9f, 0.006f, color_vary(0xc8bca0, seed + 4, 0.04f));
-    box_faces(m, 0.27f, 0.006f, 0.27f, 0.73f, 0.3f, 0.73f, plaster, color_scale(plaster, 0.95f), FACES_ALL | TOP_FACE);
-    box_faces(m, 0.26f, 0.006f, 0.26f, 0.74f, 0.06f, 0.74f, color_scale(plaster, 0.8f), plaster, FACES_ALL);
-    mesh_flat(m, 0.34f, 0.34f, 0.66f, 0.66f, 0.302f, 0x1e2a3a);
-    int old = mesh_set_detail(m, 1);
-    mesh_flat(m, 0.38f, 0.38f, 0.62f, 0.62f, 0.303f, 0x2c4a6a);
-    wquad(m, 0.5f, 0.73f, FACE_SOUTH, -0.18f, -0.02f, 0.02f, 0.16f, 0.003f, 0x8a8a5a);
-    mesh_set_detail(m, old);
-    // corner posts and the roof
-    for (int i = 0; i < 4; i++) {
-        float x = i & 1 ? 0.7f : 0.3f, z = i & 2 ? 0.7f : 0.3f;
-        mesh_box_c(m, x, z, 0.03f, 0.03f, 0.3f, 0.64f, post_c, post_c);
-    }
-    mesh_box(m, 0.25f, 0.62f, 0.25f, 0.75f, 0.66f, 0.75f, WOOD, WOOD);
-    shape_roof(m, 0.2f, 0.2f, 0.8f, 0.8f, 0.66f, 0.21f, SHAPE_ROOF_HIP, 0.0f, roof, roof);
-    // the windlass with its rope and bucket
-    hcyl(m, 0, 0.3f, 0.7f, 0.52f, 0.5f, 0.022f, 6, WOOD, WOOD_DARK);
-    old = mesh_set_detail(m, 1);
-    beam(m, v3(0.5f, 0.5f, 0.5f), v3(0.5f, 0.4f, 0.5f), 0.004f, 0xb8a070);
-    bucket(m, 0.5f, 0.5f, 0.34f, 0.03f, WOOD);
-    beam(m, v3(0.7f, 0.52f, 0.5f), v3(0.76f, 0.52f, 0.5f), 0.006f, WOOD_DARK);
-    beam(m, v3(0.76f, 0.52f, 0.5f), v3(0.76f, 0.46f, 0.5f), 0.006f, WOOD_DARK);
-    // buckets by the curb, grass in the corners
-    bucket(m, 0.17f, 0.72f, 0.006f, 0.045f, WOOD);
-    bucket(m, 0.24f, 0.84f, 0.006f, 0.045f, WOOD);
-    mesh_flat(m, 0.55f, 0.76f, 0.85f, 0.88f, 0.008f, 0x6e8a3c);
-    mesh_set_detail(m, old);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Ruins
 
@@ -1572,8 +1403,8 @@ int models_services(mesh *out, const building *b)
         case BUILDING_NATIVE_MEETING: models_native_meeting(out, seed); return MODEL_FIXED;
         case BUILDING_NATIVE_CROPS: models_native_field(out, seed); return MODEL_FIXED;
         case BUILDING_RESERVOIR: models_reservoir(out, seed); return MODEL_FIXED;
-        case BUILDING_FOUNTAIN: fountain(out, models_fountain_kind(b), seed); return MODEL_FIXED;
-        case BUILDING_WELL: well(out, seed); return MODEL_FIXED;
+        case BUILDING_FOUNTAIN: models_fountain(out, models_fountain_kind(b), seed); return MODEL_FIXED;
+        case BUILDING_WELL: models_well(out, seed); return MODEL_FIXED;
         case BUILDING_BURNING_RUIN: burning_ruin(out, b); return MODEL_ROTATABLE;
         default:
             if (b->state == BUILDING_STATE_RUBBLE) {
@@ -1640,15 +1471,15 @@ static void fountain_moving(mesh *m, int kind, float t)
 {
     const color_t deep = 0x4468c8, light = 0x6c98e6, jet = 0x6ab0ec;
     if (kind == 3) {
-        models_pool(m, 0.5f, 0.335f, 0.5f, 0.362f, 6, 20, t, deep, light);
+        models_pool(m, 0.5f, 0.345f, 0.5f, 0.388f, 6, 20, t, deep, light);
         // a tall white plume, wider below
         for (int i = 0; i < 7; i++) {
-            float a = 2 * PI_F * i / 7 + 0.2f, rise = 0.36f + 0.09f * rnd(3u, i) + 0.02f * sinf(2 * PI_F * (t + i * 0.3f)), d = 0.15f + 0.05f * (i & 1);
-            water_arc(m, v3(0.5f + 0.02f * cosf(a), 0.41f, 0.5f + 0.02f * sinf(a)), v3(0.5f + d * cosf(a), 0.34f, 0.5f + d * sinf(a)),
+            float a = 2 * PI_F * i / 7 + 0.2f, rise = 0.32f + 0.09f * rnd(3u, i) + 0.02f * sinf(2 * PI_F * (t + i * 0.3f)), d = 0.18f + 0.06f * (i & 1);
+            water_arc(m, v3(0.5f + 0.02f * cosf(a), 0.46f, 0.5f + 0.02f * sinf(a)), v3(0.5f + d * cosf(a), 0.35f, 0.5f + d * sinf(a)),
                 rise, 6, 0.013f, t + rnd(8u, i), 20u + (unsigned int) i * 7u, i & 1 ? 0xdce8f8 : 0xf4f8ff);
-            splash(m, 0.5f + d * cosf(a), 0.34f, 0.5f + d * sinf(a), 0.05f, t + rnd(9u, i), 90u + (unsigned int) i);
+            splash(m, 0.5f + d * cosf(a), 0.35f, 0.5f + d * sinf(a), 0.05f, t + rnd(9u, i), 90u + (unsigned int) i);
         }
-        const vec3 core[4] = { v3(0.5f, 0.41f, 0.5f), v3(0.5f, 0.62f, 0.5f), v3(0.5f, 0.8f, 0.5f), v3(0.5f, 0.92f + 0.03f * sinf(2 * PI_F * t), 0.5f) };
+        const vec3 core[4] = { v3(0.5f, 0.45f, 0.5f), v3(0.5f, 0.62f, 0.5f), v3(0.5f, 0.8f, 0.5f), v3(0.5f, 0.92f + 0.03f * sinf(2 * PI_F * t), 0.5f) };
         const float cr[4] = { 0.022f, 0.036f, 0.034f, 0.008f };
         person_tube(m, core, cr, 4, 7, 0xf4f8ff);
         for (int i = 0; i < 16; i++) {
@@ -1669,23 +1500,28 @@ static void fountain_moving(mesh *m, int kind, float t)
         const float cr[3] = { 0.02f, 0.035f, 0.012f };
         person_tube(m, core, cr, 3, 7, 0x9accf8);
     } else if (kind == 1) {
-        // the basin is full to under its rim
-        const float x0 = 0.205f, x1 = 0.795f, z0 = 0.245f, z1 = 0.775f;
+        // the basin is full to under its rim; built round the origin and turned like the basin
+        const float h = 0.302f, y = 0.2f;
+        int first = m->count;
         for (int i = 0; i < 8; i++) {
-            for (int k = 0; k < 7; k++) {
-                float ax = x0 + (x1 - x0) * i / 8, az = z0 + (z1 - z0) * k / 7, d = sqrtf((i - 3.5f) * (i - 3.5f) + (k - 3) * (k - 3));
+            for (int k = 0; k < 8; k++) {
+                float ax = -h + 2 * h * i / 8, az = -h + 2 * h * k / 8, d = sqrtf((i - 3.5f) * (i - 3.5f) + (k - 3) * (k - 3));
                 float w = sinf(2 * PI_F * (d * 0.35f - t)) + 0.6f * sinf(2 * PI_F * t + i * 1.9f + k * 2.3f);
-                mesh_flat(m, ax, az, ax + (x1 - x0) / 8, az + (z1 - z0) / 7, 0.245f, w > 0.95f ? light : (w > 0 ? 0x5078d4 : deep));
+                mesh_flat(m, ax, az, ax + h / 4, az + h / 4, y, w > 0.95f ? light : (w > 0 ? 0x5078d4 : deep));
             }
         }
-        water_arc(m, v3(0.5f, 0.405f, 0.32f), v3(0.5f, 0.25f, 0.53f), 0.03f, 10, 0.022f, t, 71u, jet);
-        splash(m, 0.5f, 0.25f, 0.54f, 0.13f, t, 72u);
-        splash(m, 0.5f, 0.25f, 0.54f, 0.09f, t + 0.5f, 73u);
+        water_arc(m, v3(0, 0.392f, -0.262f), v3(0, y + 0.005f, 0.04f), 0.03f, 10, 0.022f, t, 71u, jet);
+        splash(m, 0, y + 0.005f, 0.05f, 0.13f, t, 72u);
+        splash(m, 0, y + 0.005f, 0.05f, 0.09f, t + 0.5f, 73u);
+        mesh_rotate(m, first, MODELS_LION_YAW, 0, 0);
+        for (int i = first; i < m->count; i++) {
+            m->v[i].x += MODELS_LION_X, m->v[i].z += MODELS_LION_Z;
+        }
     } else {
         const float cx = 0.5f;
         for (int part = 0; part < 2; part++) {
             // the horseshoe of water, in strips from the back to the round front
-            const float cz = part ? 0.2f : 0.46f, r = part ? 0.158f : 0.345f, y = part ? 0.395f : 0.235f, back = part ? 0.16f : 0.19f;
+            const float cz = part ? 0.2f : 0.46f, r = part ? 0.16f : 0.35f, y = part ? 0.375f : 0.215f, back = part ? 0.16f : 0.195f;
             const int strips = part ? 6 : 12;
             for (int i = 0; i < strips; i++) {
                 float a0 = -r + 2 * r * i / strips, a1 = -r + 2 * r * (i + 1) / strips;
@@ -1697,9 +1533,9 @@ static void fountain_moving(mesh *m, int kind, float t)
                 }
             }
         }
-        water_arc(m, v3(cx, 0.57f, 0.25f), v3(cx, 0.4f, 0.32f), 0.01f, 5, 0.015f, t, 81u, jet);
+        water_arc(m, v3(cx, 0.545f, 0.255f), v3(cx, 0.38f, 0.32f), 0.01f, 5, 0.015f, t, 81u, jet);
         // over the edge of the upper basin into the lower one
-        const vec3 fall[4] = { v3(cx, 0.425f, 0.36f), v3(cx, 0.42f, 0.42f), v3(cx, 0.35f, 0.455f), v3(cx, 0.235f, 0.47f) };
+        const vec3 fall[4] = { v3(cx, 0.425f, 0.36f), v3(cx, 0.42f, 0.42f), v3(cx, 0.35f, 0.46f), v3(cx, 0.215f, 0.475f) };
         for (int k = -1; k <= 1; k++) {
             vec3 q[4];
             float qr[4];
@@ -1709,8 +1545,8 @@ static void fountain_moving(mesh *m, int kind, float t)
             }
             person_tube(m, q, qr, 4, 6, k ? jet : 0x9accf8);
         }
-        splash(m, cx, 0.24f, 0.5f, 0.12f, t, 82u);
-        splash(m, cx, 0.24f, 0.5f, 0.09f, t + 0.45f, 83u);
+        splash(m, cx, 0.22f, 0.5f, 0.12f, t, 82u);
+        splash(m, cx, 0.22f, 0.5f, 0.09f, t + 0.45f, 83u);
     }
 }
 

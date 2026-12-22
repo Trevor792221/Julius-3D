@@ -7,8 +7,7 @@
 #define PI ((float) M_PI)
 #define SHADED(c) color_scale(c, 0.84f)
 
-/** Slope of old tiles: ribbed, with single tiles that are bleached or blackened */
-static void old_tiles(mesh *m, vec3 a, vec3 b, vec3 c, vec3 d, color_t k, unsigned int seed)
+void models_old_tiles(mesh *m, vec3 a, vec3 b, vec3 c, vec3 d, color_t k, unsigned int seed)
 {
     models_tiles(m, a, b, c, d, k);
     int old = mesh_set_detail(m, 1);
@@ -157,8 +156,7 @@ static void vat(mesh *m, float x, float z, unsigned int seed)
     mesh_set_detail(m, old);
 }
 
-/** Tapering cypress of many small tufts */
-static void cypress(mesh *m, float x, float z, float h, float r, unsigned int seed)
+void models_cypress(mesh *m, float x, float z, float h, float r, unsigned int seed)
 {
     const float rr[] = { r * 0.4f, r * 0.85f, r * 0.9f, r * 0.7f, r * 0.4f, 0 }, hh[] = { 0.05f, h * 0.2f, h * 0.4f, h * 0.62f, h * 0.84f, h };
     decor_beam(m, v3(x, 0, z), v3(x, 0.08f, z), 0.022f, 0x5a4028);
@@ -220,10 +218,10 @@ void models_farmhouse(mesh *m, unsigned int seed)
         quoins(m, face, hw, hl, 0, eave - 0.03f, 0xdccca0, seed + 20 + (unsigned int) face);
     }
     const float ex = hw + over, ez = hl + over, rx = hw - hl + 0.03f;
-    old_tiles(m, v3(-ex, eave, ez), v3(ex, eave, ez), v3(rx, ridge, 0), v3(-rx, ridge, 0), clay, seed + 30);
-    old_tiles(m, v3(ex, eave, -ez), v3(-ex, eave, -ez), v3(-rx, ridge, 0), v3(rx, ridge, 0), clay, seed + 1030);
+    models_old_tiles(m, v3(-ex, eave, ez), v3(ex, eave, ez), v3(rx, ridge, 0), v3(-rx, ridge, 0), clay, seed + 30);
+    models_old_tiles(m, v3(ex, eave, -ez), v3(-ex, eave, -ez), v3(-rx, ridge, 0), v3(rx, ridge, 0), clay, seed + 1030);
     for (int s = -1; s <= 1; s += 2) {
-        old_tiles(m, v3(s * ex, eave, s * ez), v3(s * ex, eave, -s * ez), v3(s * rx, ridge, -s * 0.002f), v3(s * rx, ridge, s * 0.002f), clay, seed + 2030 + (unsigned int) s);
+        models_old_tiles(m, v3(s * ex, eave, s * ez), v3(s * ex, eave, -s * ez), v3(s * rx, ridge, -s * 0.002f), v3(s * rx, ridge, s * 0.002f), clay, seed + 2030 + (unsigned int) s);
         for (int k = -1; k <= 1; k += 2) {
             // rounded tiles over the hips
             for (int i = 0; i < 6; i++) {
@@ -290,7 +288,7 @@ void models_farmhouse(mesh *m, unsigned int seed)
     box(m, px0, 0, pz1 - 0.045f, px1 - 0.13f, low + 0.02f, pz1, white);
     mesh_quad_out(m, v3(px0, low + 0.02f, pz1 - 0.001f), v3(px1 - 0.13f, low + 0.02f, pz1 - 0.001f), v3(px1 - 0.13f, low + 0.026f, pz1 - 0.001f), v3(px0, high - 0.02f, pz1 - 0.001f), v3(px0, 0, 0), white);
     box(m, px0 + 0.045f, 0, pz0, px1, 0.018f, pz1 - 0.045f, PATTERN_COLOR(PATTERN_PAVING, 0xb09a74));
-    old_tiles(m, v3(px1 + 0.045f, low, pz1 + 0.035f), v3(px1 + 0.045f, low, pz0 - 0.02f), v3(px0 - 0.04f, high, pz0 - 0.02f), v3(px0 - 0.04f, high, pz1 + 0.035f), TILED(color_vary(0x8c4434, seed + 2, 0.03f)), seed + 3030);
+    models_old_tiles(m, v3(px1 + 0.045f, low, pz1 + 0.035f), v3(px1 + 0.045f, low, pz0 - 0.02f), v3(px0 - 0.04f, high, pz0 - 0.02f), v3(px0 - 0.04f, high, pz1 + 0.035f), TILED(color_vary(0x8c4434, seed + 2, 0.03f)), seed + 3030);
     for (int i = 0; i < 5; i++) {
         float z = pz1 - 0.035f - 0.215f * i;
         box(m, px1 - 0.034f, 0, z - 0.03f, px1 + 0.026f, 0.03f, z + 0.03f, SHADED(white));
@@ -345,7 +343,7 @@ void models_farmhouse(mesh *m, unsigned int seed)
 
     vat(m, 0.93f, 1.17f, seed + 8);
     cart(m, 1.42f, 1.29f, -0.14f, seed + 9);
-    cypress(m, 1.41f, 0.99f, 0.48f, 0.062f, seed + 11);
+    models_cypress(m, 1.41f, 0.99f, 0.48f, 0.062f, seed + 11);
     old = mesh_set_detail(m, 1);
     // the dry sapling next to it
     decor_beam(m, v3(1.5f, 0, 0.97f), v3(1.49f, 0.4f, 0.95f), 0.012f, 0x74644c);
