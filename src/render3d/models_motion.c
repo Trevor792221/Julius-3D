@@ -105,6 +105,11 @@ int models_fancy_senate(const building *b)
     return map_image_at(b->grid_offset) == image_group(GROUP_BUILDING_SENATE_FANCY);
 }
 
+int models_wide_native_hut(const building *b)
+{
+    return map_image_at(b->grid_offset) == image_group(GROUP_BUILDING_NATIVE) + 1;
+}
+
 int models_fancy_market(const building *b)
 {
     return map_image_at(b->grid_offset) == image_group(GROUP_BUILDING_MARKET_FANCY);

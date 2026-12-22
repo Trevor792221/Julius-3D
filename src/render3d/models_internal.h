@@ -145,6 +145,17 @@ void models_market(mesh *m, unsigned int seed);
 void models_market_grand(mesh *m, unsigned int seed);
 void models_market_moving(mesh *m, int state, float t);
 
+// The governor's house and villa, in models_residences.c
+void models_governors_house(mesh *m, unsigned int seed);
+void models_governors_villa(mesh *m, unsigned int seed);
+
+// The mission post and the natives, in models_natives.c
+void models_mission_post(mesh *m, unsigned int seed);
+void models_native_hut(mesh *m, int wide, unsigned int seed);
+void models_native_meeting(mesh *m, unsigned int seed);
+/** Whether a native hut is drawn as the wider of the two kinds on the map */
+int models_wide_native_hut(const building *b);
+
 // The warehouse with its goods and the reservoir, in models_storage.c
 void models_warehouse(mesh *m, unsigned int seed);
 /** One of the platforms, with 0 to 4 loads on it */
