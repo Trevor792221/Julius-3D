@@ -515,7 +515,17 @@ static float pattern_value(texture3d_pattern pattern, int x, int y)
         case PATTERN_COBBLES: {
             stone_at st = cobble_stone(x, y);
             float edge = st.edge > 2.2f ? 1 : st.edge / 2.2f;
-            return 0.5f + edge * (0.34f + st.tone * 0.36f) + (n - 0.5f) * 0.1f;
+            return 0.4f + edge * (0.36f + st.tone * 0.5f) + (n - 0.5f) * 0.1f;
+        }
+        case PATTERN_TESSERAE: {
+            // rows that are not quite even
+            int row = y / 6 < 21 ? y / 6 : 20, by = y - row * 6, sx = (x + (int) (noise_at(row, 1, 131) * 6)) & (PATTERN_SIZE - 1);
+            int column = sx / 6 < 21 ? sx / 6 : 20, bx = sx - column * 6;
+            float tone = noise_at(column, row, 133);
+            if (!by || !bx) {
+                return 0.62f + (n - 0.5f) * 0.1f;
+            }
+            return (0.9f + 0.26f * tone + (n - 0.5f) * 0.06f) * (bx == 5 || by == 5 ? 0.9f : 1);
         }
         case PATTERN_BOARDS: {
             int board = y / 16, by = y % 16;
@@ -560,7 +570,7 @@ static float pattern_warmth(texture3d_pattern pattern, int x, int y)
     }
     if (pattern == PATTERN_COBBLES) {
         stone_at st = cobble_stone(x, y);
-        return st.edge < 1.5f ? 0.5f : st.hue * 1.6f - 0.9f;
+        return st.edge < 1.5f ? 0.5f : st.hue * st.hue * 1.25f - 0.4f;
     }
     return 0;
 }

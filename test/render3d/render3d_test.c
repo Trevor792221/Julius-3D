@@ -1562,6 +1562,9 @@ static void compare_nature(const char *dir, const char *what)
         { 'M', GROUP_TERRAIN_MEADOW, 12, 4, 0, TERRAIN_MEADOW }, { 'G', GROUP_TERRAIN_GRASS_2, 8, 4, 0, 0 },
         // H: hills with two ramps; C: the cracks of an earthquake
         { 'H', GROUP_TERRAIN_ELEVATION, 0, 1, 1, 0 }, { 'C', GROUP_TERRAIN_EARTHQUAKE, 0, 1, 1, 0 },
+        // N: gardens, Z: plazas; P: roads, paved and trodden; A: aqueducts with and without water, some over roads
+        { 'N', GROUP_TERRAIN_GARDEN, 7, 4, 0, TERRAIN_GARDEN }, { 'Z', GROUP_TERRAIN_PLAZA, 8, 3, 0, TERRAIN_ROAD },
+        { 'P', GROUP_TERRAIN_ROAD, 0, 1, 1, 0 }, { 'A', GROUP_BUILDING_AQUEDUCT, 0, 1, 1, 0 },
         // W: a lake with an island, a bay, ponds and a stream (`first` = 1: with a wall along the shore)
         { 'W', GROUP_TERRAIN_WATER, 0, 1, 1, TERRAIN_WATER },
         { 'R', GROUP_TERRAIN_ROCK, 14, 4, 1, TERRAIN_ROCK }, { 'E', GROUP_TERRAIN_ELEVATION_ROCK, 14, 4, 1, TERRAIN_ROCK },
@@ -1597,8 +1600,18 @@ static void compare_nature(const char *dir, const char *what)
         "..............", "..xxxx........", ".....x..x.....", ".....xxxxxxx..", "....x...x..x..", "....x......x..", "..xxxxx....x..", "....x...xxxx..",
         "....x......x..", ".x..xx....xx..", ".............x", ".............."
     };
+    // p: paved, d: trodden
+    static const char *const ROADS[12] = {
+        "..............", ".ppppppp......", ".p..p..p.d.dd.", ".p..p..p.d..d.", ".pppppppdddd..", "...p...p..d...", "...p...pp.d.d.",
+        ".p.ppppp..ddd.", ".........d....", ".pp.pp...ddd..", ".pp.p.....d.d.", ".............."
+    };
+    // a: with water, e: empty; b, c: the same over a paved road; x, y: over a trodden one
+    static const char *const CHANNELS[12] = {
+        "..............", ".aaaaa....e...", ".a...a....e...", ".a...a.eeeeee.", "pbp..a....e.e.", ".a.aaaa...e.e.", ".aaa.a...pcpe.",
+        "...a.a....e.e.", "...abaa...eee.", "....p..d......", ".aaaaaaxa.eye.", ".......d...d.."
+    };
     const char kind = what[0];
-    if (kind == 'W' || kind == 'H' || kind == 'C') {
+    if (kind == 'P' || kind == 'A' || kind == 'W' || kind == 'H' || kind == 'C') {
         ACROSS = 14;
         DOWN = 12;
     }
@@ -1658,6 +1671,33 @@ static void compare_nature(const char *dir, const char *what)
         mx = px + 6;
         my = py + 5;
     }
+    if (kind == 'P' || kind == 'A') {
+        const char *const *plan = kind == 'P' ? ROADS : CHANNELS;
+        for (int i = 0; i < ACROSS * DOWN; i++) {
+            char c = plan[i / ACROSS][i % ACROSS];
+            map_terrain_set(map_grid_offset(px + i % ACROSS, py + i / ACROSS), (strchr("pdbcxy", c) ? TERRAIN_ROAD : 0) |
+                (strchr("aebcxy", c) ? TERRAIN_AQUEDUCT : 0));
+        }
+        map_image_context_reset_water();
+        for (int i = 0; i < ACROSS * DOWN; i++) {
+            char c = plan[i / ACROSS][i % ACROSS];
+            int offset = map_grid_offset(px + i % ACROSS, py + i / ACROSS);
+            if (c == 'p' || c == 'd') {
+                const terrain_image *img = c == 'p' ? map_image_context_get_paved_road(offset) : map_image_context_get_dirt_road(offset);
+                map_image_set(offset, image_group(GROUP_TERRAIN_ROAD) + img->group_offset + img->item_offset + (c == 'p' ? 0 : 49));
+            } else if (c != '.') {
+                const terrain_image *img = map_image_context_get_aqueduct(offset, 0);
+                int picture = img->group_offset + img->item_offset;
+                if (strchr("bcxy", c)) {
+                    int across = strchr("aebcxy", plan[i / ACROSS][i % ACROSS - 1]) != 0;
+                    picture = (strchr("xy", c) ? 8 : 0) + across;
+                }
+                map_image_set(offset, image_group(strchr("ecy", c) ? GROUP_BUILDING_AQUEDUCT_NO_WATER : GROUP_BUILDING_AQUEDUCT) + picture);
+            }
+        }
+        mx = px + 5;
+        my = py + 4;
+    }
     if (what[0] == 'W') {
         map_image_context_reset_water();
         map_tiles_update_region_water(px, py, px + ACROSS - 1, py + DOWN - 1);
@@ -1681,6 +1721,9 @@ static void compare_nature(const char *dir, const char *what)
             int offset = map_grid_offset(x + t % size, y + t / size);
             map_terrain_set(offset, KINDS[k].terrain);
             map_image_set(offset, image_id);
+            if (kind == 'Z') {
+                map_property_mark_plaza_or_earthquake(offset);
+            }
             map_property_set_multi_tile_size(offset, size);
             map_property_set_multi_tile_xy(offset, t % size, t / size, t == (size - 1) * size);
         }

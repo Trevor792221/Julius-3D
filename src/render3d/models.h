@@ -107,6 +107,23 @@ void model_bridge(mesh *out, const bridge_shape *shape);
 void model_plaza(mesh *out, int kind, unsigned int seed);
 
 /**
+ * Kerb stones along part of a side (0 north, 1 east, 2 south, 3 west) of a paved tile, from 0 to 1; `is_wild`:
+ * with grass at its foot
+ */
+void model_kerb(mesh *m, int side, float from, float to, int is_wild, int climate, unsigned int seed);
+
+/** A trodden path over grass to the sides in `towards` (bit 0 north, 1 east, 2 south, 3 west) */
+typedef struct {
+    int x, z;
+    int towards, climate, ground_pattern;
+    color_t ground;
+} path_tile;
+void model_path(mesh *m, const path_tile *p);
+
+/** Stones and grass along the path */
+void model_path_side(mesh *m, const path_tile *p, unsigned int seed);
+
+/**
  * Builds the model of a figure in the given animation pose (0..3).
  * Returns 0 if the figure is not drawn.
  */

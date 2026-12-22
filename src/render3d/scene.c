@@ -13,7 +13,6 @@
 #include "map/figure.h"
 #include "map/grid.h"
 #include "map/image.h"
-#include "map/image_context.h"
 #include "map/random.h"
 #include "map/property.h"
 #include "map/sprite.h"
@@ -1026,6 +1025,42 @@ static cliff_tile cliff_at(int x, int y)
     return c;
 }
 
+/** What lies on a tile with a road */
+typedef enum { NO_ROAD, ROAD_PAVED, ROAD_TRODDEN, ROAD_PLAZA } road_kind;
+
+static road_kind road_at(int x, int y)
+{
+    if (!inside(x, y)) {
+        return NO_ROAD;
+    }
+    int grid_offset = offset_of(x, y);
+    if (!map_terrain_is(grid_offset, TERRAIN_ROAD) || map_terrain_is(grid_offset, TERRAIN_BUILDING | TERRAIN_WATER | TERRAIN_ACCESS_RAMP) ||
+        is_slope(grid_offset)) {
+        return NO_ROAD;
+    }
+    if (map_property_is_plaza_or_earthquake(grid_offset)) {
+        return ROAD_PLAZA;
+    }
+    int image_id = map_image_at(grid_offset);
+    if (map_terrain_is(grid_offset, TERRAIN_AQUEDUCT)) {
+        return (image_id - image_group(GROUP_BUILDING_AQUEDUCT)) % 15 < 2 ? ROAD_PAVED : ROAD_TRODDEN;
+    }
+    int picture = image_id - image_group(GROUP_TERRAIN_ROAD);
+    return picture >= 49 && picture < 67 ? ROAD_TRODDEN : ROAD_PAVED;
+}
+
+static path_tile path_of(int x, int y)
+{
+    static const int DX[4] = { 0, 1, 0, -1 }, DY[4] = { -1, 0, 1, 0 };
+    path_tile p = { x, y, 0, scene.climate, scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS, grass_color() };
+    for (int i = 0; i < 4; i++) {
+        if (inside(x + DX[i], y + DY[i]) && map_terrain_is(offset_of(x + DX[i], y + DY[i]), TERRAIN_ROAD | TERRAIN_ACCESS_RAMP)) {
+            p.towards |= 1 << i;
+        }
+    }
+    return p;
+}
+
 /** Shaped land, with grass from the game's own pictures where it has the colour of the ground */
 static void add_land(chunk *c, int x, int y)
 {
@@ -1034,6 +1069,9 @@ static void add_land(chunk *c, int x, int y)
     if (is_cliff(x, y)) {
         cliff_tile cliff = cliff_at(x, y);
         model_cliff(m, &cliff);
+    } else if (road_at(x, y) == ROAD_TRODDEN) {
+        path_tile path = path_of(x, y);
+        model_path(m, &path);
     } else {
         shore_tile s = is_crack(x, y) ? crack_at(x, y) : shore_at(x, y);
         model_shore(m, &s);
@@ -1074,7 +1112,7 @@ static void add_terrain_tile(chunk *c, int x, int y)
     int has_art = 0;
     int house = map_terrain_is(grid_offset, TERRAIN_BUILDING) && is_house_tile(grid_offset);
     color_t tint = overlay_tile_color(grid_offset);
-    int shaped = !tint && (is_shore(x, y) || is_cliff(x, y) || is_crack(x, y));
+    int shaped = !tint && (is_shore(x, y) || is_cliff(x, y) || is_crack(x, y) || road_at(x, y) == ROAD_TRODDEN);
     if (tint) {
         // overlay colours (water coverage, desirability...): plain and even, like the 2D tiles
         color = tint;
@@ -1082,6 +1120,13 @@ static void add_terrain_tile(chunk *c, int x, int y)
             corner[i] = tint;
         }
         pattern = PATTERN_SAND;
+    } else if (road_at(x, y) == ROAD_PAVED || road_at(x, y) == ROAD_PLAZA) {
+        // stones of its own, sharp from nearby too
+        color = color_vary(0xdcd2be, tile_hash(x, y), 0.03f);
+        for (int i = 0; i < 4; i++) {
+            corner[i] = color;
+        }
+        pattern = PATTERN_COBBLES;
     } else if (scene.art && !map_terrain_is(grid_offset, TERRAIN_WATER) && (house || !map_terrain_is(grid_offset, TERRAIN_BUILDING))) {
         int wild = map_image_at(grid_offset) - image_group(GROUP_TERRAIN_GRASS_2);
         if (!ART_ON_MODELS && (house || map_terrain_is(grid_offset, TERRAIN_TREE | TERRAIN_ROCK |
@@ -1091,14 +1136,8 @@ static void add_terrain_tile(chunk *c, int x, int y)
             int grass = image_group(GROUP_TERRAIN_GRASS_1) + (map_random_get(grid_offset) & 7);
             has_art = artmap_setup(&art, grass, x, y, 1, 0);
         } else if (!ART_ON_MODELS && map_terrain_is(grid_offset, TERRAIN_AQUEDUCT | TERRAIN_WALL)) {
-            // the same for walls and aqueducts: the road that passes under the arches, or grass
+            // the same for walls and aqueducts
             int ground = image_group(GROUP_TERRAIN_GRASS_1) + (map_random_get(grid_offset) & 7);
-            if (map_terrain_is(grid_offset, TERRAIN_ROAD)) {
-                int paved = map_tiles_is_paved_road(grid_offset);
-                const terrain_image *img = paved ? map_image_context_get_paved_road(grid_offset) :
-                    map_image_context_get_dirt_road(grid_offset);
-                ground = image_group(GROUP_TERRAIN_ROAD) + img->group_offset + img->item_offset + (paved ? 0 : 49);
-            }
             has_art = artmap_setup(&art, ground, x, y, 1, 0);
         } else if (!ART_ON_MODELS && is_rubble(grid_offset)) {
             has_art = 0; // bare earth under the ruined walls, which the picture shows lying flat
@@ -1247,50 +1286,32 @@ static void raise_top(int x, int y, float top)
     }
 }
 
-/** Kerb stones along the sides of a road tile that border something other than road */
+/** Kerb stones along the sides of a paved road or a plaza where no road goes on */
 static void add_kerbs(mesh *m, int x, int y)
 {
-    const float W = 0.05f, H = 0.035f;
-    if (is_slope(offset_of(x, y))) {
-        return;
-    }
-    static const int DX[4] = { 0, 1, 0, -1 };
-    static const int DY[4] = { -1, 0, 1, 0 };
+    static const int DX[4] = { 0, 1, 0, -1 }, DY[4] = { -1, 0, 1, 0 };
     unsigned int seed = tile_hash(x, y);
-    int old = mesh_set_detail(m, 1); // small: left out far away
     for (int side = 0; side < 4; side++) {
         int nx = x + DX[side], ny = y + DY[side];
         if (!inside(nx, ny)) {
             continue;
         }
         int g = offset_of(nx, ny);
+        if (road_at(nx, ny) == ROAD_TRODDEN) {
+            // the path begins between them
+            model_kerb(m, side, 0, 0.3f, 0, scene.climate, seed);
+            model_kerb(m, side, 0.7f, 1, 0, scene.climate, seed + 7);
+            continue;
+        }
         if (map_terrain_is(g, TERRAIN_ROAD | TERRAIN_WATER | TERRAIN_ACCESS_RAMP) || is_slope(g)) {
             continue;
         }
         if (map_terrain_is(g, TERRAIN_BUILDING) && tile_at(nx, ny)->walkable) {
             continue; // gatehouses and the like carry the road on
         }
-        float x0 = side == 1 ? 1 - W : 0, x1 = side == 3 ? W : 1;
-        float z0 = side == 2 ? 1 - W : 0, z1 = side == 0 ? W : 1;
-        // two stones of slightly different heights and shades (no bottom: it is never seen)
-        for (int k = 0; k < 2; k++) {
-            float a = k * 0.5f, b = k * 0.5f + 0.494f;
-            float sx0 = side & 1 ? x0 : a, sx1 = side & 1 ? x1 : b;
-            float sz0 = side & 1 ? a : z0, sz1 = side & 1 ? b : z1;
-            unsigned int h = hash_combine(seed, (unsigned int) (side * 8 + k));
-            color_t stone = color_vary(0xbcb2a0, h, 0.06f);
-            float top = H * (0.85f + 0.3f * (float) (h >> 24) / 255.0f);
-            vec3 centre = v3((sx0 + sx1) / 2, top / 2, (sz0 + sz1) / 2);
-            mesh_quad_out(m, v3(sx0, top, sz0), v3(sx1, top, sz0), v3(sx1, top, sz1), v3(sx0, top, sz1),
-                v3(centre.x, -1, centre.z), stone);
-            color_t face = color_scale(stone, 0.88f);
-            mesh_quad_out(m, v3(sx0, 0, sz0), v3(sx0, 0, sz1), v3(sx0, top, sz1), v3(sx0, top, sz0), centre, face);
-            mesh_quad_out(m, v3(sx1, 0, sz0), v3(sx1, 0, sz1), v3(sx1, top, sz1), v3(sx1, top, sz0), centre, face);
-            mesh_quad_out(m, v3(sx0, 0, sz0), v3(sx1, 0, sz0), v3(sx1, top, sz0), v3(sx0, top, sz0), centre, face);
-            mesh_quad_out(m, v3(sx0, 0, sz1), v3(sx1, 0, sz1), v3(sx1, top, sz1), v3(sx0, top, sz1), centre, face);
-        }
+        int is_wild = !map_terrain_is(g, TERRAIN_BUILDING | TERRAIN_GARDEN | TERRAIN_WALL);
+        model_kerb(m, side, 0, 1, is_wild, scene.climate, seed);
     }
-    mesh_set_detail(m, old);
 }
 
 /** Whether the bridge at this tile runs along x */
@@ -1428,14 +1449,20 @@ static void add_tile_features(chunk *c, int x, int y)
         feature_top = 0.1f;
         fit = 0;
     } else if (terrain & TERRAIN_ROAD) {
-        if (!scene.art && map_property_is_plaza_or_earthquake(grid_offset)) {
+        road_kind road = road_at(x, y);
+        if (road == ROAD_PLAZA) {
             int kind = map_image_at(grid_offset) - image_group(GROUP_TERRAIN_PLAZA);
             kind = kind < 0 || kind > 7 ? 0 : (kind >= 6 ? 3 : kind % 3);
             if (kind < 3 || !map_property_multi_tile_xy(grid_offset)) {
                 model_plaza(m, kind, seed);
             }
+        } else if (road == ROAD_TRODDEN) {
+            path_tile path = path_of(x, y);
+            model_path_side(m, &path, seed);
         }
-        add_kerbs(m, x, y);
+        if (road == ROAD_PAVED || road == ROAD_PLAZA) {
+            add_kerbs(m, x, y);
+        }
         fit = 0;
     } else if (terrain & TERRAIN_RUBBLE) {
         int kind = map_image_at(grid_offset) - image_group(GROUP_TERRAIN_RUBBLE);

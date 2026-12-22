@@ -47,6 +47,7 @@ typedef enum {
     PATTERN_BLADES,     // blades of grass and reeds growing from the ground, with gaps (the same)
     PATTERN_CRAG,       // broken rock: tilted faces, light edges and dark cracks (the same)
     PATTERN_SEA,        // open water, over 4 x 4 tiles
+    PATTERN_TESSERAE,   // small square stones of a mosaic (only when a model asks for it)
     PATTERN_COUNT
 } texture3d_pattern;
 

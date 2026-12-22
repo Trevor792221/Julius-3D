@@ -332,6 +332,107 @@ void model_shore(mesh *m, const shore_tile *s)
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Trodden paths
+
+#define PATH_CELLS 6
+#define PATH_EDGE 0.8f
+
+static float smooth_min(float a, float b, float k)
+{
+    float h = fmaxf(k - fabsf(a - b), 0) / k;
+    return fminf(a, b) - h * h * k * 0.25f;
+}
+
+/** Where a point lies on a path: 0 in its middle, 1 where the grass begins */
+static float path_at(const path_tile *p, float x, float z)
+{
+    static const float SIDE_X[4] = { 0.5f, 1, 0.5f, 0 }, SIDE_Z[4] = { 0, 0.5f, 1, 0.5f };
+    int count = 0, last = 0;
+    for (int i = 0; i < 4; i++) {
+        if (p->towards & (1 << i)) {
+            count++;
+            last = i;
+        }
+    }
+    float d = 9, wide = 0.165f;
+    if (count == 2 && p->towards != 5 && p->towards != 10) {
+        // round the corner between the two sides
+        float cx = p->towards & 2 ? 1 : 0, cz = p->towards & 4 ? 1 : 0;
+        d = fabsf(sqrtf((x - cx) * (x - cx) + (z - cz) * (z - cz)) - 0.5f);
+    } else if (count == 0) {
+        d = sqrtf((x - 0.5f) * (x - 0.5f) + (z - 0.5f) * (z - 0.5f) * 3);
+    } else {
+        for (int i = 0; i < 4; i++) {
+            if (p->towards & (1 << i)) {
+                // from the middle to the side
+                float ax = SIDE_X[i] - 0.5f, az = SIDE_Z[i] - 0.5f, f = ((x - 0.5f) * ax + (z - 0.5f) * az) * 4;
+                f = fminf(fmaxf(f, 0), 1);
+                float px = x - 0.5f - ax * f, pz = z - 0.5f - az * f, arm = sqrtf(px * px + pz * pz);
+                if (count == 1 && i == last) {
+                    wide *= 0.45f + 0.55f * fminf(f * 1.6f, 1); // it peters out
+                }
+                d = d > 8 ? arm : smooth_min(d, arm, 0.3f);
+            }
+        }
+    }
+    float wx = x + p->x, wz = z + p->z;
+    return d / (wide * (0.8f + 0.4f * rock_noise(wx * 4, wz * 4, 91)) + 0.03f * (rock_noise(wx * 11, wz * 11, 92) - 0.5f));
+}
+
+static float path_height(const void *land, spot p)
+{
+    (void) land;
+    return p.t < 1 ? 0.008f * (1 - p.t) : 0; // clear of what lies under it
+}
+
+static color_t path_color(const void *land, int zone, spot at)
+{
+    static const color_t EARTH[3] = { 0x9c8274, 0x8c7c6a, 0xa8927e }, EDGE[3] = { 0xb4a484, 0xa09a84, 0xb8a88c };
+    const path_tile *p = land;
+    if (zone == 2) {
+        return PATTERN_COLOR(p->ground_pattern, p->ground);
+    }
+    float grain = 0.84f + 0.32f * rock_noise((at.x + p->x) * 7, (at.z + p->z) * 7, 93);
+    return zone ? COBBLES(color_scale(EDGE[p->climate], grain * 0.92f)) : PATTERN_COLOR(PATTERN_SAND, color_scale(EARTH[p->climate], grain));
+}
+
+void model_path(mesh *m, const path_tile *t)
+{
+    static const float LEVELS[3] = { 0, PATH_EDGE, 1 };
+    const relief path = { 3, LEVELS, path_height, path_color, t };
+    spot p[MAX_CELLS + 1][MAX_CELLS + 1];
+    for (int j = 0; j <= PATH_CELLS; j++) {
+        for (int i = 0; i <= PATH_CELLS; i++) {
+            float x = (float) i / PATH_CELLS, z = (float) j / PATH_CELLS;
+            spot at = { x, z, path_at(t, x, z) };
+            p[j][i] = at;
+        }
+    }
+    relief_tile(m, &path, p, PATH_CELLS);
+}
+
+void model_path_side(mesh *m, const path_tile *t, unsigned int seed)
+{
+    static const color_t STONES[3] = { 0xb8a68a, 0x9c9a8e, 0xc0b092 }, BLADE[3] = { 0x5c8426, 0x3c6e2c, 0x8c8a4c };
+    int old = mesh_set_detail(m, 1), stones = 0, tufts = 0;
+    for (int i = 0; i < 60 && (stones < 9 || tufts < 2); i++) {
+        float x = 0.03f + 0.94f * rnd(seed, 2 * i), z = 0.03f + 0.94f * rnd(seed, 2 * i + 1), d = path_at(t, x, z);
+        if (d > 0.78f && d < 1.12f && stones < 9) {
+            float r = 0.014f + 0.018f * rnd(seed, i + 200);
+            rock(m, x, 0, z, r, r * 0.9f, color_vary(STONES[t->climate], seed + (unsigned int) i, 0.12f), seed + (unsigned int) i);
+            stones++;
+        } else if (d > 1.2f && d < 1.7f && tufts < 2) {
+            plant_reeds(m, x, 0, z, 0.05f, 0.08f, 3, BLADE[t->climate], seed + (unsigned int) i);
+            tufts++;
+        }
+    }
+    mesh_set_detail(m, old);
+}
+
+// ---------------------------------------------------------------------------------------------
+// What grows and lies on the banks
+
 /** A place on the bank, between two parts of the way to the water */
 static int find_place(const shore_tile *s, unsigned int seed, float from, float to, float margin, vec3 *place)
 {

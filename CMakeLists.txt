@@ -532,6 +532,9 @@ set(RENDER3D_FILES
     ${PROJECT_SOURCE_DIR}/src/render3d/models_bridges.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_plants.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_rocks.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_aqueduct.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_garden.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_street.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_terrain.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_ruins.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_forts.c
