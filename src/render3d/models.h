@@ -123,4 +123,7 @@ void model_overlay_column(mesh *out, int height, int is_risk);
  */
 void models_large_temple_lamps(int god, vec3 lamps[3]);
 
+/** Where the forge or the kiln of a workshop glows on its plot (a corner at 0, 0). Returns 0 if it has none */
+int models_workshop_fire(const building *b, vec3 *at);
+
 #endif // RENDER3D_MODELS_H

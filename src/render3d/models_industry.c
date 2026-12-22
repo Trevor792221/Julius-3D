@@ -4,6 +4,7 @@
 #include "models_person.h"
 
 #define PI_F 3.14159265f
+#define beam decor_board
 
 // ---------------------------------------------------------------------------------------------
 // Small helpers
@@ -92,35 +93,6 @@ static float block(mesh *m, float x0, float z0, float x1, float z1, float y, flo
     mesh_box(m, x0 - p, y, z0 - p, x1 + p, y + plinth, z1 + p, STONE_DARK, STONE);
     walls(m, x0, z0, x1, z1, y + plinth, y + wall_h, wall);
     return shape_roof(m, x0, z0, x1, z1, y + wall_h, roof_h, type, 0.045f, roof, wall);
-}
-
-/** Box between two points with the given cross-section */
-static void beam(mesh *m, vec3 a, vec3 b, float w, float h, color_t c)
-{
-    vec3 d = v3_sub(b, a);
-    float len = v3_length(d);
-    if (len < 1e-5f) {
-        return;
-    }
-    d = v3_scale(d, 1.0f / len);
-    vec3 ref = fabsf(d.y) > 0.9f ? v3(1, 0, 0) : v3(0, 1, 0);
-    vec3 s = v3_scale(v3_normalize(v3_cross(d, ref)), w / 2);
-    vec3 u = v3_scale(v3_normalize(v3_cross(s, d)), h / 2);
-    vec3 p[8];
-    for (int e = 0; e < 2; e++) {
-        vec3 c0 = e ? b : a;
-        p[e * 4 + 0] = v3_sub(v3_sub(c0, s), u);
-        p[e * 4 + 1] = v3_sub(v3_add(c0, s), u);
-        p[e * 4 + 2] = v3_add(v3_add(c0, s), u);
-        p[e * 4 + 3] = v3_add(v3_sub(c0, s), u);
-    }
-    vec3 mid = v3_lerp(a, b, 0.5f);
-    for (int i = 0; i < 4; i++) {
-        int j = (i + 1) & 3;
-        mesh_quad_out(m, p[i], p[j], p[4 + j], p[4 + i], mid, c);
-    }
-    mesh_quad_out(m, p[0], p[1], p[2], p[3], mid, c);
-    mesh_quad_out(m, p[4], p[5], p[6], p[7], mid, c);
 }
 
 /** Smooth tube (or cone) from a to b; cap colours of 0 leave the ends open */
@@ -309,8 +281,17 @@ static void sack(mesh *m, float x, float z, float y, float s, color_t c)
 /** Wicker basket with its produce heaped on top */
 static void basket(mesh *m, float x, float z, float y, float r, float h, color_t produce)
 {
-    mesh_cylinder(m, x, z, r, y, y + h, 6, 0x8a6a3e, 0);
-    mesh_cone(m, x, z, r * 0.98f, y + h, y + h + r * 0.55f, 6, produce);
+    float pr[] = { r * 0.78f, r * 0.96f, r, r * 1.04f, r * 1.04f, r * 0.94f }, ph[] = { 0, h * 0.5f, h * 0.88f, h * 0.9f, h, h };
+    shape_lathe(m, x, y, z, pr, ph, 6, 10, PATTERN_COLOR(PATTERN_THATCH, 0xa87e48), 0);
+    float hr[] = { r * 0.98f, r * 0.76f, r * 0.36f, 0.002f }, hh[] = { 0, r * 0.26f, r * 0.42f, r * 0.46f };
+    shape_lathe(m, x, y + h * 0.94f, z, hr, hh, 4, 10, color_scale(produce, 0.8f), 0);
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 12; i++) {
+        // the fruit on top
+        float a = 2.4f * i, d = r * 0.86f * sqrtf((i + 0.4f) / 12), q = r * 0.2f;
+        gem(m, x + d * cosf(a), y + h * 0.94f + 0.44f * r * (1 - d * d / (r * r)), z + d * sinf(a), q, q * 0.9f, color_vary(produce, (unsigned int) i, 0.12f));
+    }
+    mesh_set_detail(m, old);
 }
 
 static void crate(mesh *m, float x, float z, float y, float s, color_t c)
@@ -1550,288 +1531,8 @@ static void clay_pit(mesh *m, unsigned int seed)
 // Each workshop as the game draws it: wine with its grape vat and press, oil with its arcade and
 // olive press, weapons with its forge yard, furniture with its sheds and timber, pottery with its kiln.
 
-#define SHOP_PLASTER 0xe6d8b4
-#define SHOP_STONE 0xd8ccb0
 
 /** Bare yard: trampled earth with a grass edge */
-static void shop_yard(mesh *m, color_t earth, unsigned int seed)
-{
-    mesh_flat(m, 0.01f, 0.01f, 1.99f, 1.99f, 0.006f, 0x7e9a48);
-    mesh_flat(m, 0.06f, 0.06f, 1.94f, 1.94f, 0.008f, color_vary(earth, seed, 0.03f));
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 6; i++) {
-        float x = 0.2f + 1.6f * rnd(seed, 90 + i), z = 0.2f + 1.6f * rnd(seed, 96 + i);
-        disc(m, x, z, 0.1f, 0.07f, 0.01f, 6, color_vary(earth, seed + 20 + i, 0.08f));
-    }
-    mesh_set_detail(m, old);
-}
-
-static void wine_workshop(mesh *m, unsigned int seed)
-{
-    shop_yard(m, 0xb0946a, seed);
-    color_t wall = color_vary(SHOP_STONE, seed + 1, 0.03f), roof = color_vary(TERRACOTTA, seed + 2, 0.05f);
-    // the long stone house, its west end an open shed
-    const float hz0 = 0.1f, hz1 = 0.74f, wall_h = 0.72f;
-    mesh_box(m, 0.85f, 0, hz0, 1.82f, wall_h, hz1, wall, wall);
-    mesh_box(m, 0.2f, 0, hz0, 0.85f, wall_h, hz0 + 0.06f, wall, wall);
-    mesh_box(m, 0.2f, 0, hz0, 0.26f, wall_h, hz1, wall, wall);
-    mesh_flat(m, 0.26f, hz0 + 0.06f, 0.85f, hz1, 0.012f, 0x5a4a3a);
-    wquad(m, 0.85f, 0.42f, FACE_WEST, -0.3f, 0.3f, 0.02f, 0.66f, 0.004f, 0x3a2e24);
-    for (int i = 0; i < 3; i++) {
-        post(m, 0.3f + 0.27f * i, hz1 - 0.02f, 0, wall_h, 0.022f, 0x8a6a48);
-    }
-    shape_roof(m, 0.2f, hz0, 1.82f, hz1, wall_h, 0.24f, SHAPE_ROOF_GABLE_X, 0.05f, roof, wall);
-    window(m, 1.12f, hz1, 0.46f, 0.06f, 0.1f, FACE_SOUTH, 0);
-    window(m, 1.52f, hz1, 0.46f, 0.06f, 0.1f, FACE_SOUTH, 0);
-    entry(m, 1.52f, hz1, 0.14f, 0.28f, FACE_SOUTH, 0, 0x8a4a22);
-    window(m, 1.82f, 0.42f, 0.46f, 0.06f, 0.1f, FACE_EAST, 0);
-    window(m, 1.2f, hz0, 0.46f, 0.06f, 0.1f, FACE_NORTH, 0);
-    // the great grape vat on a timber platform, with steps up to it
-    mesh_box(m, 0.22f, 0, 1.08f, 0.96f, 0.28f, 1.82f, color_vary(0x8a5a3a, seed + 3, 0.04f), 0xb07a4e);
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 3; i++) {
-        mesh_box(m, 0.08f, 0, 1.2f + 0.1f * i, 0.22f, 0.09f * (i + 1), 1.3f + 0.1f * i, 0xa06a42, 0xc08a5a);
-    }
-    mesh_set_detail(m, old);
-    {
-        float pr[] = { 0.33f, 0.36f, 0.34f, 0.31f };
-        float ph[] = { 0, 0.16f, 0.3f, 0.3f };
-        shape_lathe(m, 0.59f, 0.28f, 1.45f, pr, ph, 4, 14, 0x7a4a2c, 0);
-        disc(m, 0.59f, 1.45f, 0.31f, 0.31f, 0.3f, 12, 0x3a2418);
-        old = mesh_set_detail(m, 1);
-        float hr[] = { 0.355f, 0.355f };
-        float hh[] = { 0, 0.025f };
-        shape_lathe(m, 0.59f, 0.36f, 1.45f, hr, hh, 2, 14, 0x3a2a1e, 0);
-        shape_lathe(m, 0.59f, 0.48f, 1.45f, hr, hh, 2, 14, 0x3a2a1e, 0);
-        mesh_set_detail(m, old);
-    }
-    // the press: a tub with a lever and a screw post
-    barrel(m, 1.16f, 1.44f, 0.008f, 0.17f, 0.24f, 0x7a4a2c);
-    beam(m, v3(0.9f, 0.4f, 1.45f), v3(1.02f, 0.38f, 1.45f), 0.05f, 0.02f, 0x8a5a3a); // the spout of the vat
-    post(m, 1.16f, 1.44f, 0.24f, 0.46f, 0.025f, 0x6a4a30);
-    beam(m, v3(0.98f, 0.4f, 1.3f), v3(1.36f, 0.46f, 1.6f), 0.04f, 0.04f, 0xb08a5a);
-    // amphorae and baskets by the door
-    for (int i = 0; i < 3; i++) {
-        amphora(m, 1.62f + 0.11f * i, 0.92f + 0.05f * (i & 1), 0.008f, 0.2f, color_vary(0xc86a32, seed + 10 + i, 0.06f));
-    }
-    basket(m, 1.4f, 0.95f, 0.008f, 0.06f, 0.06f, 0x6a2a6a);
-}
-
-static void oil_workshop(mesh *m, unsigned int seed)
-{
-    mesh_flat(m, 0.01f, 0.01f, 1.99f, 1.99f, 0.008f, 0xd0c070);
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 8; i++) {
-        for (int j = 0; j < 8; j++) {
-            if ((i + j) & 1) {
-                mesh_flat(m, 0.03f + 0.245f * i, 0.03f + 0.245f * j, 0.25f + 0.245f * i, 0.25f + 0.245f * j, 0.01f,
-                    color_vary(0xb8a458, seed + (unsigned int) (i * 8 + j), 0.04f));
-            }
-        }
-    }
-    mesh_set_detail(m, old);
-    color_t pink = color_vary(0xe6c8c0, seed + 1, 0.03f), roof = color_vary(TERRACOTTA, seed + 2, 0.05f);
-    color_t dark = 0x9a8478;
-    // main block: an arcade below, a pink upper floor, ridge along x
-    const float hz0 = 0.06f, hz1 = 0.72f, floor_y = 0.56f, top = 1.12f;
-    mesh_box(m, 0.9f, 0, hz0, 1.9f, floor_y, hz0 + 0.1f, dark, dark);
-    mesh_box(m, 1.84f, 0, hz0, 1.9f, floor_y, hz1, dark, dark);
-    mesh_box(m, 0.9f, floor_y, hz0, 1.9f, top, hz1, pink, pink);
-    mesh_flat(m, 0.9f, hz0, 1.9f, hz1, floor_y - 0.005f, 0x3a3028);
-    for (int i = 0; i < 3; i++) {
-        post(m, 1.05f + 0.38f * i, hz1 - 0.03f, 0, floor_y, 0.025f, 0xece6dc);
-    }
-    shape_roof(m, 0.9f, hz0, 1.9f, hz1, top, 0.26f, SHAPE_ROOF_GABLE_X, 0.05f, roof, pink);
-    // west wing on posts, ridge along z with its gable to the south
-    const float wx0 = 0.3f, wx1 = 0.9f, wz1 = 1.12f;
-    mesh_box(m, wx0, 0, hz0, wx1, floor_y, hz0 + 0.1f, dark, dark);
-    mesh_box(m, wx0, 0, hz0, wx0 + 0.06f, floor_y, wz1, dark, dark);
-    mesh_box(m, wx0, floor_y, hz0, wx1, top, wz1, pink, pink);
-    mesh_flat(m, wx0, hz0, wx1, wz1, floor_y - 0.005f, 0x3a3028);
-    post(m, wx1 - 0.03f, wz1 - 0.03f, 0, floor_y, 0.025f, 0xece6dc);
-    post(m, wx1 - 0.03f, hz1 - 0.03f, 0, floor_y, 0.025f, 0xece6dc);
-    shape_roof(m, wx0, hz0, wx1, wz1, top, 0.26f, SHAPE_ROOF_GABLE_Z, 0.05f, roof, pink);
-    // the tiled pent roof over the arcade
-    lean_to(m, 0.9f, hz1, 1.84f, 0.98f, floor_y + 0.02f, floor_y - 0.1f, FACE_SOUTH, color_vary(0xd07040, seed + 3, 0.05f),
-        0xece6dc, 0);
-    window(m, 0.6f, wz1, 0.8f, 0.06f, 0.1f, FACE_SOUTH, 0);
-    window(m, 1.2f, hz1, 0.8f, 0.06f, 0.1f, FACE_SOUTH, 0);
-    window(m, 1.62f, hz1, 0.8f, 0.06f, 0.1f, FACE_SOUTH, 0);
-    window(m, 1.9f, 0.4f, 0.8f, 0.06f, 0.1f, FACE_EAST, 0);
-    window(m, 1.3f, hz0, 0.8f, 0.06f, 0.1f, FACE_NORTH, 0);
-    // oil jars with red bands under the arcade
-    for (int i = 0; i < 4; i++) {
-        float x = 1.0f + 0.2f * i, z = 0.5f + 0.08f * (i & 1);
-        jar(m, x, z, 0.01f, 0.24f, 0.08f, 0xe8e0d0);
-        old = mesh_set_detail(m, 1);
-        float hr[] = { 0.082f, 0.082f };
-        float hh[] = { 0, 0.03f };
-        shape_lathe(m, x, 0.13f, z, hr, hh, 2, 5, 0xc0302a, 0);
-        mesh_set_detail(m, old);
-    }
-    jar(m, 0.62f, 0.8f, 0.01f, 0.22f, 0.12f, 0xe0d4b8);
-    // the olive press on a stone platform: a basin, a crushing stone and a timber frame with a screw
-    mesh_box(m, 0.04f, 0, 1.28f, 0.6f, 0.08f, 1.96f, 0x8a8478, 0xa09a8e);
-    {
-        float pr[] = { 0.2f, 0.2f, 0.17f, 0.17f };
-        float ph[] = { 0, 0.2f, 0.2f, 0.16f };
-        shape_lathe(m, 0.3f, 0.08f, 1.62f, pr, ph, 4, 12, 0x9a968c, 0);
-        disc(m, 0.3f, 1.62f, 0.17f, 0.17f, 0.24f, 10, 0x6a6a30);
-    }
-    color_t wood = color_vary(0x6a4a30, seed + 4, 0.05f);
-    mesh_box(m, 0.1f, 0.08f, 1.36f, 0.18f, 0.82f, 1.44f, wood, wood);
-    mesh_box(m, 0.1f, 0.08f, 1.8f, 0.18f, 0.82f, 1.88f, wood, wood);
-    mesh_box(m, 0.06f, 0.74f, 1.34f, 0.22f, 0.84f, 1.9f, wood, color_scale(wood, 1.1f));
-    // a copper basin catching the oil
-    float br[] = { 0.09f, 0.16f, 0.18f, 0.16f, 0.13f };
-    float bh[] = { 0, 0.08f, 0.13f, 0.12f, 0.03f };
-    shape_lathe(m, 0.74f, 0.01f, 1.68f, br, bh, 5, 14, 0xb06a38, 2);
-    beam(m, v3(0.44f, 0.2f, 1.64f), v3(0.62f, 0.17f, 1.67f), 0.05f, 0.02f, 0x8a8478); // the lip of the press
-}
-
-static void weapons_workshop(mesh *m, unsigned int seed)
-{
-    shop_yard(m, 0xbca884, seed);
-    color_t wall = color_vary(SHOP_PLASTER, seed + 1, 0.03f), roof = color_vary(TERRACOTTA, seed + 2, 0.05f);
-    // the house: two storeys, ridge along z, a lower tiled roof over its front
-    block(m, 0.25f, 0.1f, 1.0f, 0.95f, 0, 0.78f, wall, roof, SHAPE_ROOF_GABLE_Z, 0.3f);
-    lean_to(m, 0.12f, 0.95f, 1.0f, 1.22f, 0.5f, 0.4f, FACE_SOUTH, color_vary(0xd07446, seed + 3, 0.05f), WOOD_DARK, 3);
-    entry(m, 0.45f, 0.95f, 0.13f, 0.3f, FACE_SOUTH, 0, 0x5a2a1e);
-    window(m, 0.75f, 0.95f, 0.62f, 0.06f, 0.1f, FACE_SOUTH, 0);
-    window(m, 0.25f, 0.5f, 0.55f, 0.06f, 0.1f, FACE_WEST, 0);
-    window(m, 0.6f, 0.1f, 0.55f, 0.06f, 0.1f, FACE_NORTH, 0);
-    // a lower block at the back
-    block(m, 1.0f, 0.1f, 1.5f, 0.6f, 0, 0.56f, wall, roof, SHAPE_ROOF_GABLE_X, 0.22f);
-    window(m, 1.25f, 0.6f, 0.36f, 0.06f, 0.1f, FACE_SOUTH, 0);
-    // the open shed on the east
-    mesh_box(m, 1.2f, 0, 0.6f, 1.94f, 0.52f, 0.66f, 0x3a2e26, 0x3a2e26);
-    mesh_box(m, 1.88f, 0, 0.6f, 1.94f, 0.52f, 1.16f, 0x5a4434, 0x5a4434);
-    lean_to(m, 1.16f, 0.56f, 1.98f, 1.2f, 0.58f, 0.42f, FACE_SOUTH, color_vary(0xc0603a, seed + 4, 0.05f), 0x6a4a30, 4);
-    crate(m, 1.45f, 0.82f, 0.008f, 0.08f, 0x8a6a42);
-    crate(m, 1.7f, 0.8f, 0.008f, 0.07f, 0x7a5a3a);
-    // spears with blue iron heads racked against the house
-    int old = mesh_set_detail(m, 1);
-    beam(m, v3(0.98f, 0.36f, 1.0f), v3(1.32f, 0.36f, 1.0f), 0.02f, 0.02f, WOOD_DARK);
-    for (int i = 0; i < 6; i++) {
-        float x = 1.0f + 0.06f * i;
-        vec3 foot = v3(x, 0, 1.1f), tip = v3(x, 0.62f, 0.99f);
-        beam(m, foot, tip, 0.014f, 0.014f, 0x8a6a44);
-        tube(m, tip, v3(x, 0.72f, 0.97f), 0.025f, 0.004f, 4, 0x7a9ac8, 0, 0);
-    }
-    mesh_set_detail(m, old);
-    // the forge: a stone hearth glowing with hot iron, a black cauldron, a water tub, a barrel
-    mesh_box(m, 0.98f, 0, 1.24f, 1.46f, 0.18f, 1.52f, 0xc8ccc4, 0xb0b4ac);
-    mesh_flat(m, 1.02f, 1.28f, 1.42f, 1.48f, 0.182f, 0xe88a2a);
-    old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 4; i++) {
-        gem(m, 1.08f + 0.1f * i, 0.2f, 1.33f + 0.08f * (i & 1), 0.03f, 0.02f, (i & 1) ? 0xffd060 : 0xf0a030);
-    }
-    mesh_set_detail(m, old);
-    {
-        float pr[] = { 0.09f, 0.13f, 0.12f };
-        float ph[] = { 0, 0.1f, 0.15f };
-        shape_lathe(m, 0.74f, 0.008f, 1.46f, pr, ph, 3, 10, 0x2a2826, 0);
-        disc(m, 0.74f, 1.46f, 0.11f, 0.11f, 0.15f, 10, 0xe8a030);
-    }
-    barrel(m, 1.62f, 1.32f, 0.008f, 0.1f, 0.1f, 0x6a4a30);
-    disc(m, 1.62f, 1.32f, 0.085f, 0.085f, 0.106f, 8, WATER);
-    barrel(m, 1.84f, 1.38f, 0.008f, 0.07f, 0.16f, 0x8a5a32);
-    // a pen of dark stone walls with iron ore on the west
-    shape_low_wall(m, 0.06f, 1.0f, 0.44f, 1.94f, 0, 0.16f, 0.04f, 0x4e4c48);
-    for (int i = 0; i < 4; i++) {
-        lump(m, 0.18f + 0.14f * (i & 1), 0.008f, 1.2f + 0.18f * i, 0.09f, 0.08f, 0.08f, 0x6a6660, seed + 40 + i);
-    }
-}
-
-static void furniture_workshop(mesh *m, unsigned int seed)
-{
-    shop_yard(m, 0xb8a080, seed);
-    int old = mesh_set_detail(m, 1);
-    mesh_flat(m, 0.55f, 0.5f, 1.3f, 1.15f, 0.011f, 0xe0d0b4); // sawdust
-    mesh_set_detail(m, old);
-    color_t wall = color_vary(0xe8dcb0, seed + 1, 0.03f), roof = color_vary(TERRACOTTA, seed + 2, 0.05f);
-    // the tall workshop at the back: clerestory windows and great doors
-    block(m, 0.1f, 0.04f, 1.0f, 0.46f, 0, 0.86f, wall, roof, SHAPE_ROOF_GABLE_X, 0.26f);
-    wbox(m, 0.55f, 0.46f, FACE_SOUTH, -0.44f, 0.44f, 0.64f, 0.67f, 0, 0.02f, 0x8a7a5a, 0x8a7a5a);
-    for (int i = 0; i < 6; i++) {
-        wquad(m, 0.18f + 0.14f * i, 0.46f, FACE_SOUTH, 0, 0.07f, 0.69f, 0.8f, 0.004f, 0x1e1a16);
-    }
-    wquad(m, 0.5f, 0.46f, FACE_SOUTH, -0.2f, 0.2f, 0.05f, 0.5f, 0.004f, 0x1e1812); // its doors open and close
-    wbox(m, 0.5f, 0.46f, FACE_SOUTH, -0.23f, 0.23f, 0.5f, 0.54f, 0, 0.02f, 0x8a7a5a, 0x8a7a5a);
-    // a lower annex to its east
-    block(m, 1.0f, 0.06f, 1.5f, 0.56f, 0, 0.5f, wall, roof, SHAPE_ROOF_GABLE_X, 0.2f);
-    window(m, 1.25f, 0.56f, 0.3f, 0.06f, 0.1f, FACE_SOUTH, 0);
-    // the shed on the west with its barn doors to the east
-    block(m, 0.04f, 0.88f, 0.46f, 1.86f, 0, 0.42f, wall, roof, SHAPE_ROOF_GABLE_Z, 0.22f);
-    wquad(m, 0.46f, 1.4f, FACE_EAST, -0.3f, 0.3f, 0.05f, 0.38f, 0.004f, 0x7a3e22);
-    old = mesh_set_detail(m, 1);
-    wquad(m, 0.46f, 1.4f, FACE_EAST, -0.004f, 0.004f, 0.05f, 0.38f, 0.008f, 0x3a2414);
-    mesh_set_detail(m, old);
-    window(m, 0.25f, 1.86f, 0.26f, 0.06f, 0.09f, FACE_SOUTH, 0);
-    // timber on a trestle, a barrel, finished pieces
-    for (int s = 0; s < 2; s++) {
-        float z = 0.62f + 0.4f * s;
-        beam(m, v3(1.42f, 0, z), v3(1.52f, 0.2f, z), 0.025f, 0.025f, WOOD_DARK);
-        beam(m, v3(1.62f, 0, z), v3(1.52f, 0.2f, z), 0.025f, 0.025f, WOOD_DARK);
-    }
-    for (int i = 0; i < 4; i++) {
-        float y = 0.21f + 0.025f * i;
-        mesh_box(m, 1.34f + 0.05f * i, y, 0.5f, 1.48f + 0.05f * i, y + 0.02f, 1.16f, 0xc89a62, 0xe0b880);
-    }
-    beam(m, v3(1.2f, 0, 1.2f), v3(1.42f, 0.34f, 1.0f), 0.08f, 0.02f, 0xe0b880);
-    beam(m, v3(1.75f, 0, 1.25f), v3(1.6f, 0.3f, 1.0f), 0.08f, 0.02f, 0xc89a62);
-    barrel(m, 0.5f, 0.6f, 0.008f, 0.07f, 0.15f, 0x8a5430);
-    mesh_box(m, 0.72f, 0, 1.4f, 0.92f, 0.16f, 1.52f, 0x8a5a32, 0xa06a3e); // a chest
-}
-
-static void pottery_workshop(mesh *m, unsigned int seed)
-{
-    shop_yard(m, 0xccb48c, seed);
-    color_t wall = color_vary(0xe0d0b0, seed + 1, 0.03f), roof = color_vary(TERRACOTTA, seed + 2, 0.05f);
-    // the house on the south-west
-    block(m, 0.06f, 1.1f, 1.0f, 1.9f, 0, 0.52f, wall, roof, SHAPE_ROOF_GABLE_X, 0.28f);
-    entry(m, 0.72f, 1.9f, 0.13f, 0.28f, FACE_SOUTH, 0, 0x5a3a24);
-    window(m, 0.3f, 1.9f, 0.3f, 0.06f, 0.09f, FACE_SOUTH, 0x9a3a2a);
-    window(m, 1.0f, 1.5f, 0.3f, 0.06f, 0.09f, FACE_EAST, 0x9a3a2a);
-    window(m, 0.5f, 1.1f, 0.3f, 0.06f, 0.09f, FACE_NORTH, 0);
-    mesh_blob(m, 0.04f, 0.1f, 1.3f, 0.06f, 0.12f, 0.1f, 0x2e6a26);
-    mesh_blob(m, 0.04f, 0.08f, 1.7f, 0.06f, 0.1f, 0.1f, 0x3a7a2e);
-    // the beehive kiln with its chimney and glowing mouth
-    {
-        color_t kiln = color_vary(0xa8a878, seed + 3, 0.04f);
-        float pr[] = { 0.26f, 0.26f, 0.22f, 0.12f, 0.08f, 0.08f };
-        float ph[] = { 0, 0.22f, 0.4f, 0.56f, 0.62f, 0.98f };
-        shape_lathe(m, 0.72f, 0.008f, 0.32f, pr, ph, 6, 10, kiln, color_scale(kiln, 0.6f));
-        arch_opening(m, 0.72f, 0.58f, FACE_SOUTH, 0.03f, 0.2f, 0.22f, 0xf0a030);
-        mesh_box(m, 0.62f, 0, 0.56f, 0.82f, 0.03f, 0.66f, 0x8a8a68, 0x9a9a78);
-        beam(m, v3(0.45f, 0, 0.66f), v3(0.5f, 0.3f, 0.6f), 0.06f, 0.015f, 0xd0a060); // a peel
-    }
-    // pots on stands, white with red bands, drying
-    static const float SX[2] = { 0.5f, 1.3f }, SZ[2] = { 0.9f, 0.36f }, SH[2] = { 0.3f, 0.42f };
-    for (int s = 0; s < 2; s++) {
-        color_t wood = 0x5a4030;
-        for (int k = 0; k < 4; k++) {
-            post(m, SX[s] + ((k & 1) ? 0.1f : -0.1f), SZ[s] + ((k & 2) ? 0.1f : -0.1f), 0, SH[s], 0.015f, wood);
-        }
-        mesh_box(m, SX[s] - 0.13f, SH[s], SZ[s] - 0.13f, SX[s] + 0.13f, SH[s] + 0.03f, SZ[s] + 0.13f, wood, 0x7a5a40);
-        for (int i = 0; !s && i < 2; i++) {
-            float x = SX[s] + (i ? 0.05f : -0.05f), z = SZ[s] + (i ? -0.04f : 0.04f);
-            jar(m, x, z, SH[s] + 0.03f, 0.16f, 0.07f, 0xe8e4e0);
-            float hr[] = { 0.072f, 0.072f };
-            float hh[] = { 0, 0.03f };
-            shape_lathe(m, x, SH[s] + 0.1f, z, hr, hh, 2, 6, 0xc0302a, 0);
-        }
-    }
-    // a wall closing the yard at the back
-    mesh_box(m, 1.1f, 0, 0.04f, 1.96f, 0.4f, 0.1f, wall, 0xe8a070);
-    mesh_box(m, 1.9f, 0, 0.04f, 1.96f, 0.4f, 0.96f, wall, 0xe8a070);
-    // a low rack of tiles drying across the yard, and pots
-    mesh_box(m, 0.98f, 0, 1.06f, 1.86f, 0.1f, 1.16f, 0x3a4630, 0x4a5a3a);
-    mesh_box(m, 1.2f, 0, 1.0f, 1.34f, 0.16f, 1.2f, 0x6a7a4a, 0x7a8a5a);
-    jar(m, 1.62f, 0.86f, 0.008f, 0.14f, 0.08f, 0x8a4a2a);
-    jar(m, 1.74f, 0.94f, 0.008f, 0.12f, 0.07f, 0x9a5a32);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Market, granary, warehouse
 
@@ -2408,11 +2109,11 @@ int models_industry(mesh *out, const building *b)
         case BUILDING_IRON_MINE: iron_mine(out, seed); return MODEL_FIXED;
         case BUILDING_TIMBER_YARD: timber_yard(out, seed); return MODEL_FIXED;
         case BUILDING_CLAY_PIT: clay_pit(out, seed); return MODEL_FIXED;
-        case BUILDING_WINE_WORKSHOP: wine_workshop(out, seed); return MODEL_FIXED;
-        case BUILDING_OIL_WORKSHOP: oil_workshop(out, seed); return MODEL_FIXED;
-        case BUILDING_WEAPONS_WORKSHOP: weapons_workshop(out, seed); return MODEL_FIXED;
-        case BUILDING_FURNITURE_WORKSHOP: furniture_workshop(out, seed); return MODEL_FIXED;
-        case BUILDING_POTTERY_WORKSHOP: pottery_workshop(out, seed); return MODEL_FIXED;
+        case BUILDING_WINE_WORKSHOP: models_wine_workshop(out, seed); return MODEL_FIXED;
+        case BUILDING_OIL_WORKSHOP: models_oil_workshop(out, seed); return MODEL_FIXED;
+        case BUILDING_WEAPONS_WORKSHOP: models_weapons_workshop(out, seed); return MODEL_FIXED;
+        case BUILDING_FURNITURE_WORKSHOP: models_furniture_workshop(out, seed); return MODEL_FIXED;
+        case BUILDING_POTTERY_WORKSHOP: models_pottery_workshop(out, seed); return MODEL_FIXED;
         default:
             return -1;
     }
@@ -2422,7 +2123,7 @@ int models_industry(mesh *out, const building *b)
 // Moving parts, as in the game's animations
 
 /** The raw material that waits in the yard of a workshop, at its front corner */
-static void raw_material(mesh *m, int resource, unsigned int seed)
+void models_raw_material(mesh *m, int resource, unsigned int seed)
 {
     const float x = 1.66f, z = 1.68f, y = 0.01f;
     switch (resource) {
@@ -2552,198 +2253,6 @@ static void timber_yard_moving(mesh *m, float t)
         gem(m, x + 0.05f * (rnd(3u, i) - 0.5f), 0.19f * (1 - f * f) + 0.01f, z + 0.1f * (rnd(5u, i) - 0.5f), 0.007f, 0.006f, 0xe8cc98);
     }
     mesh_set_detail(m, old);
-}
-
-static void wine_workshop_moving(mesh *m, int state, float t)
-{
-    if (state & 2) {
-        raw_material(m, RESOURCE_VINES, 5u);
-    }
-    if (!(state & MODEL_WORKING)) {
-        return;
-    }
-    // stage 0-2: the vat is filled with grapes; 3-7: the must bubbles; 8-11: it is drained into the tub
-    const int stage = (state >> 2) & 15;
-    const float vx = 0.59f, vz = 1.45f;
-    float full = stage < 3 ? (stage + 1) / 3.0f : (stage < 8 ? 1 : 1 - (stage - 7) / 4.0f);
-    float level = 0.31f + 0.23f * full;
-    disc(m, vx, vz, 0.315f, 0.315f, level, 16, 0x7a2458);
-    int old = mesh_set_detail(m, 1);
-    if (stage < 3) {
-        for (int i = 0; i < 26; i++) {
-            float a = 2 * PI_F * rnd(30u, i), r = 0.27f * sqrtf(rnd(50u, i));
-            gem(m, vx + cosf(a) * r, level + 0.012f, vz + sinf(a) * r, 0.04f, 0.028f, (i & 1) ? 0x8a3a8a : 0x5a1e5a);
-        }
-    } else {
-        for (int i = 0; i < 18; i++) {
-            float f = t + rnd(61u, i);
-            f -= floorf(f);
-            float a = 2 * PI_F * rnd(62u, i), r = 0.26f * sqrtf(rnd(63u, i)), b = 0.035f * sinf(PI_F * f);
-            mesh_blob(m, vx + cosf(a) * r, level + b * 0.3f, vz + sinf(a) * r, b, b * 0.8f, b, (i % 3) ? 0xa8487a : 0xe0a8c0);
-        }
-    }
-    if (stage >= 3 && stage < 8) {
-        for (int i = 0; i < 6; i++) {
-            // flies
-            float a = 2 * PI_F * ((i & 1 ? t : -t) + i / 6.0f), r = 0.12f + 0.03f * i;
-            gem(m, vx + cosf(a) * r, level + 0.14f + 0.05f * sinf(3 * a + i), vz + sinf(a) * r, 0.009f, 0.007f, 0x1a1614);
-        }
-    }
-    mesh_set_detail(m, old);
-    float tub = stage < 8 ? 0 : (stage - 7) / 4.0f;
-    if (stage >= 8) {
-        // red wine from the spout
-        const vec3 jet[4] = { v3(1.0f, 0.395f, 1.45f), v3(1.05f, 0.38f, 1.45f), v3(1.085f, 0.3f, 1.45f), v3(1.1f, 0.06f, 1.45f) };
-        const float w = 0.013f + 0.003f * sinf(2 * PI_F * t), jr[4] = { w, w, w, w * 1.2f };
-        person_tube(m, jet, jr, 4, 6, 0x9a1c3a);
-    }
-    disc(m, 1.16f, 1.44f, 0.15f, 0.15f, 0.06f + 0.17f * tub, 12, tub > 0 ? 0x8a1a34 : 0x3a2418);
-}
-
-static void oil_workshop_moving(mesh *m, int state, float t)
-{
-    if (state & 2) {
-        raw_material(m, RESOURCE_OLIVES, 7u);
-    }
-    // the screw turns down on the olives and up again
-    const float x = 0.3f, z = 1.62f;
-    float down = models_swing(t), turn = down * 2 * PI_F * 1.5f, y = 0.44f - 0.14f * down;
-    if (!(state & MODEL_WORKING)) {
-        down = 0;
-        turn = 0.4f;
-        y = 0.44f;
-    }
-    int first = m->count;
-    post(m, x, z, y, 0.98f - 0.14f * down, 0.032f, 0x8a6a48);
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 28; i++) {
-        // the thread of the screw
-        float a = 2 * PI_F * i / 8, a1 = 2 * PI_F * (i + 1) / 8, b = y + 0.12f + 0.013f * i;
-        beam(m, v3(x + 0.036f * cosf(a), b, z + 0.036f * sinf(a)), v3(x + 0.036f * cosf(a1), b + 0.013f, z + 0.036f * sinf(a1)), 0.012f, 0.008f, 0x5a3e28);
-    }
-    mesh_set_detail(m, old);
-    for (int i = 0; i < 2; i++) {
-        vec3 d = i ? v3(0.25f, 0, 0) : v3(0, 0, 0.25f);
-        vec3 c = v3(x, y + 0.08f, z);
-        beam(m, v3_sub(c, d), v3_add(c, d), 0.03f, 0.03f, 0xe0c040);
-    }
-    mesh_rotate(m, first, turn, x, z);
-    // the press board
-    float pr[] = { 0.155f, 0.155f };
-    float ph[] = { 0, 0.03f };
-    shape_lathe(m, x, y - 0.03f, z, pr, ph, 2, 12, 0x7a5434, 3);
-    if (!(state & MODEL_WORKING)) {
-        return;
-    }
-    const float w = 0.006f + 0.01f * down;
-    const vec3 jet[3] = { v3(0.62f, 0.185f, 1.67f), v3(0.67f, 0.17f, 1.675f), v3(0.69f, 0.05f, 1.68f) };
-    const float jr[3] = { w, w, w };
-    person_tube(m, jet, jr, 3, 6, 0xd8b830);
-    // the basin fills, then it is emptied while the screw goes up for the last time
-    float full = t < 0.92f ? t / 0.92f : 1 - (t - 0.92f) / 0.08f;
-    disc(m, 0.74f, 1.68f, 0.13f + 0.03f * full, 0.13f + 0.03f * full, 0.05f + 0.075f * full, 14, 0xc8a828);
-}
-
-static void weapons_workshop_moving(mesh *m, int state, float t)
-{
-    if (state & 2) {
-        raw_material(m, RESOURCE_IRON, 9u);
-    }
-    if (!(state & MODEL_WORKING)) {
-        return;
-    }
-    // the fire of the forge
-    models_flames(m, 1.14f, 0.18f, 1.38f, 0.09f, 0.26f, t);
-    models_flames(m, 1.32f, 0.18f, 1.37f, 0.07f, 0.19f, t + 0.4f);
-}
-
-static void furniture_workshop_moving(mesh *m, int state, float t)
-{
-    if (state & 2) {
-        raw_material(m, RESOURCE_TIMBER, 11u);
-    }
-    const int working = state & MODEL_WORKING;
-    // the great doors open, the finished piece shows, they close
-    float open = working ? models_ease(t, 0.5f, 0.62f) - models_ease(t, 0.88f, 1.0f) : 0;
-    const float dx = 0.5f, dz = 0.468f;
-    for (int k = -1; k <= 1; k += 2) {
-        int first = m->count;
-        float x0 = k > 0 ? dx : dx - 0.2f;
-        mesh_box(m, x0, 0.05f, dz, x0 + 0.2f, 0.5f, dz + 0.016f, 0x8a4626, 0x8a4626);
-        int old = mesh_set_detail(m, 1);
-        for (int i = 0; i < 2; i++) {
-            mesh_box(m, x0 + 0.01f, 0.13f + 0.24f * i, dz + 0.016f, x0 + 0.19f, 0.16f + 0.24f * i, dz + 0.024f, 0x4a2a18, 0x5a3420);
-        }
-        for (int i = 1; i < 5; i++) {
-            mesh_box(m, x0 + 0.04f * i - 0.002f, 0.05f, dz + 0.016f, x0 + 0.04f * i + 0.002f, 0.5f, dz + 0.018f, 0x5a2c18, 0x5a2c18);
-        }
-        mesh_set_detail(m, old);
-        // hinged at the jamb, swinging outwards
-        mesh_rotate(m, first, -k * open * 1.9f, dx + k * 0.2f, dz);
-    }
-    if (!working) {
-        return;
-    }
-    if (open > 0.02f) {
-        // a table with a chair on it comes to the doorway
-        float out = models_ease(t, 0.58f, 0.7f) - models_ease(t, 0.8f, 0.9f);
-        float z = dz - 0.06f + 0.17f * out;
-        color_t w = 0xa8622e;
-        mesh_box(m, dx - 0.13f, 0.15f, z - 0.07f, dx + 0.13f, 0.175f, z + 0.07f, w, 0xc07a3c);
-        for (int i = 0; i < 4; i++) {
-            post(m, dx + ((i & 1) ? 0.11f : -0.11f), z + ((i & 2) ? 0.05f : -0.05f), 0.01f, 0.15f, 0.012f, w);
-        }
-        mesh_box(m, dx - 0.05f, 0.24f, z - 0.04f, dx + 0.05f, 0.255f, z + 0.04f, w, 0xd08a48);
-        mesh_box(m, dx - 0.05f, 0.255f, z - 0.045f, dx + 0.05f, 0.4f, z - 0.03f, w, w);
-        for (int i = 0; i < 4; i++) {
-            post(m, dx + ((i & 1) ? 0.04f : -0.04f), z + ((i & 2) ? 0.03f : -0.03f), 0.175f, 0.24f, 0.008f, w);
-        }
-    }
-    // the bow saw on the boards of the trestle
-    float s = t < 0.56f ? 0.07f * sinf(2 * PI_F * t / 0.14f) : 0;
-    const float y = 0.31f - (t < 0.56f ? 0.05f * t / 0.56f : 0.05f * (1 - models_ease(t, 0.7f, 0.95f))), z = 0.86f, x = 1.53f + s;
-    beam(m, v3(x - 0.17f, y, z), v3(x + 0.17f, y, z), 0.008f, 0.03f, 0xd0d4d8);
-    beam(m, v3(x - 0.17f, y - 0.02f, z), v3(x - 0.19f, y + 0.2f, z), 0.02f, 0.02f, 0xa8622e);
-    beam(m, v3(x + 0.17f, y - 0.02f, z), v3(x + 0.19f, y + 0.2f, z), 0.02f, 0.02f, 0xa8622e);
-    beam(m, v3(x - 0.18f, y + 0.1f, z), v3(x + 0.18f, y + 0.1f, z), 0.018f, 0.018f, 0xc07a3c);
-    beam(m, v3(x - 0.19f, y + 0.19f, z), v3(x + 0.19f, y + 0.19f, z), 0.008f, 0.008f, 0xe0d4b0);
-}
-
-static void pottery_workshop_moving(mesh *m, int state, float t)
-{
-    if (state & 2) {
-        raw_material(m, RESOURCE_CLAY, 13u);
-    }
-    // a painted pot on the wheel
-    const float x = 1.3f, z = 0.36f, y = 0.45f;
-    static const float R[7] = { 0.065f, 0.105f, 0.125f, 0.115f, 0.08f, 0.07f, 0.115f };
-    static const float Y[7] = { 0, 0.05f, 0.11f, 0.17f, 0.22f, 0.26f, 0.32f };
-    float dr[] = { 0.13f, 0.13f };
-    float dh[] = { 0, 0.02f };
-    shape_lathe(m, x, y, z, dr, dh, 2, 16, 0x6a5a4a, 3);
-    int working = state & MODEL_WORKING, first = m->count;
-    const int n = 16;
-    for (int k = 0; k < 6; k++) {
-        for (int i = 0; i < n; i++) {
-            float a0 = 2 * PI_F * i / n, a1 = 2 * PI_F * (i + 1) / n;
-            // zigzags in red and blue on white
-            color_t c = k == 1 || k == 3 ? (i % 4 ? 0xc0302a : 0xf0ece4) : (k == 2 && (i & 3) < 2 ? 0x2a50b0 : (k == 4 && (i & 1) ? 0x4a78d0 : 0xf6f4f0));
-            vec3 p00 = v3(x + R[k] * cosf(a0), y + 0.02f + Y[k], z + R[k] * sinf(a0));
-            vec3 p01 = v3(x + R[k] * cosf(a1), y + 0.02f + Y[k], z + R[k] * sinf(a1));
-            vec3 p10 = v3(x + R[k + 1] * cosf(a0), y + 0.02f + Y[k + 1], z + R[k + 1] * sinf(a0));
-            vec3 p11 = v3(x + R[k + 1] * cosf(a1), y + 0.02f + Y[k + 1], z + R[k + 1] * sinf(a1));
-            float dy = (R[k] - R[k + 1]) / (Y[k + 1] - Y[k]);
-            vec3 n0 = v3_normalize(v3(cosf(a0), dy, sinf(a0))), n1 = v3_normalize(v3(cosf(a1), dy, sinf(a1)));
-            mesh_quad_smooth(m, p00, p01, p11, p10, n0, n1, n1, n0, c);
-        }
-    }
-    mesh_rotate(m, first, working ? 2 * PI_F * t : 0, x, z);
-    disc(m, x, z, 0.1f, 0.1f, y + 0.325f, 12, 0xd8d0c8);
-    disc(m, x, z, 0.06f, 0.06f, y + 0.327f, 12, 0x3a2a22);
-    if (working) {
-        // the fire in the mouth of the kiln
-        models_flames(m, 0.72f, 0.035f, 0.6f, 0.07f, 0.2f, t);
-    }
 }
 
 static void market_moving(mesh *m, int state, float t)
@@ -2896,11 +2405,11 @@ void models_industry_moving(mesh *out, const building *b, int state, float t)
         case BUILDING_IRON_MINE: if (state & MODEL_WORKING) iron_mine_moving(out, t); break;
         case BUILDING_CLAY_PIT: if (state & MODEL_WORKING) clay_pit_moving(out, t); break;
         case BUILDING_TIMBER_YARD: if (state & MODEL_WORKING) timber_yard_moving(out, t); break;
-        case BUILDING_WINE_WORKSHOP: wine_workshop_moving(out, state, t); break;
-        case BUILDING_OIL_WORKSHOP: oil_workshop_moving(out, state, t); break;
-        case BUILDING_WEAPONS_WORKSHOP: weapons_workshop_moving(out, state, t); break;
-        case BUILDING_FURNITURE_WORKSHOP: furniture_workshop_moving(out, state, t); break;
-        case BUILDING_POTTERY_WORKSHOP: pottery_workshop_moving(out, state, t); break;
+        case BUILDING_WINE_WORKSHOP: models_wine_workshop_moving(out, state, t); break;
+        case BUILDING_OIL_WORKSHOP: models_oil_workshop_moving(out, state, t); break;
+        case BUILDING_WEAPONS_WORKSHOP: models_weapons_workshop_moving(out, state, t); break;
+        case BUILDING_FURNITURE_WORKSHOP: models_furniture_workshop_moving(out, state, t); break;
+        case BUILDING_POTTERY_WORKSHOP: models_pottery_workshop_moving(out, state, t); break;
         case BUILDING_MARKET: market_moving(out, state, t); break;
         case BUILDING_GRANARY: granary_moving(out, state, t); break;
         case BUILDING_WAREHOUSE: warehouse_moving(out, state, t); break;

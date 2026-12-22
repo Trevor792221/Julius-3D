@@ -2682,6 +2682,13 @@ static int tile_lights(int x, int y, int festive, scene3d_light *out, int count,
             count = add_light(out, count, max, cx[k], ground + foot + BRAZIER_HEIGHT, cz[k], 1.4f + 0.3f * s,
                 1.0f, 0.52f, 0.18f, SCENE3D_LIGHT_BRAZIER);
         }
+    } else {
+        // the forge and the kiln, while there is work
+        vec3 at;
+        model_motion motion;
+        if (models_workshop_fire(b, &at) && model_building_motion(b, &motion) && (motion.state & MODEL_WORKING)) {
+            count = add_light(out, count, max, x + at.x, ground + at.y, y + at.z, 1.7f, 1.0f, 0.5f, 0.16f, SCENE3D_LIGHT_BOWL);
+        }
     }
     return count;
 }

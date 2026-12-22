@@ -71,6 +71,34 @@ static void whalf_disc(mesh *m, float x, float z, int face, float s, float y, fl
 }
 
 /** Square-section beam from a to b */
+void decor_board(mesh *m, vec3 a, vec3 b, float w, float h, color_t c)
+{
+    vec3 d = v3_sub(b, a);
+    float len = v3_length(d);
+    if (len < 1e-5f) {
+        return;
+    }
+    d = v3_scale(d, 1.0f / len);
+    vec3 ref = fabsf(d.y) > 0.9f ? v3(1, 0, 0) : v3(0, 1, 0);
+    vec3 s = v3_scale(v3_normalize(v3_cross(d, ref)), w / 2);
+    vec3 u = v3_scale(v3_normalize(v3_cross(s, d)), h / 2);
+    vec3 p[8];
+    for (int e = 0; e < 2; e++) {
+        vec3 c0 = e ? b : a;
+        p[e * 4 + 0] = v3_sub(v3_sub(c0, s), u);
+        p[e * 4 + 1] = v3_sub(v3_add(c0, s), u);
+        p[e * 4 + 2] = v3_add(v3_add(c0, s), u);
+        p[e * 4 + 3] = v3_add(v3_sub(c0, s), u);
+    }
+    vec3 mid = v3_lerp(a, b, 0.5f);
+    for (int i = 0; i < 4; i++) {
+        int j = (i + 1) & 3;
+        mesh_quad_out(m, p[i], p[j], p[4 + j], p[4 + i], mid, c);
+    }
+    mesh_quad_out(m, p[0], p[1], p[2], p[3], mid, c);
+    mesh_quad_out(m, p[4], p[5], p[6], p[7], mid, c);
+}
+
 void decor_beam(mesh *m, vec3 a, vec3 b, float w, color_t c)
 {
     vec3 d = v3_normalize(v3_sub(b, a));

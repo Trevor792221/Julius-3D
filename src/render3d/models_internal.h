@@ -126,6 +126,20 @@ void models_villa(mesh *m, int level, int picture, unsigned int seed);
 /** Palaces (models_villas.c): house level 16 to 19 */
 void models_palace(mesh *m, int level, int picture, unsigned int seed);
 
+// The workshops, in models_workshops.c
+void models_wine_workshop(mesh *m, unsigned int seed);
+void models_oil_workshop(mesh *m, unsigned int seed);
+void models_weapons_workshop(mesh *m, unsigned int seed);
+void models_furniture_workshop(mesh *m, unsigned int seed);
+void models_pottery_workshop(mesh *m, unsigned int seed);
+void models_wine_workshop_moving(mesh *m, int state, float t);
+void models_oil_workshop_moving(mesh *m, int state, float t);
+void models_weapons_workshop_moving(mesh *m, int state, float t);
+void models_furniture_workshop_moving(mesh *m, int state, float t);
+void models_pottery_workshop_moving(mesh *m, int state, float t);
+/** The raw material that waits in the yard of a workshop, at its front corner */
+void models_raw_material(mesh *m, int resource, unsigned int seed);
+
 /** Builders of the moving parts of each group, see model_building_moving() */
 void models_religion_moving(mesh *out, const building *b, int state, float t);
 void models_entertainment_moving(mesh *out, const building *b, int state, float t);
@@ -193,5 +207,7 @@ void decor_sundial(mesh *m, float x, float z, float y, float r, color_t marble);
 void decor_potted_plant(mesh *m, float x, float z, float y, float s, unsigned int seed);
 /** Square-section beam from a to b, w half its width */
 void decor_beam(mesh *m, vec3 a, vec3 b, float w, color_t c);
+/** Board from a to b, w wide and h thick */
+void decor_board(mesh *m, vec3 a, vec3 b, float w, float h, color_t c);
 
 #endif // RENDER3D_MODELS_INTERNAL_H
