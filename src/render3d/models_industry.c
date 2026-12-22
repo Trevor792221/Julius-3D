@@ -1246,55 +1246,181 @@ static void timber_yard(mesh *m, unsigned int seed)
     sack(m, 0.36f, 1.52f, 0.008f, 0.08f, 0xdcd8d0);
 }
 
-static void clay_pit(mesh *m, unsigned int seed)
+// The clay pit: where its floor is, and the crane that lifts the clay (the bucket is a moving part)
+#define CLAY_DEPTH 0.36f
+#define CRANE_X 1.05f
+#define CRANE_Y 0.94f
+#define CRANE_Z 1.4f
+
+/** Cut block of clay or stone, turned by `angle` round its middle */
+static void clay_block(mesh *m, float x, float y, float z, float hx, float h, float hz, float angle, color_t c)
 {
-    const float px0 = 0.4f, pz0 = 0.32f, px1 = 1.78f, pz1 = 1.8f, depth = 0.4f;
-    ground_around(m, px0, pz0, px1, pz1, 0.006f, 0xc4b064, seed);
-    int old = mesh_set_detail(m, 1);
-    mesh_flat(m, 0, 1.9f, 2, 2, 0.008f, 0x8a9a48);
-    mesh_flat(m, 1.9f, 0, 2, 1.9f, 0.008f, 0x8a9a48);
-    mesh_set_detail(m, old);
-    // dark earth walls; on the east side a slope of wet pink clay comes up to the rim
-    const float ramp = 1.18f;
-    float y = 0.006f;
-    pit_wall(m, v3(px0, y, pz0), v3(ramp, y, pz0), -depth, v3(0, 0, 1), 0x5a4636, 0x7a5e48, seed + 1);
-    pit_wall(m, v3(px0, y, pz0), v3(px0, y, pz1), -depth, v3(1, 0, 0), 0x524032, 0x7a5e48, seed + 2);
-    pit_wall(m, v3(px0, y, pz1), v3(ramp, y, pz1), -depth, v3(0, 0, -1), 0x4a3a2e, 0x6a5240, seed + 3);
-    mesh_flat(m, px0, pz0, ramp, pz1, -depth, 0xb06a60);
-    color_t clay = color_vary(0xc87870, seed + 4, 0.04f);
-    vec3 below = v3((ramp + px1) / 2, -1, (pz0 + pz1) / 2);
-    mesh_quad_out(m, v3(ramp, -depth, pz0), v3(px1, y, pz0), v3(px1, y, pz1), v3(ramp, -depth, pz1), below, clay);
-    // the sides of the slope
-    mesh_tri_out(m, v3(ramp, -depth, pz0), v3(px1, y, pz0), v3(ramp, y, pz0), v3(1.4f, -0.2f, pz0 - 1), 0x5a4636);
-    mesh_tri_out(m, v3(ramp, -depth, pz1), v3(px1, y, pz1), v3(ramp, y, pz1), v3(1.4f, -0.2f, pz1 + 1), 0x4a3a2e);
-    old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 12; i++) {
-        float t = rnd(seed, 10 + i), z = pz0 + 0.1f + (pz1 - pz0 - 0.2f) * rnd(seed, 30 + i);
-        float x = ramp + (px1 - ramp) * t, yy = -depth + (y + depth) * t + 0.004f;
-        disc(m, x, z, 0.05f, 0.035f, yy, 5, (i & 1) ? 0xa85a52 : 0xe0a090);
-    }
-    mesh_set_detail(m, old);
-    // stacks of pink clay blocks on the floor
-    static const float KX[4] = { 1.0f, 1.15f, 0.9f, 0.62f }, KZ[4] = { 1.05f, 1.35f, 1.5f, 1.25f };
-    for (int k = 0; k < 4; k++) {
-        int layers = 2 + (int) ((hash(seed + 60 + k) >> 3) % 3);
-        for (int l = 0; l < layers; l++) {
-            for (int i = 0; i < 2; i++) {
-                float bx = KX[k] + (i ? 0.06f : -0.06f), by = -depth + l * 0.06f;
-                color_t c = ((l + i + k) % 3) == 0 ? 0xecc4b4 : color_vary(0xd07a70, seed + k * 9 + l * 2 + i, 0.06f);
-                mesh_box_c(m, bx, KZ[k], 0.055f, 0.07f, by, by + 0.055f, color_scale(c, 0.88f), c);
+    int first = m->count;
+    mesh_box_c(m, x, z, hx, hz, y, y + h, color_scale(c, 0.9f), c);
+    mesh_rotate(m, first, angle, x, z);
+}
+
+/** Heap of blocks in rows, alternately red and white, a row shorter on each layer */
+static void clay_heap(mesh *m, float x, float z, float y, int across, int deep, int layers, float angle, unsigned int seed)
+{
+    const float w = 0.105f, d = 0.085f, h = 0.062f;
+    float ca = cosf(angle), sa = sinf(angle);
+    for (int l = 0; l < layers; l++) {
+        int nx = across - l, nz = deep - (l + 1) / 2;
+        for (int i = 0; i < nx; i++) {
+            for (int k = 0; k < nz; k++) {
+                unsigned int id = (unsigned int) (l * 37 + i * 7 + k * 3);
+                float u = (i - (nx - 1) / 2.0f) * w + 0.012f * (rnd(seed, id) - 0.5f), v = (k - (nz - 1) / 2.0f) * d + 0.012f * (rnd(seed + 1, id) - 0.5f);
+                color_t c = (i + k + l) % 2 ? color_vary(0xf0dcc8, seed + id, 0.05f) : color_vary(0xe07870, seed + id, 0.07f);
+                clay_block(m, x + u * ca - v * sa, y + l * h, z + u * sa + v * ca, w * 0.46f, h * 0.94f, d * 0.45f,
+                    angle + 0.16f * (rnd(seed + 2, id) - 0.5f), PATTERN_COLOR(PATTERN_ROCK, c));
             }
         }
     }
-    // the well sweep: an upright pole and a long arm with a bucket
-    post(m, 1.06f, 1.4f, -depth, 0.8f, 0.022f, 0xd8c8b0);
-    beam(m, v3(0.5f, 0.32f, 1.72f), v3(1.3f, 0.92f, 1.26f), 0.03f, 0.03f, 0xc8b490);
-    mesh_box_c(m, 0.5f, 1.72f, 0.05f, 0.05f, 0.24f, 0.34f, 0x8a7a66, 0x9a8a76);
-    // blocks waiting on the north rim
-    mesh_box_c(m, 0.28f, 0.16f, 0.07f, 0.06f, 0, 0.07f, 0xb85a52, 0xd07068);
-    mesh_box_c(m, 0.42f, 0.12f, 0.06f, 0.07f, 0, 0.07f, 0xc86a60, 0xe08078);
-    mesh_box_c(m, 0.34f, 0.15f, 0.05f, 0.05f, 0.07f, 0.13f, 0xb85a52, 0xd07068);
-    lump(m, 0.36f, 0, 0.26f, 0.05f, 0.05f, 0.04f, 0x8a9a9a, seed + 5);
+}
+
+/**
+ * Clay pit as the game draws it: a ragged round hole in sandy ground, dark steep earth in the west and a long slope of
+ * red clay in the east; heaps of cut blocks, red and white, on the floor and a few on the grass; a crane made of a
+ * pole and a long arm with a stone as its counterweight.
+ */
+static void clay_pit(mesh *m, unsigned int seed)
+{
+    enum { AROUND = 64, RINGS = 17, HOLE = 9, POINTS = 14 };
+    // the edge of the hole
+    static const float EDGE[POINTS][2] = { { 0.5f, 1.63f }, { 0.95f, 1.86f }, { 1.45f, 1.94f }, { 1.78f, 1.76f }, { 1.93f, 1.28f },
+        { 1.95f, 0.82f }, { 1.9f, 0.6f }, { 1.67f, 0.47f }, { 1.12f, 0.46f }, { 0.75f, 0.38f }, { 0.52f, 0.46f }, { 0.42f, 0.72f }, { 0.33f, 0.95f }, { 0.36f, 1.25f } };
+    const float cx = 1.1f, cz = 1.15f;
+    vec3 grid[AROUND][RINGS];
+    int kind[AROUND]; // of the slope: dark earth, dark clay, red clay
+    for (int i = 0; i < AROUND; i++) {
+        float a = 2 * PI_F * i / AROUND;
+        for (int k = 0; k < 4; k++) {
+            // the corners of the plot
+            float corner = atan2f((k & 1 ? 2 : 0) - cz, (k & 2 ? 2 : 0) - cx);
+            corner += corner < 0 ? 2 * PI_F : 0;
+            if (fabsf(corner - a) <= PI_F / AROUND) {
+                a = corner;
+            }
+        }
+        float dx = cosf(a), dz = sinf(a), rim = 0.8f;
+        for (int k = 0; k < POINTS; k++) {
+            const float *p = EDGE[k], *q = EDGE[(k + 1) % POINTS];
+            float ex = q[0] - p[0], ez = q[1] - p[1], px = p[0] - cx, pz = p[1] - cz, det = dz * ex - dx * ez;
+            if (fabsf(det) < 1e-6f) {
+                continue;
+            }
+            float r = (pz * ex - px * ez) / det, s = (dx * pz - dz * px) / det;
+            if (r > 0 && s >= 0 && s <= 1) {
+                rim = r;
+            }
+        }
+        float bx = dx > 1e-5f ? (2 - cx) / dx : (dx < -1e-5f ? -cx / dx : 99), bz = dz > 1e-5f ? (2 - cz) / dz : (dz < -1e-5f ? -cz / dz : 99);
+        float border = fminf(bx, bz);
+        rim = fminf(rim * (0.97f + 0.06f * rnd(seed, i)), border - 0.04f);
+        // steep in the west, a slope one can walk up in the east
+        float east = models_ease(dx, -0.1f, 0.75f), foot = fmaxf(rim - (0.17f + 0.45f * east), 0.2f);
+        kind[i] = dx < -0.55f || (dz > 0.45f && dx < 0.25f) ? 0 : (dx < 0.35f && dz < 0 ? 1 : 2);
+        for (int k = 0; k < RINGS; k++) {
+            float r, y;
+            if (k < 4) {
+                r = foot * k / 3;
+                y = -CLAY_DEPTH + (k == 3 ? 0.015f * rnd(seed + 1, i * 16 + k) : 0.01f);
+            } else if (k < HOLE) {
+                float t = (k - 3) / (float) (HOLE - 3);
+                float rough = 0.6f * (rim - foot) / (HOLE - 3) * (1 - 0.5f * east);
+                r = foot + (rim - foot) * t + rough * (rnd(seed + 2, i * 16 + k) - 0.5f);
+                y = -CLAY_DEPTH * (1 - t) + (0.04f - 0.022f * east) * (rnd(seed + 3, i * 16 + k) - 0.5f);
+            } else {
+                float t = (k - HOLE) / (float) (RINGS - 1 - HOLE);
+                r = rim + (border - rim) * t;
+                y = k == RINGS - 1 ? 0 : 0.018f * (1 - t) * rnd(seed + 4, i * 16 + k);
+            }
+            grid[i][k] = v3(cx + dx * r, y, cz + dz * r);
+        }
+    }
+    for (int i = 0; i < AROUND; i++) {
+        for (int k = 0; k < RINGS - 1; k++) {
+            int j = (i + 1) % AROUND;
+            vec3 p = grid[i][k], q = grid[j][k], r = grid[j][k + 1], s = grid[i][k + 1];
+            vec3 mid = v3_scale(v3_add(v3_add(p, q), v3_add(r, s)), 0.25f);
+            for (int half = 0; half < 2; half++) {
+                float n = rnd(seed + 5, (i * RINGS + k) * 2 + half), vary = 0.03f;
+                color_t c;
+                if (k < 3) {
+                    // the floor: sand, red along the south and where the slope starts
+                    vary = 0;
+                    c = PATTERN_COLOR(PATTERN_SAND, mid.z > 1.42f || mid.x > 1.5f ? 0xc67c70 : 0xd4bc70);
+                } else if (k < HOLE) {
+                    static const color_t SLOPE[3][3] = { { 0x604a33, 0x4c3a29, 0x786040 }, { 0x985452, 0x864846, 0xa65f58 }, { 0xcf7a77, 0xc57270, 0xd6847e } };
+                    c = PATTERN_COLOR(PATTERN_SAND, SLOPE[kind[i]][n < 0.5f ? 0 : (n < 0.8f ? 1 : 2)]);
+                } else {
+                    // sand round the hole that turns into the grass at the edges of the plot
+                    float edge = fminf(fminf(mid.x, mid.z), fminf(2 - mid.x, 2 - mid.z)), near = (k - HOLE) / (float) (RINGS - 2 - HOLE);
+                    float g = fmaxf(models_ease(edge, 0.24f, 0.02f), models_ease(near * v3_length(v3_sub(grid[i][RINGS - 1], grid[i][HOLE])), 0.12f, 0.45f));
+                    vary = 0.015f;
+                    c = PATTERN_COLOR(g < 0.25f ? PATTERN_SAND : PATTERN_GRASS, color_mix(0xdcc67c, 0x749030, g));
+                }
+                c = color_vary(c, seed + (unsigned int) ((i * RINGS + k) * 2 + half), vary);
+                vec3 below = v3(mid.x + (mid.x - cx) * 0.6f, mid.y - 1, mid.z + (mid.z - cz) * 0.6f);
+                if (half == 0) {
+                    mesh_tri_out(m, p, r, s, below, c);
+                } else if (k) {
+                    mesh_tri_out(m, p, q, r, below, c);
+                }
+            }
+        }
+    }
+    int old = mesh_set_detail(m, 1);
+    // clods on the slope and round the edge
+    for (int i = 0; i < 46; i++) {
+        int at = (int) (AROUND * rnd(seed + 6, i)) % AROUND, k = 4 + (int) (6 * rnd(seed + 7, i));
+        vec3 p = grid[at][k];
+        float r = 0.014f + 0.022f * rnd(seed + 8, i);
+        color_t c = k >= HOLE ? 0xb49a5c : (kind[at] == 0 ? 0x5e4832 : (kind[at] == 1 ? 0x8a4a48 : 0xb85e5a));
+        lump(m, p.x, p.y - r * 0.4f, p.z, r, r, r * 0.9f, color_vary(c, seed + (unsigned int) i, 0.1f), seed + 60 + (unsigned int) i);
+    }
+    mesh_set_detail(m, old);
+
+    // trampled clay on the floor
+    old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 14; i++) {
+        float a = 2.4f * i, r = 0.42f * sqrtf(rnd(seed + 9, i));
+        disc(m, cx - 0.12f + r * cosf(a), cz + 0.02f + r * sinf(a), 0.02f + 0.05f * rnd(seed + 10, i), 0.02f + 0.035f * rnd(seed + 11, i), -CLAY_DEPTH + 0.026f, 7,
+            color_vary(i % 3 ? 0xc07a68 : 0xb89c58, seed + (unsigned int) i, 0.06f));
+    }
+    mesh_set_detail(m, old);
+    // blocks on the floor
+    clay_heap(m, 0.8f, 0.82f, -CLAY_DEPTH + 0.01f, 5, 3, 3, -0.72f, seed + 20);
+    clay_heap(m, 1.34f, 1.06f, -CLAY_DEPTH + 0.01f, 3, 3, 4, -0.35f, seed + 21);
+    // planks laid ready beside them
+    for (int i = 0; i < 4; i++) {
+        beam(m, v3(0.92f + 0.055f * i, -CLAY_DEPTH + 0.035f, 1.08f + 0.03f * i), v3(0.86f + 0.055f * i, -CLAY_DEPTH + 0.035f, 1.24f + 0.03f * i), 0.03f, 0.02f,
+            PATTERN_COLOR(PATTERN_WOOD, 0xf0e2c6));
+    }
+    // blocks on the grass in the north
+    clay_block(m, 0.17f, 0, 0.29f, 0.07f, 0.1f, 0.055f, 0.2f, PATTERN_COLOR(PATTERN_ROCK, 0xd8685e));
+    clay_block(m, 0.17f, 0.1f, 0.27f, 0.06f, 0.09f, 0.055f, 0.6f, PATTERN_COLOR(PATTERN_ROCK, 0xe87c70));
+    clay_block(m, 0.31f, 0, 0.32f, 0.045f, 0.07f, 0.05f, 0.9f, PATTERN_COLOR(PATTERN_ROCK, 0x9aa8b0));
+    clay_block(m, 0.28f, 0, 0.17f, 0.055f, 0.09f, 0.05f, -0.2f, PATTERN_COLOR(PATTERN_ROCK, 0xf2ead8));
+    clay_block(m, 0.43f, 0, 0.19f, 0.05f, 0.12f, 0.055f, 0.3f, PATTERN_COLOR(PATTERN_ROCK, 0xe07468));
+
+    // the crane: a pole with props, the arm lashed over it, a stone at its short end
+    color_t wood = PATTERN_COLOR(PATTERN_WOOD, 0xe2cfae), rope = 0xc9b48a;
+    const float px = 0.94f, pz = 1.47f, top = 0.74f;
+    post(m, px, pz, -CLAY_DEPTH - 0.02f, top + 0.06f, 0.026f, wood);
+    beam(m, v3(px - 0.16f, -CLAY_DEPTH, pz - 0.12f), v3(px, -CLAY_DEPTH + 0.3f, pz), 0.026f, 0.026f, wood);
+    beam(m, v3(px + 0.2f, -CLAY_DEPTH, pz + 0.02f), v3(px, -CLAY_DEPTH + 0.3f, pz), 0.026f, 0.026f, wood);
+    beam(m, v3(px + 0.02f, -CLAY_DEPTH, pz - 0.2f), v3(px, -CLAY_DEPTH + 0.3f, pz), 0.026f, 0.026f, wood);
+    vec3 tail = v3(0.44f, 0.27f, 1.81f), tip = v3(CRANE_X, CRANE_Y, CRANE_Z);
+    beam(m, tail, tip, 0.04f, 0.04f, wood);
+    mesh_box_c(m, px, pz, 0.036f, 0.036f, top - 0.02f, top + 0.05f, rope, rope);
+    mesh_box_c(m, CRANE_X - 0.005f, CRANE_Z + 0.004f, 0.03f, 0.03f, CRANE_Y - 0.035f, CRANE_Y + 0.03f, rope, rope);
+    // its counterweight, roped on
+    lump(m, 0.4f, 0.1f, 1.83f, 0.1f, 0.16f, 0.085f, 0xd8ccb4, seed + 30);
+    for (int k = -1; k <= 1; k += 2) {
+        beam(m, v3(0.4f + 0.07f * k, 0.12f, 1.83f + 0.04f * k), v3(0.46f, 0.29f, 1.8f), 0.012f, 0.012f, rope);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2242,22 +2368,30 @@ static void iron_mine_moving(mesh *m, float t)
 
 static void clay_pit_moving(mesh *m, float t)
 {
+    // the bucket on its rope: full of clay on the way up
     float up = models_ease(t, 0.1f, 0.45f) - models_ease(t, 0.55f, 0.95f);
-    const float x = 1.3f, z = 1.26f;
-    float y = -0.3f + 0.72f * up, sway = 0.02f * sinf(2 * PI_F * t * 2) * up;
-    beam(m, v3(x, 0.92f, z), v3(x + sway, y + 0.2f, z), 0.01f, 0.01f, 0xf0ece0);
+    float y = -CLAY_DEPTH + 0.02f + 0.62f * up, sway = 0.02f * sinf(2 * PI_F * t * 2) * up;
+    const float z = CRANE_Z;
+    float x = CRANE_X + sway;
+    color_t wood = PATTERN_COLOR(PATTERN_WOOD, 0x7a5c3c);
+    beam(m, v3(CRANE_X, CRANE_Y, z), v3(x, y + 0.34f, z), 0.011f, 0.011f, 0xf0ece0);
     int old = mesh_set_detail(m, 1);
-    for (int k = -1; k <= 1; k += 2) {
-        beam(m, v3(x + sway, y + 0.2f, z), v3(x + sway + k * 0.06f, y + 0.1f, z), 0.007f, 0.007f, 0x3a3230);
+    for (int k = 0; k < 4; k++) {
+        float a = PI_F / 2 * k;
+        beam(m, v3(x, y + 0.34f, z), v3(x + 0.115f * cosf(a), y + 0.17f, z + 0.115f * sinf(a)), 0.007f, 0.007f, 0xd8cdb4);
+    }
+    float hr[] = { 0.112f, 0.119f }, hh[] = { 0, 0.018f };
+    shape_lathe(m, x, y + 0.04f, z, hr, hh, 2, 12, 0x3e342a, 0);
+    shape_lathe(m, x, y + 0.13f, z, hr, hh, 2, 12, 0x3e342a, 0);
+    static const float LUMP[6][3] = { { 0, 0, 0.055f }, { 0.055f, 0.02f, 0.042f }, { -0.05f, 0.03f, 0.045f }, { 0.01f, -0.06f, 0.04f }, { -0.01f, 0.065f, 0.038f },
+        { -0.055f, -0.035f, 0.036f } };
+    for (int i = 0; i < 6; i++) {
+        mesh_blob(m, x + LUMP[i][0], y + 0.165f + (i ? 0 : 0.02f), z + LUMP[i][1], LUMP[i][2], LUMP[i][2] * 0.85f, LUMP[i][2], i & 1 ? 0xe28078 : 0xcc6660);
     }
     mesh_set_detail(m, old);
-    float pr[] = { 0.05f, 0.075f };
-    float ph[] = { 0, 0.11f };
-    shape_lathe(m, x + sway, y, z, pr, ph, 2, 10, 0x8a6a48, 1);
-    float hr[] = { 0.068f, 0.07f };
-    float hh[] = { 0, 0.018f };
-    shape_lathe(m, x + sway, y + 0.055f, z, hr, hh, 2, 10, 0x4a3a2a, 0);
-    mesh_blob(m, x + sway, y + 0.105f, z, 0.068f, 0.035f, 0.068f, 0xc87870);
+    float pr[] = { 0.085f, 0.115f, 0.115f, 0.098f, 0.09f };
+    float ph[] = { 0, 0.17f, 0.18f, 0.18f, 0.12f };
+    shape_lathe(m, x, y, z, pr, ph, 5, 12, wood, 1);
 }
 
 static void timber_yard_moving(mesh *m, float t)
