@@ -106,7 +106,7 @@ static void garden_cypress(mesh *m, float x, float z, float y, float h, unsigned
 }
 
 /** Roof slope: a flat sheet of tiles with ribs down it and a thick dark lower edge; a-b is the eave, d-c the upper edge */
-static void tiles(mesh *m, vec3 a, vec3 b, vec3 c, vec3 d, color_t k)
+void models_tiles(mesh *m, vec3 a, vec3 b, vec3 c, vec3 d, color_t k)
 {
     vec3 mid = v3((a.x + b.x + c.x + d.x) / 4, -9, (a.z + b.z + c.z + d.z) / 4), down = v3(0, -0.035f, 0);
     mesh_quad_out(m, a, b, c, d, mid, k);
@@ -125,15 +125,15 @@ static void tiles(mesh *m, vec3 a, vec3 b, vec3 c, vec3 d, color_t k)
 /** Three-cornered roof slope from the eave a-b up to c */
 static void tiles3(mesh *m, vec3 a, vec3 b, vec3 c, color_t k)
 {
-    tiles(m, a, b, v3(c.x + (b.x - a.x) * 0.002f, c.y, c.z + (b.z - a.z) * 0.002f), c, k);
+    models_tiles(m, a, b, v3(c.x + (b.x - a.x) * 0.002f, c.y, c.z + (b.z - a.z) * 0.002f), c, k);
 }
 
 /** Hipped roof with its ridge along z; a gable of dark wood at the south end if `cut` */
 static void hip_z(mesh *m, float x0, float z0, float x1, float z1, float y, float rise, int cut, color_t k)
 {
     const float half = (x1 - x0) / 2, xm = (x0 + x1) / 2, top = y + rise, r0 = z0 + half, r1 = cut ? z1 : z1 - half;
-    tiles(m, v3(x1, y, z1), v3(x1, y, z0), v3(xm, top, r0), v3(xm, top, r1), k);
-    tiles(m, v3(x0, y, z0), v3(x0, y, z1), v3(xm, top, r1), v3(xm, top, r0), k);
+    models_tiles(m, v3(x1, y, z1), v3(x1, y, z0), v3(xm, top, r0), v3(xm, top, r1), k);
+    models_tiles(m, v3(x0, y, z0), v3(x0, y, z1), v3(xm, top, r1), v3(xm, top, r0), k);
     tiles3(m, v3(x1, y, z0), v3(x0, y, z0), v3(xm, top, r0), k);
     if (cut) {
         mesh_tri_out(m, v3(x0 + 0.04f, y, z1 - 0.03f), v3(x1 - 0.04f, y, z1 - 0.03f), v3(xm, top - 0.03f, z1 - 0.03f), v3(xm, y, z0), BOARDS(0x6a3c20));
@@ -436,8 +436,8 @@ void models_governors_villa(mesh *m, unsigned int seed)
     settle(m, first, EAST, 3.86f, 0, 3.57f);
     mesh_quad_out(m, v3(3.885f, 0.4f, inner), v3(3.885f, 0.4f, out), v3(3.885f, wall_h, out), v3(3.885f, in_h, inner), v3(3, 0.4f, 3.5f), grey);
     box(m, west, 0, 0.2f, west_in, 0.5f, 0.25f, white);
-    tiles(m, v3(west_in - 0.02f, in_h + 0.03f, inner - 0.05f), v3(3.95f, in_h + 0.03f, inner - 0.05f), v3(3.95f, wall_h + 0.05f, out + 0.05f), v3(west - 0.04f, wall_h + 0.05f, out + 0.05f), dark_tile);
-    tiles(m, v3(west_in + 0.05f, in_h + 0.03f, 0.14f), v3(west_in + 0.05f, in_h + 0.03f, inner), v3(west - 0.02f, wall_h + 0.05f, out + 0.02f), v3(west - 0.02f, wall_h + 0.05f, 0.14f), dark_tile);
+    models_tiles(m, v3(west_in - 0.02f, in_h + 0.03f, inner - 0.05f), v3(3.95f, in_h + 0.03f, inner - 0.05f), v3(3.95f, wall_h + 0.05f, out + 0.05f), v3(west - 0.04f, wall_h + 0.05f, out + 0.05f), dark_tile);
+    models_tiles(m, v3(west_in + 0.05f, in_h + 0.03f, 0.14f), v3(west_in + 0.05f, in_h + 0.03f, inner), v3(west - 0.02f, wall_h + 0.05f, out + 0.02f), v3(west - 0.02f, wall_h + 0.05f, 0.14f), dark_tile);
     for (int i = 0; i < 24; i++) {
         // a row of white antefixes along the west edge
         float z = 0.2f + 3.5f * i / 23;
@@ -481,8 +481,8 @@ void models_governors_villa(mesh *m, unsigned int seed)
         }
         mesh_set_detail(m, old);
     }
-    tiles(m, v3(xm + half, eave + 0.03f, rz1), v3(xm + half, eave + 0.03f, rz0), v3(xm, eave + rise + 0.03f, rz0), v3(xm, eave + rise + 0.03f, rz1), tile);
-    tiles(m, v3(xm - half, eave + 0.03f, rz0), v3(xm - half, eave + 0.03f, rz1), v3(xm, eave + rise + 0.03f, rz1), v3(xm, eave + rise + 0.03f, rz0), tile);
+    models_tiles(m, v3(xm + half, eave + 0.03f, rz1), v3(xm + half, eave + 0.03f, rz0), v3(xm, eave + rise + 0.03f, rz0), v3(xm, eave + rise + 0.03f, rz1), tile);
+    models_tiles(m, v3(xm - half, eave + 0.03f, rz0), v3(xm - half, eave + 0.03f, rz1), v3(xm, eave + rise + 0.03f, rz1), v3(xm, eave + rise + 0.03f, rz0), tile);
     decor_beam(m, v3(xm, eave + rise + 0.04f, rz0), v3(xm, eave + rise + 0.04f, rz1), 0.026f, color_scale(tile, 0.85f));
     // blue windows high on both sides, the great column at the back corner
     for (int i = 0; i < 6; i++) {
@@ -533,7 +533,7 @@ void models_governors_villa(mesh *m, unsigned int seed)
         mesh_set_detail(m, old);
     }
     box(m, fx0 - 0.03f, fh - 0.03f, hz1, fx1 + 0.03f, fh, fz1 + 0.03f, white);
-    tiles(m, v3(fx0 - 0.07f, fh + 0.02f, fz1 + 0.09f), v3(fx1 + 0.07f, fh + 0.02f, fz1 + 0.09f), v3(fx1 + 0.07f, fh + 0.27f, hz1 + 0.02f), v3(fx0 - 0.07f, fh + 0.27f, hz1 + 0.02f), tile);
+    models_tiles(m, v3(fx0 - 0.07f, fh + 0.02f, fz1 + 0.09f), v3(fx1 + 0.07f, fh + 0.02f, fz1 + 0.09f), v3(fx1 + 0.07f, fh + 0.27f, hz1 + 0.02f), v3(fx0 - 0.07f, fh + 0.27f, hz1 + 0.02f), tile);
     for (int k = 0; k < 2; k++) {
         float x = k ? fx1 : fx0;
         mesh_tri_out(m, v3(x, fh, fz1), v3(x, fh, hz1), v3(x, fh + 0.23f, hz1), v3(1.5f, fh, 2.5f), k ? grey : white);

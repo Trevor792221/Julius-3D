@@ -677,7 +677,7 @@ static void bust(mesh *m, float x, float z, float y, float s, color_t c)
     // chest and shoulders
     BALL(0, 0.24f, 0, 0.33f, 0.2f, 0.2f, 18, 9, c, color_scale(c, 0.85f));
     for (int k = -1; k <= 1; k += 2) {
-        BALL(k * 0.235f, 0.28f, -0.01f, 0.13f, 0.12f, 0.135f, 12, 7, k < 0 ? cloth : c, color_scale(c, 0.85f));
+        BALL(k * 0.215f, 0.275f, -0.01f, 0.115f, 0.115f, 0.13f, 12, 7, k < 0 ? cloth : c, color_scale(c, 0.85f));
     }
     const vec3 neck[3] = { BP(0, 0.34f, -0.01f), BP(0, 0.44f, 0.0f), BP(0, 0.5f, 0.01f) };
     const float nr[3] = { 0.13f * s, 0.095f * s, 0.095f * s };
@@ -710,7 +710,7 @@ static void bust(mesh *m, float x, float z, float y, float s, color_t c)
         const vec3 brow[3] = { BP(k * 0.018f, hy + 0.803f, 0.172f), BP(k * 0.06f, hy + 0.818f, 0.165f), BP(k * 0.112f, hy + 0.798f, 0.125f) };
         const float br[3] = { 0.012f * s, 0.017f * s, 0.009f * s };
         person_tube(m, brow, br, 3, 6, c);
-        BALL(k * 0.068f, hy + 0.7f, 0.125f, 0.042f, 0.036f, 0.034f, 9, 5, color_scale(c, 1.04f), c);
+        BALL(k * 0.07f, hy + 0.7f, 0.108f, 0.045f, 0.045f, 0.036f, 11, 7, color_scale(c, 1.04f), c);
         BALL(k * 0.018f, hy + 0.695f, 0.19f, 0.015f, 0.013f, 0.016f, 6, 4, c, dark);
     }
     const vec3 nose[3] = { BP(0, hy + 0.8f, 0.168f), BP(0, hy + 0.745f, 0.192f), BP(0, hy + 0.7f, 0.208f) };
@@ -718,31 +718,25 @@ static void bust(mesh *m, float x, float z, float y, float s, color_t c)
     person_tube(m, nose, ns, 3, 7, c);
     BALL(0, hy + 0.647f, 0.158f, 0.045f, 0.009f, 0.014f, 9, 4, dark, dark); // the mouth
     BALL(0, hy + 0.632f, 0.158f, 0.034f, 0.011f, 0.016f, 8, 4, c, c);
-    // a short curled beard round the jaw
-    for (int i = 0; i < 26; i++) {
-        float a = PI_F * (0.02f + 0.96f * (i % 13) / 12.0f), low = i < 13 ? 0 : 0.045f;
-        float rx = 0.128f - low * 0.7f, rz = 0.155f - low * 0.5f;
-        float side = fabsf(cosf(a));
-        BALL(rx * cosf(a), hy + 0.6f + 0.1f * side * side - low, 0.01f + rz * sinf(a), 0.027f, 0.027f, 0.027f, 6, 4, hair, color_scale(c, 0.68f));
+    // long hair, parted in the middle, in waves over the ears down to the shoulders
+    BALL(0, hy + 0.8f, -0.02f, 0.15f, 0.17f, 0.15f, 16, 10, hair, color_scale(c, 0.78f));
+    for (int i = 0; i < 21; i++) {
+        float a = PI_F * (0.07f - 1.14f * i / 20), sx = cosf(a), sz = sinf(a), wave = i & 1 ? 0.012f : 0;
+        const vec3 q[6] = { BP(0.01f * (sx > 0 ? 1 : -1), hy + 0.985f, 0.03f + 0.05f * sz), BP(0.12f * sx, hy + 0.945f, 0.02f + 0.13f * sz), BP((0.172f + wave) * sx, hy + 0.83f, 0.03f + 0.175f * sz),
+            BP(0.178f * sx, hy + 0.7f, 0.01f + (0.19f - wave) * sz), BP((0.17f + wave) * sx, hy + 0.58f, 0.01f + 0.185f * sz), BP(0.19f * sx, hy + 0.47f, 0.02f + 0.17f * sz) };
+        const float w = s * 0.026f, qr[6] = { w * 0.7f, w, w * 1.1f, w * 1.15f, w * 1.1f, w * 0.6f };
+        person_tube(m, q, qr, 6, 6, i & 1 ? hair : color_scale(c, 0.78f));
     }
-    // curls in rows from the brow over the crown to the nape
-    BALL(0, hy + 0.8f, -0.025f, 0.158f, 0.18f, 0.172f, 16, 10, hair, color_scale(c, 0.78f));
-    for (int row = 0; row < 5; row++) {
-        float el = 0.32f + 0.27f * row;
-        int n = 18 - 3 * row;
-        for (int i = 0; i < n; i++) {
-            float a = 2 * PI_F * (i + 0.5f * (row & 1)) / n, cy = sinf(el), cr = cosf(el);
-            if (row == 0 && sinf(a) > 0.45f) {
-                continue; // the forehead
-            }
-            float jitter = 0.03f + 0.007f * ((i * 7 + row * 3) % 4) / 3;
-            BALL(0.158f * cr * cosf(a), hy + 0.8f + 0.17f * cy, -0.02f + 0.172f * cr * sinf(a), jitter, jitter, jitter, 6, 4, hair, color_scale(c, 0.7f));
-        }
+    for (int k = -1; k <= 1; k += 2) {
+        // the locks that frame the brow
+        const vec3 q[4] = { BP(k * 0.008f, hy + 0.98f, 0.05f), BP(k * 0.07f, hy + 0.925f, 0.13f), BP(k * 0.135f, hy + 0.85f, 0.105f), BP(k * 0.172f, hy + 0.72f, 0.05f) };
+        const float qr[4] = { 0.02f * s, 0.032f * s, 0.034f * s, 0.026f * s };
+        person_tube(m, q, qr, 4, 7, hair);
     }
     mesh_set_detail(m, old);
 #undef BALL
 #undef BP
-    mesh_rotate(m, first, PI_F / 4, x, z);
+    mesh_rotate(m, first, PI_F / 9, x, z);
 }
 
 /** Bed raised in a stone kerb, grass inside */
@@ -759,20 +753,45 @@ static void statue(mesh *m, int size, unsigned int seed)
     color_t marble = color_vary(0xece0c6, seed, 0.02f);
     color_t shade = color_scale(marble, 0.86f);
     if (size == 1) {
-        // as the game draws it: a big bust on a pedestal inside a round grass bed edged in tile
-        mesh_box(m, 0.04f, 0, 0.04f, 0.96f, 0.03f, 0.96f, color_vary(0xcfc3a0, seed, 0.03f), color_vary(0xd8ccaa, seed, 0.03f));
-        float rr[] = { 0.42f, 0.42f, 0.36f, 0.36f };
-        float rh[] = { 0.03f, 0.08f, 0.08f, 0.03f };
-        shape_lathe(m, 0.5f, 0, 0.5f, rr, rh, 4, 20, color_vary(0xa86048, seed + 1, 0.04f), 0);
-        mesh_cylinder(m, 0.5f, 0.5f, 0.36f, 0.03f, 0.06f, 20, color_vary(GRASS, seed, 0.05f), color_vary(GRASS, seed, 0.05f));
-        float top = pedestal(m, 0.5f, 0.5f, 0.03f, 0.19f, 0.19f, 0.44f, marble);
+        // as the game draws it: a bust on a stepped pedestal, in grass inside a wide ring of red brick; pale tiles at the edge
+        mesh_flat(m, 0, 0, 1, 1, 0.004f, PATTERN_COLOR(PATTERN_PAVING, color_vary(0xd0a488, seed, 0.03f)));
+        for (int side = 0; side < 4; side++) {
+            for (int i = 0; i < 13; i++) {
+                float a = 0.01f + 0.98f * i / 13, z = side & 2 ? 0.955f : 0.01f;
+                color_t c = i & 1 ? 0x8c7c5c : 0xf8f0d0;
+                if (side & 1) mesh_box(m, z, 0, a, z + 0.035f, 0.014f, a + 0.07f, c, c);
+                else mesh_box(m, a, 0, z, a + 0.07f, 0.014f, z + 0.035f, c, c);
+            }
+        }
+        const float rr[] = { 0.475f, 0.47f, 0.4f, 0.395f }, rh[] = { 0.0f, 0.05f, 0.05f, 0.02f };
+        color_t brick = PATTERN_COLOR(PATTERN_BRICK, color_vary(0xc07868, seed + 1, 0.03f)), grass = PATTERN_COLOR(PATTERN_GRASS, color_vary(0x4c7020, seed, 0.03f));
+        shape_lathe(m, 0.5f, 0, 0.5f, rr, rh, 4, 28, brick, 0);
+        mesh_cylinder(m, 0.5f, 0.5f, 0.4f, 0, 0.03f, 28, grass, grass);
         int old = mesh_set_detail(m, 1);
-        for (int k = 0; k < 3; k++) {
-            mesh_box_c(m, 0.5f, 0.5f, 0.11f, 0.194f, 0.21f + k * 0.07f, 0.23f + k * 0.07f, shade, shade);
-            mesh_box_c(m, 0.5f, 0.5f, 0.194f, 0.11f, 0.21f + k * 0.07f, 0.23f + k * 0.07f, shade, shade);
+        for (int i = 0; i < 28; i++) {
+            float a = 2 * PI_F * i / 28; // joints of the bricks
+            decor_beam(m, v3(0.5f + 0.4f * cosf(a), 0.0475f, 0.5f + 0.4f * sinf(a)), v3(0.5f + 0.47f * cosf(a), 0.0475f, 0.5f + 0.47f * sinf(a)), 0.007f, 0x7c4438);
         }
         mesh_set_detail(m, old);
-        bust(m, 0.5f, 0.5f, top, 0.7f, marble);
+        static const float HALF[] = { 0.235f, 0.215f, 0.195f, 0.165f, 0.18f, 0.2f }, TOP[] = { 0.06f, 0.09f, 0.12f, 0.31f, 0.33f, 0.36f };
+        for (int i = 0; i < 6; i++) {
+            mesh_box_c(m, 0.52f, 0.5f, HALF[i], HALF[i], i ? TOP[i - 1] : 0.02f, TOP[i], i == 3 ? marble : shade, color_scale(marble, 1.05f));
+        }
+        old = mesh_set_detail(m, 1);
+        for (int side = 0; side < 4; side++) {
+            // a sunk tablet with letters
+            int first = m->count;
+            mesh_box(m, 0.395f, 0.16f, 0.664f, 0.645f, 0.275f, 0.668f, shade, shade);
+            for (int row = 0; row < 2; row++) {
+                for (int i = 0; i < 6; i++) {
+                    float x = 0.42f + 0.036f * i, w = (i * 5 + row * 3) % 4 ? 0.022f : 0.012f;
+                    mesh_box(m, x, 0.18f + 0.045f * row, 0.668f, x + w, 0.206f + 0.045f * row, 0.672f, color_scale(marble, 0.55f), marble);
+                }
+            }
+            mesh_rotate(m, first, PI_F / 2 * side, 0.52f, 0.5f);
+        }
+        mesh_set_detail(m, old);
+        bust(m, 0.52f, 0.5f, 0.36f, 0.72f, marble);
         return;
     }
     if (size == 2) {
@@ -928,8 +947,8 @@ static void ribs(mesh *m, float c, float dir, int axis, float a0, float a1, floa
  */
 static void triumphal_arch(mesh *m, unsigned int seed)
 {
-    color_t marble = color_vary(0xcfc7b2, seed, 0.02f);
-    color_t light = color_vary(0xece4d0, seed + 1, 0.02f);
+    color_t marble = color_vary(0xcfc6aa, seed, 0.02f);
+    color_t light = color_vary(0xf4e8c8, seed + 1, 0.02f);
     color_t shade = color_scale(marble, 0.84f);
     color_t base = color_vary(0xa79f8d, seed + 2, 0.03f);
     const float x0 = 0.27f, x1 = 2.79f, xa = 1.02f, xb = 2.04f, z0 = 0.9f, z1 = 2.1f;
@@ -992,7 +1011,22 @@ static void triumphal_arch(mesh *m, unsigned int seed)
         // relief beside the arch
         old = mesh_set_detail(m, 1);
         for (int k = 0; k < 2; k++) {
-            mesh_blob(m, k ? xb - 0.03f : xa + 0.03f, ys + r * 0.92f, z + d * 0.004f, 0.07f, 0.09f, 0.016f, shade);
+            // winged Victories on red ground over the arch, two rows of figures between the columns
+            const float side_x = k ? 1.0f : -1.0f, px = cx + side_x * (r - 0.04f), py = ys + r * 0.86f, zf = z + d * 0.004f;
+            mesh_tri_out(m, v3(cx + side_x * (r + 0.02f), ye - 0.02f, zf), v3(cx + side_x * r * 0.42f, ye - 0.02f, zf), v3(cx + side_x * (r + 0.02f), ys + r * 0.5f, zf), v3(cx, ys, z - d), PATTERN_COLOR(PATTERN_PLASTER, 0xb48c78));
+            mesh_blob(m, px, py, zf, 0.035f, 0.075f, 0.022f, light);
+            mesh_blob(m, px - side_x * 0.012f, py + 0.09f, zf, 0.022f, 0.026f, 0.02f, light);
+            decor_beam(m, v3(px, py + 0.04f, zf + d * 0.008f), v3(px - side_x * 0.13f, py + 0.11f, zf + d * 0.008f), 0.02f, light);
+            decor_beam(m, v3(px + side_x * 0.02f, py + 0.03f, zf + d * 0.008f), v3(px + side_x * 0.055f, py - 0.1f, zf + d * 0.008f), 0.032f, shade);
+            const float mid = k ? (xb + 0.2f + x1 - 0.08f) / 2 : (x0 + 0.08f + xa - 0.2f) / 2;
+            for (int row = 0; row < 2; row++) {
+                float foot = yp + 0.3f + 0.46f * row;
+                mesh_box(m, mid - 0.12f, foot, fminf(z, z + d * 0.012f), mid + 0.12f, foot + 0.4f, fmaxf(z, z + d * 0.012f), color_scale(marble, 0.8f), light);
+                mesh_box(m, mid - 0.13f, foot - 0.025f, fminf(z, z + d * 0.05f), mid + 0.13f, foot, fmaxf(z, z + d * 0.05f), light, light);
+                for (int i = -1; i <= 1; i += 2) {
+                    statue_fig(m, mid + 0.055f * i, z + d * 0.02f, foot, 0.34f + 0.02f * (float) ((row + i) & 1), light, i > 0 ? POSE_SPEAR_ONLY : POSE_PLAIN, side ? FACE_SOUTH : FACE_NORTH, light);
+                }
+            }
         }
         mesh_set_detail(m, old);
     }

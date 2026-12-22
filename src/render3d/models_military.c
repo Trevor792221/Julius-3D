@@ -183,24 +183,6 @@ enum {
     FORT_MOUNTED
 };
 
-/** Row of merlons centred on the line (x0, z0)-(x1, z1), along x or z */
-static void merlons(mesh *m, float x0, float z0, float x1, float z1, float y, float h, float w, float t, color_t c)
-{
-    int along_x = fabsf(x1 - x0) >= fabsf(z1 - z0);
-    float len = along_x ? fabsf(x1 - x0) : fabsf(z1 - z0);
-    int n = (int) (len / (w * 2.1f));
-    if (n < 1) {
-        n = 1;
-    }
-    color_t side = color_scale(c, 0.92f);
-    for (int i = 0; i < n; i++) {
-        float t0 = (i + 0.5f) / n;
-        float cx = x0 + (x1 - x0) * t0, cz = z0 + (z1 - z0) * t0;
-        float hx = along_x ? w / 2 : t / 2, hz = along_x ? t / 2 : w / 2;
-        box_faces(m, cx - hx, y, cz - hz, cx + hx, y + h, cz + hz, side, c, FACES_ALL | TOP_FACE);
-    }
-}
-
 /**
  * Arched passage through a wall: the opening spans a0..a1 along x (axis 0) or z (axis 1), the
  * faces of the wall are at w0 and w1 across it
@@ -297,81 +279,6 @@ static int fort_kind(const building *b)
         return FORT_MOUNTED;
     }
     return FORT_LEGION;
-}
-
-/**
- * Fort as the game draws it (the same picture for every kind of soldier): a tall keep of rough
- * light stone with merlons, gateways in its south and east walls, and two galleries under red
- * tiled roofs on posts along the walk inside the north and the south walls, stairs up to them.
- */
-static void fort_main(mesh *m, const building *b)
-{
-    unsigned int seed = (unsigned int) b->id * 2654435761u;
-    color_t stone = color_vary(0xd4c8a4, seed, 0.03f);
-    color_t course = color_scale(stone, 0.82f);
-    color_t roof = color_vary(0xa83a28, seed + 2, 0.05f);
-    color_t timber = color_vary(0x5a3a22, seed + 3, 0.05f);
-    mesh_flat(m, INSET, INSET, 3 - INSET, 3 - INSET, 0.006f, color_vary(0x6e8a3a, seed + 4, 0.04f));
-    const float a = 0.2f, b1 = 2.8f, t = 0.3f, h = 1.0f;
-    // the four walls, the yard inside dark
-    box_faces(m, a, 0, a, b1, h, a + t, stone, stone, FACES_ALL | TOP_FACE);
-    box_faces(m, a, 0, b1 - t, b1, h, b1, stone, stone, FACES_ALL | TOP_FACE);
-    box_faces(m, a, 0, a + t, a + t, h, b1 - t, stone, stone, FACES_ALL | TOP_FACE);
-    box_faces(m, b1 - t, 0, a + t, b1, h, b1 - t, stone, stone, FACES_ALL | TOP_FACE);
-    mesh_flat(m, a + t, a + t, b1 - t, b1 - t, 0.62f, color_vary(0x6a6052, seed + 5, 0.04f));
-    int old = mesh_set_detail(m, 1);
-    for (int k = 1; k < 6; k++) {
-        float y = h * k / 6;
-        box_faces(m, a - 0.004f, y - 0.01f, b1 - 0.004f, b1 + 0.004f, y, b1 + 0.004f, course, course, FACES_SOUTH);
-        box_faces(m, b1 - 0.004f, y - 0.01f, a - 0.004f, b1 + 0.004f, y, b1 + 0.004f, course, course, FACES_EAST);
-    }
-    mesh_set_detail(m, old);
-    merlons(m, a + 0.03f, b1 - 0.03f, b1 - 0.03f, b1 - 0.03f, h, 0.1f, 0.12f, 0.06f, stone);
-    merlons(m, b1 - 0.03f, a + 0.03f, b1 - 0.03f, b1 - 0.03f, h, 0.1f, 0.12f, 0.06f, stone);
-    merlons(m, a + 0.03f, a + 0.03f, a + 0.03f, b1 - 0.03f, h, 0.1f, 0.12f, 0.06f, stone);
-    merlons(m, a + 0.03f, a + 0.03f, b1 - 0.03f, a + 0.03f, h, 0.1f, 0.12f, 0.06f, stone);
-    // the gateways
-    door(m, 0.75f, b1, 0, 0.3f, 0.5f, FACE_SOUTH, 1, course, OPENING);
-    door(m, b1, 1.85f, 0, 0.3f, 0.5f, FACE_EAST, 1, course, OPENING);
-    // the two galleries: posts on the inner edge of the walk, a roof sloping out over the wall
-    for (int g = 0; g < 2; g++) {
-        float x0 = g ? 0.95f : 0.15f, x1 = g ? 2.85f : 2.05f;
-        float zo = g ? 0.12f : 2.88f, zi = g ? a + t + 0.12f : b1 - t - 0.12f;
-        int n = 5;
-        for (int i = 0; i <= n; i++) {
-            float x = x0 + 0.08f + (x1 - x0 - 0.16f) * i / n;
-            beam(m, v3(x, h, zi), v3(x, h + 0.42f, zi), 0.022f, timber);
-        }
-        beam(m, v3(x0, h + 0.42f, zi), v3(x1, h + 0.42f, zi), 0.02f, timber);
-        float zr = (zo + zi) / 2;
-        vec3 r0 = v3(x0, h + 0.38f, zo), r1 = v3(x1, h + 0.38f, zo), r2 = v3(x1, h + 0.62f, zr), r3 = v3(x0, h + 0.62f, zr);
-        vec3 r4 = v3(x1, h + 0.38f, zi + (zi - zr) * 0.4f), r5 = v3(x0, h + 0.38f, zi + (zi - zr) * 0.4f);
-        mesh_quad_out(m, r0, r1, r2, r3, v3(1.5f, 0, zr), roof);
-        mesh_quad_out(m, r3, r2, r4, r5, v3(1.5f, 0, zr), roof);
-        mesh_tri_out(m, r0, r3, r5, v3(x1 + 1, h, zr), color_scale(roof, 0.8f));
-        mesh_tri_out(m, r1, r2, r4, v3(x0 - 1, h, zr), color_scale(roof, 0.8f));
-    }
-    // stairs up to the walk
-    shape_stairs(m, 1.25f, a + t, 1.55f, 1.0f, 0.62f, h, FACE_SOUTH, 4, course);
-}
-
-/** Parade ground of a fort as the game draws it: worn earth in the grass, a dashed white border */
-static void fort_ground(mesh *m, const building *b)
-{
-    int size = b->size > 0 ? b->size : 4;
-    unsigned int seed = (unsigned int) b->id * 2654435761u;
-    float s = (float) size;
-    mesh_flat(m, INSET, INSET, s - INSET, s - INSET, 0.006f, color_vary(0x6e8a3a, seed, 0.04f));
-    mesh_flat(m, 0.35f, 0.3f, s - 0.3f, s - 0.4f, 0.01f, color_vary(0xb8a078, seed + 1, 0.04f));
-    mesh_flat(m, 0.9f, 0.8f, s - 0.8f, s - 1.0f, 0.014f, color_vary(0xd0b8a0, seed + 2, 0.04f));
-    int n = size * 5;
-    for (int i = 0; i < n; i += 2) {
-        float u0 = INSET + (s - 2 * INSET) * i / n, u1 = INSET + (s - 2 * INSET) * (i + 1) / n;
-        mesh_flat(m, u0, INSET, u1, INSET + 0.04f, 0.018f, 0xf0ece0);
-        mesh_flat(m, u0, s - INSET - 0.04f, u1, s - INSET, 0.018f, 0xf0ece0);
-        mesh_flat(m, INSET, u0, INSET + 0.04f, u1, 0.018f, 0xf0ece0);
-        mesh_flat(m, s - INSET - 0.04f, u0, s - INSET, u1, 0.018f, 0xf0ece0);
-    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -757,9 +664,9 @@ int models_military(mesh *out, const building *b)
         case BUILDING_FORT_JAVELIN:
         case BUILDING_FORT_MOUNTED:
         case BUILDING_FORT:
-            fort_main(out, b);
+            models_fort(out, seed);
             return MODEL_FIXED;
-        case BUILDING_FORT_GROUND: fort_ground(out, b); return MODEL_FIXED;
+        case BUILDING_FORT_GROUND: models_fort_ground(out, b->size > 0 ? b->size : 4, seed); return MODEL_FIXED;
         case BUILDING_GATEHOUSE: gatehouse(out, b); return MODEL_FIXED_TURNS + passage_turns(b);
         case BUILDING_TOWER: tower(out, b); return MODEL_FIXED;
         case BUILDING_MILITARY_ACADEMY: military_academy(out, seed); return MODEL_FIXED;

@@ -149,6 +149,15 @@ void models_market_moving(mesh *m, int state, float t);
 void models_governors_house(mesh *m, unsigned int seed);
 void models_governors_villa(mesh *m, unsigned int seed);
 
+// The fort, in models_forts.c
+void models_fort(mesh *m, unsigned int seed);
+void models_fort_ground(mesh *m, int size, unsigned int seed);
+
+/** Wall face of rough blocks in courses from (x0, z0) to (x1, z1), looking along `out`; in models_schools.c */
+void models_block_face(mesh *m, float x0, float z0, float x1, float z1, vec3 out, float y0, float y1, int rows, color_t c, unsigned int seed);
+/** Roof slope with ribs and a thick lower edge; a-b is the eave, d-c the upper edge; in models_residences.c */
+void models_tiles(mesh *m, vec3 a, vec3 b, vec3 c, vec3 d, color_t k);
+
 // The mission post and the natives, in models_natives.c
 void models_mission_post(mesh *m, unsigned int seed);
 void models_native_hut(mesh *m, int wide, unsigned int seed);

@@ -693,7 +693,7 @@ static void racing_chariot(mesh *m, float s, color_t body, color_t trim, color_t
 }
 
 /** Storey of big squared blocks on the line from (x0, z0) to (x1, z1), facing `out`, from y0 to y1 */
-static void block_face(mesh *m, float x0, float z0, float x1, float z1, vec3 out, float y0, float y1, int rows, color_t c, unsigned int seed)
+void models_block_face(mesh *m, float x0, float z0, float x1, float z1, vec3 out, float y0, float y1, int rows, color_t c, unsigned int seed)
 {
     float dx = x1 - x0, dz = z1 - z0, len = sqrtf(dx * dx + dz * dz), h = (y1 - y0) / rows;
     dx /= len;
@@ -731,7 +731,7 @@ void models_chariot_maker(mesh *m, unsigned int seed)
     for (int i = 0; i + 1 < COUNT(EDGE); i++) {
         float dx = EDGE[i + 1][0] - EDGE[i][0], dz = EDGE[i + 1][1] - EDGE[i][1], len = sqrtf(dx * dx + dz * dz);
         int outside = i >= 6;
-        block_face(m, EDGE[i][0], EDGE[i][1], EDGE[i + 1][0], EDGE[i + 1][1], v3(-dz / len, 0, dx / len), 0, outside ? 0.62f : gy - 0.03f, outside ? 5 : 3, outside ? grey : stone,
+        models_block_face(m, EDGE[i][0], EDGE[i][1], EDGE[i + 1][0], EDGE[i + 1][1], v3(-dz / len, 0, dx / len), 0, outside ? 0.62f : gy - 0.03f, outside ? 5 : 3, outside ? grey : stone,
             seed + 100 + 200 * (unsigned int) i);
     }
     // the plastered storey
@@ -841,8 +841,8 @@ void models_chariot_maker(mesh *m, unsigned int seed)
     const float yard_wall[2][4] = { { 0.2f, 1.74f, 0.36f, 2.52f }, { 2.64f, 1.26f, 2.8f, 2.3f } };
     for (int i = 0; i < 2; i++) {
         const float *p = yard_wall[i], h = i ? 0.4f : 0.42f;
-        block_face(m, p[2], p[3], p[2], p[1], v3(1, 0, 0), 0, h, 3, i ? grey : stone, seed + 40 + 100 * (unsigned int) i);
-        block_face(m, p[0], p[1], p[0], p[3], v3(-1, 0, 0), 0, h, 3, i ? stone : grey, seed + 41 + 100 * (unsigned int) i);
+        models_block_face(m, p[2], p[3], p[2], p[1], v3(1, 0, 0), 0, h, 3, i ? grey : stone, seed + 40 + 100 * (unsigned int) i);
+        models_block_face(m, p[0], p[1], p[0], p[3], v3(-1, 0, 0), 0, h, 3, i ? stone : grey, seed + 41 + 100 * (unsigned int) i);
         box(m, p[0] - 0.02f, h, p[1], p[2] + 0.02f, h + 0.05f, p[3] + 0.02f, ROCKY(0xf4e8c0));
         box(m, p[0] - 0.03f, 0, p[3] - 0.02f, p[2] + 0.03f, h + 0.02f, p[3] + 0.17f, ROCKY(color_vary(0xd0c49c, seed + 43 + (unsigned int) i, 0.03f)));
         box(m, p[0] - 0.045f, h + 0.02f, p[3] - 0.035f, p[2] + 0.045f, h + 0.07f, p[3] + 0.185f, ROCKY(0xfcf0c8));
