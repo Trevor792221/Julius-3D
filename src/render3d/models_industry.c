@@ -255,14 +255,6 @@ static void jar(mesh *m, float x, float z, float y, float h, float r, color_t c)
     shape_lathe(m, x, y, z, pr, ph, 4, 5, c, 2);
 }
 
-/** Amphora with a pointed foot */
-static void amphora(mesh *m, float x, float z, float y, float h, color_t c)
-{
-    float pr[] = { 0, h * 0.17f, h * 0.18f, h * 0.06f, h * 0.075f };
-    float ph[] = { 0, h * 0.3f, h * 0.62f, h * 0.86f, h };
-    shape_lathe(m, x, y, z, pr, ph, 5, 5, c, 2);
-}
-
 /** Simpler amphora for stacks of goods */
 static void amphora_small(mesh *m, float x, float z, float y, float h, color_t c)
 {
@@ -1793,10 +1785,10 @@ static void warehouse_space(mesh *m, const building *b)
 }
 
 // ---------------------------------------------------------------------------------------------
-// Docks, wharves and shipyards: modelled with the water on the north side (z = 0); the caller turns them
+// Treadwheel, for the cranes of the quarry and the dock
 
 /** Big wooden wheel men walk in, its axle along x, turned by `turn` radians */
-static void treadwheel(mesh *m, vec3 c, float r, float w, float turn, color_t col)
+void models_treadwheel(mesh *m, vec3 c, float r, float w, float turn, color_t col)
 {
     wheel_ring(m, c, 0, r, r * 0.88f, w * 0.22f, 18, col); // two rims joined by treads
     wheel_ring(m, v3(c.x - w * 0.42f, c.y, c.z), 0, r, r * 0.86f, w * 0.16f, 18, col);
@@ -1820,265 +1812,6 @@ static void treadwheel(mesh *m, vec3 c, float r, float w, float turn, color_t co
     mesh_set_detail(m, old);
 }
 
-/**
- * Treadwheel crane with its jib towards -z. turn: of its wheel; lift: how far the jib is raised (0 to 1);
- * load: height of the crate on its rope
- */
-static void treadwheel_crane(mesh *m, float x, float z, float y, float h, float turn, float lift, float load)
-{
-    const float reach = h * (0.92f - 0.16f * lift), top = h * (0.72f + 0.2f * lift);
-    vec3 tip = v3(x, y + top, z - reach);
-    color_t wood = WOOD;
-    mesh_box_c(m, x, z + 0.12f, 0.17f, 0.28f, y, y + 0.03f, WOOD_DARK, wood);
-    beam(m, v3(x - 0.11f, y + 0.03f, z + 0.02f), tip, 0.035f, 0.035f, wood);
-    beam(m, v3(x + 0.11f, y + 0.03f, z + 0.02f), tip, 0.035f, 0.035f, wood);
-    int old = mesh_set_detail(m, 1);
-    for (int i = 1; i < 5; i++) {
-        float f = i / 5.5f;
-        beam(m, v3(x - 0.11f * (1 - f), y + 0.03f + (top - 0.03f) * f, z + 0.02f - (reach + 0.02f) * f),
-            v3(x + 0.11f * (1 - f), y + 0.03f + (top - 0.03f) * f, z + 0.02f - (reach + 0.02f) * f), 0.02f, 0.02f, WOOD_DARK);
-    }
-    // the pulley, the stays and the lifting rope
-    wheel_ring(m, v3(x, tip.y, tip.z - 0.02f), 0, 0.03f, 0.01f, 0.02f, 8, 0x6a5a4a);
-    beam(m, tip, v3(x - 0.15f, y + 0.03f, z + 0.34f), 0.007f, 0.007f, 0xb0a080);
-    beam(m, tip, v3(x + 0.15f, y + 0.03f, z + 0.34f), 0.007f, 0.007f, 0xb0a080);
-    float ly = y + load;
-    beam(m, tip, v3(x, ly + 0.14f, tip.z), 0.007f, 0.007f, 0xb0a080);
-    beam(m, tip, v3(x, y + 0.38f, z + 0.1f), 0.007f, 0.007f, 0xb0a080);
-    for (int i = 0; i < 4; i++) {
-        beam(m, v3(x, ly + 0.14f, tip.z), v3(x + ((i & 1) ? 0.05f : -0.05f), ly + 0.08f, tip.z + ((i & 2) ? 0.05f : -0.05f)),
-            0.005f, 0.005f, 0xb0a080);
-    }
-    mesh_set_detail(m, old);
-    crate(m, x, tip.z, ly, 0.1f, 0x9a7646);
-    // twin wheels at either side of the frame
-    const float r = h * 0.24f;
-    vec3 c = v3(x, y + r + 0.03f, z + 0.16f);
-    for (int k = -1; k <= 1; k += 2) {
-        treadwheel(m, v3(x + k * 0.1f, c.y, c.z), r, 0.11f, turn, WOOD);
-        beam(m, v3(x + k * 0.17f, y + 0.03f, c.z - 0.14f), v3(x + k * 0.17f, c.y, c.z), 0.025f, 0.025f, WOOD_DARK);
-        beam(m, v3(x + k * 0.17f, y + 0.03f, c.z + 0.14f), v3(x + k * 0.17f, c.y, c.z), 0.025f, 0.025f, WOOD_DARK);
-    }
-}
-
-/*
- * The harbour buildings are drawn as the game draws them with the water to the east, which is
- * how the model frame wants them (models_industry turns them to the building's water side).
- */
-#define HARBOUR_PLASTER 0xe4dcc6
-
-/** Timber platform x0..x1, z0..z1 with its top at `top`, planks along x and piles under it */
-static void timber_deck(mesh *m, float x0, float z0, float x1, float z1, float top, unsigned int seed)
-{
-    color_t deck = color_vary(0x8a6a40, seed, 0.04f), side = color_vary(0x5a4026, seed + 1, 0.04f);
-    mesh_box(m, x0, -0.3f, z0, x1, top, z1, side, deck);
-    int old = mesh_set_detail(m, 1);
-    int n = (int) ((z1 - z0) / 0.11f);
-    for (int i = 1; i < n; i++) {
-        float z = z0 + (z1 - z0) * i / n;
-        mesh_quad(m, v3(x0, top + 0.002f, z - 0.004f), v3(x0, top + 0.002f, z + 0.004f),
-            v3(x1, top + 0.002f, z + 0.004f), v3(x1, top + 0.002f, z - 0.004f), color_scale(deck, 0.78f));
-    }
-    // heavy timbers along the sides
-    mesh_box(m, x0 - 0.01f, top - 0.07f, z1 - 0.02f, x1 + 0.01f, top - 0.01f, z1 + 0.012f, side, side);
-    mesh_box(m, x1 - 0.02f, top - 0.07f, z0 - 0.01f, x1 + 0.012f, top - 0.01f, z1 + 0.01f, side, side);
-    mesh_set_detail(m, old);
-}
-
-/** Posts under the water side of a deck, every `step` along z at x */
-static void piles(mesh *m, float x, float z0, float z1, float top, float step)
-{
-    int n = (int) ((z1 - z0) / step + 0.5f);
-    for (int i = 0; i <= n; i++) {
-        post(m, x, z0 + (z1 - z0) * i / (n ? n : 1), -0.4f, top - 0.02f, 0.026f, WOOD_DARK);
-    }
-}
-
-/** Railing of dark posts with two rails from (x0, z0) to (x1, z1) standing on y */
-static void deck_rail(mesh *m, float x0, float z0, float x1, float z1, float y, float h)
-{
-    float len = sqrtf((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0));
-    int n = (int) (len / 0.28f) + 1;
-    color_t c = 0x4a4038;
-    for (int i = 0; i <= n; i++) {
-        float t = (float) i / n;
-        post(m, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, y, y + h, 0.014f, c);
-    }
-    beam(m, v3(x0, y + h - 0.015f, z0), v3(x1, y + h - 0.015f, z1), 0.018f, 0.02f, c);
-    int old = mesh_set_detail(m, 1);
-    beam(m, v3(x0, y + h * 0.5f, z0), v3(x1, y + h * 0.5f, z1), 0.012f, 0.014f, 0x5a4e42);
-    mesh_set_detail(m, old);
-}
-
-/** White plastered store with a tiled roof, as on the dock and the wharf */
-static void harbour_house(mesh *m, float x0, float z0, float x1, float z1, float y, float wall_h,
-    shape_roof_type roof_type, float roof_h, unsigned int seed)
-{
-    color_t wall = color_vary(HARBOUR_PLASTER, seed, 0.03f);
-    color_t roof = color_vary(TERRACOTTA, seed + 1, 0.05f);
-    mesh_box(m, x0, y, z0, x1, y + wall_h, z1, wall, wall);
-    shape_roof(m, x0, z0, x1, z1, y + wall_h, roof_h, roof_type, 0.04f, roof, wall);
-}
-
-static void dock(mesh *m, const building *b)
-{
-    unsigned int seed = (unsigned int) b->id;
-    const float top = 0.12f;
-    // grass round the buildings on the land side
-    mesh_flat(m, INSET, INSET, 2.4f, 3 - INSET, 0.006f, color_vary(0x6e8a3e, seed + 50, 0.05f));
-    // timber quay along the north, out over the water to the east
-    timber_deck(m, 0.12f, 0.1f, 2.98f, 1.72f, top, seed);
-    piles(m, 2.96f, 0.12f, 1.7f, top, 0.4f);
-    deck_rail(m, 0.6f, 0.12f, 1.25f, 0.12f, top, 0.26f);
-    deck_rail(m, 1.6f, 0.12f, 2.4f, 0.12f, top, 0.26f);
-    deck_rail(m, 0.14f, 0.3f, 0.14f, 0.9f, top, 0.26f);
-    // the white stores along the south side
-    harbour_house(m, 0.18f, 1.72f, 1.5f, 2.86f, 0, 0.62f, SHAPE_ROOF_GABLE_X, 0.3f, seed + 2);
-    harbour_house(m, 1.5f, 1.38f, 2.6f, 2.86f, 0, 0.56f, SHAPE_ROOF_HIP, 0.28f, seed + 4);
-    // a loft rising out of the second roof
-    mesh_box(m, 1.72f, 0.56f, 1.95f, 2.18f, 0.88f, 2.4f, color_vary(HARBOUR_PLASTER, seed + 6, 0.03f), 0xcfc6b0);
-    mesh_box(m, 1.82f, 0.88f, 2.05f, 2.08f, 0.9f, 2.3f, 0x3a3028, 0x3a3028);
-    shape_door(m, 0.9f, 2.86f, 0.02f, 0.16f, 0.3f, FACE_SOUTH, 0, MARBLE_SHADE, WOOD_DARK);
-    shape_door(m, 1.95f, 2.86f, 0.02f, 0.16f, 0.3f, FACE_SOUTH, 0, MARBLE_SHADE, WOOD_DARK);
-    shape_door(m, 0.6f, 1.72f, top, 0.16f, 0.28f, FACE_NORTH, 0, MARBLE_SHADE, WOOD_DARK);
-    shape_window(m, 2.6f, 2.2f, 0.3f, 0.08f, 0.1f, FACE_EAST, 0, MARBLE_SHADE, 0);
-    // a bush against the west wall
-    mesh_blob(m, 0.16f, 0.2f, 1.78f, 0.12f, 0.16f, 0.12f, color_vary(0x3e7a2a, seed + 8, 0.06f));
-    // cargo on the quay: a red bollard, crates, amphorae and sacks
-    mesh_cylinder(m, 1.95f, 0.3f, 0.06f, top, top + 0.1f, 8, 0x8a3a22, 0xa04a2a);
-    for (int i = 0; i < 4; i++) {
-        crate(m, 1.1f + 0.13f * (i & 1), 0.85f + 0.13f * (i >> 1), top, 0.11f, color_vary(0x8a6a42, seed + 10 + i, 0.07f));
-    }
-    crate(m, 1.16f, 0.91f, top + 0.11f, 0.1f, color_vary(0x7a5a3a, seed + 15, 0.07f));
-    for (int i = 0; i < 4; i++) {
-        amphora(m, 0.45f + 0.13f * (i & 1), 0.5f + 0.15f * (i >> 1), top - 0.01f, 0.2f,
-            color_vary(0x9a5e3c, seed + 30 + i, 0.06f));
-    }
-    for (int i = 0; i < 3; i++) {
-        sack(m, 1.7f + 0.12f * i, 1.2f, top, 0.1f, color_vary(0xcdb27a, seed + 40 + i, 0.05f));
-    }
-}
-
-static void wharf(mesh *m, const building *b)
-{
-    unsigned int seed = (unsigned int) b->id;
-    const float top = 0.14f;
-    // the whole wharf stands on a timber platform, out over the water to the east
-    timber_deck(m, 0.06f, 0.06f, 1.96f, 1.94f, top, seed);
-    piles(m, 1.94f, 0.08f, 1.92f, top, 0.45f);
-    for (int i = 0; i < 4; i++) {
-        post(m, 0.4f + 0.45f * i, 1.94f, -0.4f, top - 0.02f, 0.026f, WOOD_DARK);
-    }
-    // two white fishermen's houses along the south side
-    harbour_house(m, 0.1f, 1.22f, 0.6f, 1.86f, top, 0.36f, SHAPE_ROOF_GABLE_X, 0.2f, seed + 2);
-    harbour_house(m, 0.7f, 1.08f, 1.38f, 1.92f, top, 0.46f, SHAPE_ROOF_GABLE_X, 0.24f, seed + 4);
-    shape_door(m, 1.0f, 1.9f, top, 0.12f, 0.24f, FACE_SOUTH, 0, MARBLE_SHADE, WOOD_DARK);
-    shape_window(m, 0.38f, 1.9f, top + 0.2f, 0.07f, 0.09f, FACE_SOUTH, 0, MARBLE_SHADE, 0);
-    shape_window(m, 1.36f, 1.5f, top + 0.22f, 0.07f, 0.09f, FACE_EAST, 0, MARBLE_SHADE, 0);
-    // railings round the open deck
-    deck_rail(m, 0.55f, 0.08f, 1.94f, 0.08f, top, 0.24f);
-    deck_rail(m, 1.94f, 0.1f, 1.94f, 1.9f, top, 0.24f);
-    deck_rail(m, 0.08f, 0.2f, 0.08f, 0.8f, top, 0.24f);
-    // red mooring posts, barrels and the day's catch
-    mesh_cylinder(m, 1.2f, 0.3f, 0.05f, top, top + 0.09f, 8, 0x8a3a22, 0xa04a2a);
-    mesh_cylinder(m, 1.75f, 0.9f, 0.05f, top, top + 0.09f, 8, 0x8a3a22, 0xa04a2a);
-    barrel(m, 0.45f, 0.4f, top, 0.05f, 0.12f, color_vary(WOOD, seed + 5, 0.05f));
-    barrel(m, 0.57f, 0.42f, top, 0.05f, 0.12f, color_vary(WOOD, seed + 6, 0.05f));
-    for (int i = 0; i < 3; i++) {
-        basket(m, 1.2f + 0.1f * i, 0.8f + 0.05f * (i & 1), top, 0.045f, 0.045f, color_vary(0xa8b0b8, seed + i, 0.05f));
-    }
-    int old = mesh_set_detail(m, 1);
-    lump(m, 1.5f, top, 0.55f, 0.15f, 0.045f, 0.1f, 0x7a7462, seed + 7);
-    mesh_set_detail(m, old);
-}
-
-/** Rib of the ship's frame: from the keel out and up to the gunwale on both sides */
-static void hull_rib(mesh *m, float cx, float z, float y_keel, float half, float h, color_t c)
-{
-    for (int s = -1; s <= 1; s += 2) {
-        vec3 k = v3(cx, y_keel, z);
-        vec3 bilge = v3(cx + s * half * 0.8f, y_keel + h * 0.25f, z);
-        vec3 top = v3(cx + s * half, y_keel + h, z);
-        beam(m, k, bilge, 0.03f, 0.03f, c);
-        beam(m, bilge, top, 0.03f, 0.03f, c);
-    }
-}
-
-static void shipyard(mesh *m, const building *b)
-{
-    unsigned int seed = (unsigned int) b->id;
-    // earth floor inside a low stone kerb, open to the water on the east
-    color_t kerb = color_vary(0xb8b09a, seed, 0.03f), earth = color_vary(0x9c8a74, seed + 1, 0.04f);
-    mesh_flat(m, 0.04f, 0.04f, 1.96f, 1.96f, 0.004f, color_vary(0x6e8a3e, seed + 9, 0.05f));
-    mesh_box(m, 0.12f, 0, 0.12f, 1.8f, 0.06f, 1.88f, kerb, earth);
-    mesh_box(m, 0.12f, 0.06f, 0.12f, 1.8f, 0.11f, 0.2f, kerb, kerb);
-    mesh_box(m, 0.12f, 0.06f, 1.8f, 1.8f, 0.11f, 1.88f, kerb, kerb);
-    mesh_box(m, 0.12f, 0.06f, 0.2f, 0.2f, 0.11f, 1.8f, kerb, kerb);
-    // slipway timbers out to the water
-    mesh_box(m, 1.8f, -0.3f, 0.3f, 1.96f, 0.04f, 1.5f, WOOD_DARK, color_vary(WOOD, seed + 2, 0.05f));
-    // the ship on the stocks: a big frame of pale new timber, its stem curling up at the north
-    const float cx = 1.22f, zs = 1.82f, ze = 0.22f, yk = 0.1f;
-    color_t timber = color_vary(0xe6d4a4, seed + 3, 0.04f), dark = color_scale(timber, 0.8f);
-    beam(m, v3(cx, yk, zs), v3(cx, yk, ze), 0.05f, 0.05f, dark);
-    for (int i = 0; i < 4; i++) {
-        float z = zs - 0.1f - 0.4f * i;
-        mesh_box_c(m, cx, z, 0.06f, 0.04f, 0.06f, yk - 0.02f, WOOD_DARK, WOOD);
-    }
-    const int ribs = 13;
-    for (int i = 0; i < ribs; i++) {
-        float t = (i + 0.5f) / ribs;
-        float z = zs + (ze - zs) * t;
-        float half = 0.4f * sqrtf(sinf(PI_F * (0.1f + 0.85f * t))) + 0.03f;
-        hull_rib(m, cx, z, yk, half, 0.34f + 0.12f * t, timber);
-    }
-    // gunwales and a stringer along the ribs
-    for (int s = -1; s <= 1; s += 2) {
-        vec3 prev = v3(0, 0, 0), prev_low = v3(0, 0, 0);
-        for (int i = 0; i < ribs; i++) {
-            float t = (i + 0.5f) / ribs;
-            float z = zs + (ze - zs) * t;
-            float half = 0.4f * sqrtf(sinf(PI_F * (0.1f + 0.85f * t))) + 0.03f;
-            vec3 p = v3(cx + s * half, yk + 0.34f + 0.12f * t, z);
-            vec3 q = v3(cx + s * half * 0.8f, yk + (0.34f + 0.12f * t) * 0.25f, z);
-            if (i) {
-                beam(m, prev, p, 0.024f, 0.024f, timber);
-                beam(m, prev_low, q, 0.02f, 0.02f, dark);
-            }
-            prev = p;
-            prev_low = q;
-        }
-    }
-    // the stem, curving up high and back over the bow
-    vec3 stem[6] = { v3(cx, yk, ze), v3(cx, yk + 0.22f, ze - 0.12f), v3(cx, yk + 0.5f, ze - 0.18f),
-        v3(cx, yk + 0.78f, ze - 0.14f), v3(cx, yk + 0.98f, ze - 0.02f), v3(cx, yk + 1.06f, ze + 0.12f) };
-    for (int i = 0; i < 5; i++) {
-        beam(m, stem[i], stem[i + 1], 0.045f, 0.04f, timber);
-    }
-    // frames of the bow rising to the stem
-    for (int s = -1; s <= 1; s += 2) {
-        beam(m, v3(cx + s * 0.12f, yk + 0.46f, ze + 0.12f), stem[3], 0.024f, 0.024f, timber);
-        beam(m, v3(cx + s * 0.08f, yk + 0.3f, ze + 0.06f), stem[2], 0.024f, 0.024f, timber);
-    }
-    vec3 stern[3] = { v3(cx, yk, zs), v3(cx, yk + 0.2f, zs + 0.08f), v3(cx, yk + 0.42f, zs + 0.1f) };
-    beam(m, stern[0], stern[1], 0.04f, 0.04f, dark);
-    beam(m, stern[1], stern[2], 0.04f, 0.04f, dark);
-    // shores propping the hull
-    int old = mesh_set_detail(m, 1);
-    for (int i = 1; i < ribs; i += 3) {
-        float z = zs + (ze - zs) * (i + 0.5f) / ribs;
-        beam(m, v3(cx - 0.56f, 0.06f, z), v3(cx - 0.34f, yk + 0.15f, z), 0.02f, 0.02f, WOOD_DARK);
-        beam(m, v3(cx + 0.56f, 0.06f, z), v3(cx + 0.34f, yk + 0.15f, z), 0.02f, 0.02f, WOOD_DARK);
-    }
-    mesh_set_detail(m, old);
-    // the crane and its winch at the north-west corner, lifting timber to the ship
-    treadwheel_crane(m, 0.5f, 0.85f, 0.06f, 0.95f, 0.3f, 0.4f, 0.4f);
-    // timber stacked on the floor
-    color_t bark = color_vary(0x6e5236, seed + 7, 0.05f);
-    log_z(m, 1.1f, 1.75f, 0.1f, 0.35f, 0.04f, bark);
-    log_z(m, 1.1f, 1.75f, 0.1f, 0.44f, 0.04f, bark);
-    log_z(m, 1.15f, 1.7f, 0.17f, 0.4f, 0.04f, bark);
-}
-
 int models_industry(mesh *out, const building *b)
 {
     unsigned int seed = (unsigned int) b->id * 747796405u;
@@ -2090,16 +1823,17 @@ int models_industry(mesh *out, const building *b)
         case BUILDING_SHIPYARD:
         case BUILDING_DOCK:
         case BUILDING_WHARF:
-            if (b->type == BUILDING_DOCK) {
-                dock(out, b);
-            } else if (b->type == BUILDING_WHARF) {
-                wharf(out, b);
-            } else {
-                shipyard(out, b);
-            }
             {
-                int water_side = b->type == BUILDING_DOCK ? b->data.dock.orientation : b->data.industry.orientation;
-                return MODEL_FIXED_TURNS + (4 - (water_side & 3)) % 4;
+                const int water_side = (b->type == BUILDING_DOCK ? b->data.dock.orientation : b->data.industry.orientation) & 3;
+                if (b->type == BUILDING_DOCK) {
+                    models_dock(out, seed);
+                } else if (b->type == BUILDING_WHARF) {
+                    models_wharf(out, seed);
+                } else {
+                    // the four pictures show the ship with its stem to the water or to the land
+                    models_shipyard(out, water_side == 0 || water_side == 3, seed);
+                }
+                return MODEL_FIXED_TURNS + (4 - water_side) % 4;
             }
         case BUILDING_WHEAT_FARM: case BUILDING_VEGETABLE_FARM: case BUILDING_FRUIT_FARM:
         case BUILDING_OLIVE_FARM: case BUILDING_VINES_FARM: case BUILDING_PIG_FARM:
@@ -2150,7 +1884,7 @@ static void marble_quarry_moving(mesh *m, float t)
     // up out of the pit with a block, a pause, down again
     float up = models_ease(t, 0.05f, 0.45f) - models_ease(t, 0.55f, 0.95f);
     const float cx = 1.5f, cz = 0.3f, r = 0.3f;
-    treadwheel(m, v3(cx, r + 0.04f, cz), r, 0.12f, up * 7.0f, 0x9a6a46);
+    models_treadwheel(m, v3(cx, r + 0.04f, cz), r, 0.12f, up * 7.0f, 0x9a6a46);
     vec3 tip = v3(1.18f, 0.78f, 0.98f);
     float y = -0.41f + 0.72f * up;
     int old = mesh_set_detail(m, 1);
@@ -2384,20 +2118,6 @@ static void warehouse_moving(mesh *m, int state, float t)
     }
 }
 
-static void dock_moving(mesh *m, int state, float t)
-{
-    const float top = 0.12f;
-    float up = state & MODEL_WORKING ? models_swing(t) : 0.35f;
-    int crane = m->count;
-    treadwheel_crane(m, 2.42f, 0.5f, top, 1.25f, up * 5.0f, up, 0.06f + 0.62f * up);
-    mesh_turn(m, crane, 1, 2.42f, 0.5f);
-    // dockers without work sit on the quay
-    static const float X[3] = { 2.02f, 2.3f, 2.52f }, Z[3] = { 1.08f, 1.24f, 1.06f }, H[3] = { 1.1f, -2.6f, -1.2f };
-    for (int i = 0; i < (state >> 1) && i < 3; i++) {
-        person_idler(m, X[i], top, Z[i], 0.42f, H[i], 0xf4f0e8);
-    }
-}
-
 void models_industry_moving(mesh *out, const building *b, int state, float t)
 {
     switch (b->type) {
@@ -2413,7 +2133,7 @@ void models_industry_moving(mesh *out, const building *b, int state, float t)
         case BUILDING_MARKET: market_moving(out, state, t); break;
         case BUILDING_GRANARY: granary_moving(out, state, t); break;
         case BUILDING_WAREHOUSE: warehouse_moving(out, state, t); break;
-        case BUILDING_DOCK: dock_moving(out, state, t); break;
+        case BUILDING_DOCK: models_dock_moving(out, state, t); break;
         default: break;
     }
 }

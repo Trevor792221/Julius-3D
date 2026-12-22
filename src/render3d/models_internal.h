@@ -126,6 +126,14 @@ void models_villa(mesh *m, int level, int picture, unsigned int seed);
 /** Palaces (models_villas.c): house level 16 to 19 */
 void models_palace(mesh *m, int level, int picture, unsigned int seed);
 
+// The harbour, in models_harbour.c, with the water on the north side (z = 0)
+void models_shipyard(mesh *m, int stem_to_water, unsigned int seed);
+void models_wharf(mesh *m, unsigned int seed);
+void models_dock(mesh *m, unsigned int seed);
+void models_dock_moving(mesh *m, int state, float t);
+/** Big wooden wheel men walk in, its axle along x, turned by `turn` radians */
+void models_treadwheel(mesh *m, vec3 c, float r, float w, float turn, color_t col);
+
 // The small public buildings, in models_offices.c
 void models_doctor(mesh *m, unsigned int seed);
 void models_barber(mesh *m, unsigned int seed);

@@ -1,7 +1,8 @@
 ### New in this beta
-- **Doctor, barber, prefecture and engineers' post**: rebuilt from the original pictures, with their arches, canopy, barrel roof, pilasters, lamp and banners
+- **Shipyard, dock and wharf**: rebuilt from the original pictures of all four sides, with the ship on its slipway, the cranes, the stores with their gallery, stairs, nets and ropes; the shore now falls away under their decks
 
 ### Also rebuilt from the original art in recent betas
+* **Doctor, barber, prefecture and engineers' post**: rebuilt from the original pictures, with their arches, canopy, barrel roof, pilasters, lamp and banners
 * **The five workshops are rebuilt from the original art.** The wine maker has its treading vat on a timber stage, a store full of jars and a tub that catches the must. The oil maker's pink upper floor stands on arches over red-banded jars, with a working screw press. The smithy has its long trough of glowing iron with spears behind it, the furniture maker a saw on a plank and new chairs coming out of the hall, and the potter a stone kiln, shelves of painted pots and a wheel. The forge and the kiln light up their yards at night.
 * **Large temples**: all five are rebuilt from the original pictures. Ceres has fruit trees and twin stairs, Neptune pools with leaping dolphins and round steps, Mercury three terraces of cypresses, Mars walled gardens with red standards and his statue with the tall shield, Venus a round-backed temple above flower beds. At night fires burn beside the stairs and in the porch.
 * The signs before the small temples are clearer: a head on Mercury's coin, a sail on Neptune's ship; the small temple's Mars no longer carries two shields.

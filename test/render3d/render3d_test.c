@@ -1572,6 +1572,17 @@ static int compare_buildings(const char *file, const char *dir, const char *list
         printf("  type %d: building %d at %d,%d size %d image %d\n", b->type, b->id, b->x, b->y, b->size,
             map_image_at(b->grid_offset) - image_group(building_properties_for_type(b->type)->image_group));
         farm_growth(b);
+        const char *side = getenv("RENDER3D_WATER_SIDE");
+        if (side && (b->type == BUILDING_DOCK || b->type == BUILDING_WHARF || b->type == BUILDING_SHIPYARD)) {
+            // a harbour building with its water on another side (0 to 3), on the same ground
+            if (b->type == BUILDING_DOCK) {
+                b->data.dock.orientation = (signed char) (atoi(side) & 3);
+            } else {
+                b->data.industry.orientation = (unsigned char) (atoi(side) & 3);
+            }
+            const building_properties *props = building_properties_for_type(b->type);
+            stand_in_image = image_group(props->image_group) + props->image_offset + (atoi(side) & 3) * (b->type == BUILDING_DOCK ? 12 : 1);
+        }
         if (getenv("RENDER3D_MOVING")) {
             put_to_work(b);
         }
@@ -1583,6 +1594,7 @@ static int compare_buildings(const char *file, const char *dir, const char *list
         } else {
             compare_building(b, dir);
         }
+        stand_in_image = 0;
     }
     return 1;
 }
