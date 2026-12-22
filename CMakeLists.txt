@@ -497,6 +497,9 @@ set(RENDER3D_FILES
     ${PROJECT_SOURCE_DIR}/src/render3d/camera.c
     ${PROJECT_SOURCE_DIR}/src/render3d/mesh.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_animals.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_boats.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_carts.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_common.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_decor.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_entertainment.c

@@ -123,8 +123,14 @@ void model_path(mesh *m, const path_tile *p);
 /** Stones and grass along the path */
 void model_path_side(mesh *m, const path_tile *p, unsigned int seed);
 
+/** The pose (0..127) a figure has now, for model_figure: 0 when it stands still */
+int model_figure_pose(const figure *f, int moving, unsigned int millis);
+
+/** Boats and what floats: as large as on the map. All others have the size of walkers (a person is 0.32 high). */
+int model_figure_is_boat(const figure *f);
+
 /**
- * Builds the model of a figure in the given animation pose (0..3).
+ * Builds the model of a figure in the given animation pose, facing +x.
  * Returns 0 if the figure is not drawn.
  */
 int model_figure(mesh *out, const figure *f, int pose);

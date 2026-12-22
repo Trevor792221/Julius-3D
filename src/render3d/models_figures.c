@@ -1,6 +1,10 @@
-// Walkers, animals, carts and boats
+// Walkers, and what they ride, push and carry (see models_animals.c, models_carts.c and models_boats.c)
 
+#include "models_creatures.h"
 #include "models_internal.h"
+#include "models_person.h"
+
+#include "figure/action.h"
 
 #include <string.h>
 
@@ -221,73 +225,6 @@ static void elathe(mesh *m, float cx, float cz, const ering *ring, int count, in
     }
 }
 
-/** Ring of a body lying along x (animals, hulls) */
-typedef struct {
-    float x, ry, rz;  // position along x and radii
-    float oy;         // shift up
-    color_t color;
-} xring;
-
-/** Body along x; under (if not 0) tints the underside */
-static void xlathe(mesh *m, float cy, float cz, const xring *ring, int count, int segs, color_t under)
-{
-    if (count > MAX_RINGS) {
-        count = MAX_RINGS;
-    }
-    if (segs > MAX_SEGS) {
-        segs = MAX_SEGS;
-    }
-    vec3 p[MAX_RINGS][MAX_SEGS], n[MAX_RINGS][MAX_SEGS];
-    color_t col[MAX_RINGS][MAX_SEGS];
-    for (int i = 0; i < count; i++) {
-        int lo = i, hi = i;
-        while (lo > 0 && fabsf(ring[lo].x - ring[i].x) < 1e-5f) {
-            lo--;
-        }
-        while (hi < count - 1 && fabsf(ring[hi].x - ring[i].x) < 1e-5f) {
-            hi++;
-        }
-        float r_avg = (ring[i].ry + ring[i].rz) / 2;
-        float dr = (ring[hi].ry + ring[hi].rz) / 2 - (ring[lo].ry + ring[lo].rz) / 2;
-        float dx = ring[hi].x - ring[lo].x;
-        float len = sqrtf(dr * dr + dx * dx);
-        float nr = len > 1e-6f ? dx / len : 1, nx = len > 1e-6f ? -dr / len : 0;
-        for (int j = 0; j < segs; j++) {
-            float a = 2 * PI_F * j / segs;
-            float ca = cosf(a), sa = sinf(a);
-            p[i][j] = v3(ring[i].x, cy + ring[i].oy + ring[i].ry * sa, cz + ring[i].rz * ca);
-            col[i][j] = ring[i].color;
-            if (under && sa < -0.2f) {
-                col[i][j] = color_mix(ring[i].color, under, fminf(1, (-sa - 0.2f) * 1.6f));
-            }
-            float ky = r_avg > 1e-6f ? r_avg / fmaxf(ring[i].ry, 1e-5f) : 1;
-            float kz = r_avg > 1e-6f ? r_avg / fmaxf(ring[i].rz, 1e-5f) : 1;
-            n[i][j] = v3_normalize(v3(nx, nr * sa * ky, nr * ca * kz));
-            if (r_avg < 1e-5f) {
-                n[i][j] = v3(i == 0 ? -1.0f : 1.0f, 0, 0);
-            }
-        }
-    }
-    for (int i = 0; i < count - 1; i++) {
-        if (fabsf(ring[i + 1].x - ring[i].x) < 1e-6f && fabsf(ring[i + 1].ry - ring[i].ry) < 1e-6f) {
-            continue;
-        }
-        int pt0 = ring[i].ry < 1e-5f, pt1 = ring[i + 1].ry < 1e-5f;
-        const color_t *c0 = col[i], *c1 = col[i + 1];
-        for (int j = 0; j < segs; j++) {
-            int k = (j + 1) % segs;
-            if (pt0) {
-                tri_nc(m, p[i][j], p[i + 1][k], p[i + 1][j], n[i][j], n[i + 1][k], n[i + 1][j], c0[j], c1[k], c1[j]);
-            } else if (pt1) {
-                tri_nc(m, p[i][j], p[i][k], p[i + 1][j], n[i][j], n[i][k], n[i + 1][j], c0[j], c0[k], c1[j]);
-            } else {
-                tri_nc(m, p[i][j], p[i][k], p[i + 1][k], n[i][j], n[i][k], n[i + 1][k], c0[j], c0[k], c1[k]);
-                tri_nc(m, p[i][j], p[i + 1][k], p[i + 1][j], n[i][j], n[i + 1][k], n[i + 1][j], c0[j], c1[k], c1[j]);
-            }
-        }
-    }
-}
-
 /** Little octahedron (hands, knobs) */
 static void knob(mesh *m, vec3 c, float r, color_t color)
 {
@@ -345,7 +282,7 @@ static vec3 vadd3(vec3 a, float x, float y, float z)
 
 enum {
     ARM_SWING,
-    ARM_FORWARD,  // pushing a cart
+    ARM_FORWARD,  // held out in front
     ARM_HOLD,     // holding a staff or spear upright
     ARM_DOWN,     // carrying something at the side
     ARM_SHIELD,   // shield held in front
@@ -353,7 +290,9 @@ enum {
     ARM_HEAD,     // steadying a load on the head
     ARM_REINS,
     ARM_RAISE,    // raised up and back (throwing, whip, torch)
-    ARM_FOLD      // hands together in front
+    ARM_FOLD,     // hands together in front
+    ARM_PUSH,     // pushing a cart, bent forward
+    ARM_BACK      // pulling one
 };
 
 enum {
@@ -365,20 +304,20 @@ enum {
 };
 
 enum {
-    HEAD_HAIR,
-    HEAD_BALD,
-    HEAD_CAP,
-    HEAD_GALEA,
-    HEAD_HELMET,
-    HEAD_GLADIATOR,
-    HEAD_HOOD,
-    HEAD_WREATH,
-    HEAD_CONICAL,
-    HEAD_FEATHERS,
-    HEAD_MASK,
-    HEAD_TURBAN,
-    HEAD_HAT,
-    HEAD_CRESTED
+    GEAR_HAIR,
+    GEAR_BALD,
+    GEAR_CAP,
+    GEAR_GALEA,
+    GEAR_HELMET,
+    GEAR_GLADIATOR,
+    GEAR_HOOD,
+    GEAR_WREATH,
+    GEAR_CONICAL,
+    GEAR_FEATHERS,
+    GEAR_MASK,
+    GEAR_TURBAN,
+    GEAR_HAT,
+    GEAR_CRESTED
 };
 
 typedef struct {
@@ -517,22 +456,22 @@ static void head_gear(mesh *m, const body_look *b, vec3 h, int segs)
     const float hairline = hi ? 0.0125f : 0.006f;
     color_t hc = b->head_color ? b->head_color : b->hair;
     switch (b->head) {
-        case HEAD_BALD:
+        case GEAR_BALD:
             break;
-        case HEAD_HAIR:
-        case HEAD_WREATH:
-        case HEAD_MASK:
-        case HEAD_FEATHERS:
+        case GEAR_HAIR:
+        case GEAR_WREATH:
+        case GEAR_MASK:
+        case GEAR_FEATHERS:
             head_cap(m, vadd3(h, -0.002f, 0.002f, 0), rx * 1.1f, ry * 1.06f, rz * 1.12f, hairline, 0.02f, segs,
                 b->hair, color_scale(b->hair, 0.8f));
-            if (b->head == HEAD_WREATH) {
+            if (b->head == GEAR_WREATH) {
                 // laurel wreath
                 ering w[2] = {
                     { h.y + 0.006f, rx * 1.12f, rz * 1.15f, -0.002f, 0x4f7a32 },
                     { h.y + 0.014f, rx * 1.05f, rz * 1.08f, -0.002f, 0x6a9a3c }
                 };
                 elathe(m, h.x, h.z, w, 2, segs, 0, 0);
-            } else if (b->head == HEAD_FEATHERS) {
+            } else if (b->head == GEAR_FEATHERS) {
                 ering w[2] = {
                     { h.y + 0.002f, rx * 1.12f, rz * 1.15f, 0, 0xb03a2e },
                     { h.y + 0.01f, rx * 1.12f, rz * 1.15f, 0, 0xb03a2e }
@@ -544,7 +483,7 @@ static void head_gear(mesh *m, const body_look *b, vec3 h, int segs)
                     vec3 side = v3(0.006f, 0, 0);
                     sheet_tri(m, v3_sub(base, side), v3_add(base, side), tip, i ? 0xe8e0d0 : 0x3a6ab0, 0x2a2a2a);
                 }
-            } else if (b->head == HEAD_MASK) {
+            } else if (b->head == GEAR_MASK) {
                 // theatre mask over the face
                 ell(m, vadd3(h, 0.02f, -0.002f, 0), 0.008f, 0.03f, 0.022f, 5, 3, hc, color_scale(hc, 0.8f));
                 knob(m, vadd3(h, 0.027f, 0.005f, 0.008f), 0.004f, 0x1a1410);
@@ -552,21 +491,21 @@ static void head_gear(mesh *m, const body_look *b, vec3 h, int segs)
                 knob(m, vadd3(h, 0.027f, -0.013f, 0), 0.005f, 0x1a1410);
             }
             break;
-        case HEAD_CAP:
+        case GEAR_CAP:
             head_cap(m, vadd3(h, -0.002f, 0.004f, 0), rx * 1.12f, ry * 1.25f, rz * 1.15f, 0.01f, 0.01f, segs,
                 hc, color_scale(hc, 0.85f));
             break;
-        case HEAD_HOOD:
+        case GEAR_HOOD:
             head_cap(m, vadd3(h, -0.004f, 0.002f, 0), rx * 1.2f, ry * 1.15f, rz * 1.25f, 0.012f, 0.045f, segs,
                 hc, color_scale(hc, 0.85f));
             break;
-        case HEAD_TURBAN:
+        case GEAR_TURBAN:
             head_cap(m, vadd3(h, -0.002f, 0.006f, 0), rx * 1.2f, ry * 1.2f, rz * 1.25f, 0.008f, 0.012f, segs,
                 hc, color_scale(hc, 0.85f));
             ell(m, vadd3(h, -0.002f, 0.025f, 0), rx * 1.0f, 0.014f, rz * 1.05f, segs, segs > 5 ? 3 : 2, hc,
                 color_scale(hc, 0.9f));
             break;
-        case HEAD_HAT: {
+        case GEAR_HAT: {
             head_cap(m, vadd3(h, -0.002f, 0.002f, 0), rx * 1.1f, ry * 1.06f, rz * 1.12f, hairline, 0.02f, segs,
                 b->hair, color_scale(b->hair, 0.8f));
             ering crown[3] = {
@@ -578,33 +517,33 @@ static void head_gear(mesh *m, const body_look *b, vec3 h, int segs)
             brim(m, vadd3(h, 0, 0.013f, 0), 0.024f, 0.05f, 0.006f, segs, hc);
             break;
         }
-        case HEAD_GALEA:
-        case HEAD_HELMET:
-        case HEAD_GLADIATOR:
-        case HEAD_CONICAL:
-        case HEAD_CRESTED: {
+        case GEAR_GALEA:
+        case GEAR_HELMET:
+        case GEAR_GLADIATOR:
+        case GEAR_CONICAL:
+        case GEAR_CRESTED: {
             color_t metal = hc;
             head_cap(m, vadd3(h, -0.002f, 0.003f, 0), rx * 1.18f, ry * 1.12f, rz * 1.2f, 0.01f, 0.018f, segs,
                 metal, color_scale(metal, 0.8f));
-            if (b->head == HEAD_HELMET) {
+            if (b->head == GEAR_HELMET) {
                 // a narrow rim and a knob on top
                 brim(m, vadd3(h, 0, 0.004f, 0), 0.027f, 0.036f, 0.005f, segs, color_scale(metal, 0.9f));
                 limb_c(m, vadd3(h, -0.002f, 0.03f, 0), vadd3(h, -0.002f, 0.042f, 0), 0.006f, 0.004f, 4, metal, metal, 2);
             }
-            if (b->head == HEAD_CONICAL) {
+            if (b->head == GEAR_CONICAL) {
                 ering cone[2] = {
                     { h.y + 0.022f, 0.02f, 0.019f, -0.002f, metal },
                     { h.y + 0.052f, 0, 0, -0.004f, color_scale(metal, 1.15f) }
                 };
                 elathe(m, h.x, h.z, cone, 2, segs, 0, 0);
             }
-            if (b->head == HEAD_GALEA || b->head == HEAD_GLADIATOR) {
+            if (b->head == GEAR_GALEA || b->head == GEAR_GLADIATOR) {
                 // neck guard
                 vec3 n0 = vadd3(h, -0.026f, -0.012f, -0.022f), n1 = vadd3(h, -0.026f, -0.012f, 0.022f);
                 vec3 n2 = vadd3(h, -0.042f, -0.022f, 0.026f), n3 = vadd3(h, -0.042f, -0.022f, -0.026f);
                 sheet_quad(m, n0, n1, n2, n3, metal, color_scale(metal, 0.7f));
             }
-            if (b->head == HEAD_GALEA && segs > 5) {
+            if (b->head == GEAR_GALEA && segs > 5) {
                 // cheek guards
                 for (int s = -1; s <= 1; s += 2) {
                     vec3 c0 = vadd3(h, 0.006f, -0.002f, s * 0.027f), c1 = vadd3(h, 0.018f, -0.004f, s * 0.025f);
@@ -612,7 +551,7 @@ static void head_gear(mesh *m, const body_look *b, vec3 h, int segs)
                     sheet_tri(m, c0, c1, c2, metal, color_scale(metal, 0.7f));
                 }
             }
-            if (b->head == HEAD_GLADIATOR) {
+            if (b->head == GEAR_GLADIATOR) {
                 brim(m, vadd3(h, 0, 0.002f, 0), 0.026f, 0.045f, 0.01f, segs, metal);
                 // grille over the face
                 ell(m, vadd3(h, 0.016f, -0.004f, 0), 0.012f, 0.022f, 0.02f, 5, 2, color_scale(metal, 0.75f),
@@ -1019,6 +958,8 @@ static void humanoid(mesh *m, const body_look *b, int pose, body_pose *out)
         float sw = s ? swing : -swing; // opposite to the leg on the same side
         switch (mode) {
             case ARM_FORWARD: arm_joints(sh, side, 0.35f, 0.55f, 0.1f, &elbow, &hand); break;
+            case ARM_PUSH: arm_joints(sh, side, 1.15f, 0.45f, 0.10f, &elbow, &hand); break;
+            case ARM_BACK: arm_joints(sh, side, 0.02f, -0.10f, 0.14f, &elbow, &hand); break;
             case ARM_HOLD: arm_joints(sh, side, 0.18f, 1.25f, 0.16f, &elbow, &hand); break;
             case ARM_DOWN: arm_joints(sh, side, 0.06f * sw, 0.08f, 0.2f, &elbow, &hand); break;
             case ARM_SHIELD: arm_joints(sh, side, 0.4f, 1.15f, 0.1f, &elbow, &hand); break;
@@ -1376,612 +1317,92 @@ static void groma(mesh *m, vec3 hand)
 }
 
 // ---------------------------------------------------------------------------------------------
-// Animals
+// Poses
 
-enum { EARS_NONE, EARS_POINTED, EARS_LONG, EARS_ROUND };
-enum { TAIL_NONE, TAIL_HORSE, TAIL_BUSHY, TAIL_TUFT, TAIL_SHORT };
-
-typedef struct {
-    float length, height, girth, width;
-    float leg_r;
-    float neck_len, neck_up, neck_r;
-    float head_len, head_r, head_down;
-    color_t body, belly, legs, hooves, mane, head;
-    int ears, tail, stripes, hump, wool, mane_type;
-    int segs;
-} animal_look;
-
-typedef struct {
-    float back_y;    // height of the back, where a rider sits
-    vec3 head;
-    vec3 chest;      // front of the body (harness)
-    vec3 rump;
-} animal_pose;
-
-/** A four-legged animal standing at the origin, facing +x */
-static void animal(mesh *m, const animal_look *a, int pose, animal_pose *out)
+static int is_animal(int type)
 {
-    float L = a->length, g = a->girth, w = a->width;
-    float leg_len = a->height - 2 * g * 0.9f;
-    float phase = pose * PI_F / 2;
-    float sw = sinf(phase);
-    float bob = (pose & 1) ? leg_len * 0.02f : 0;
-    float cy = a->height - g - bob;
-    int segs = a->segs ? a->segs : 6;
-    int lsegs = segs <= 5 ? 3 : 4;
-    if (figure_detail) {
-        segs = segs < 11 ? 11 : segs;
-        lsegs = 6;
-    }
-    // body
-    // body profile: position along the body, radius and drop of the centre
-    static const float PX[5] = { -0.53f, -0.36f, -0.02f, 0.3f, 0.54f };
-    static const float PR[5] = { 0, 0.95f, 0.9f, 1.0f, 0 };
-    static const float PY[5] = { 0.1f, 0.02f, -0.06f, 0.02f, 0.15f };
-    if (a->stripes) {
-        // crisp stripes: each edge is a pair of rings at the same place
-        xring r[MAX_RINGS];
-        int n = 0;
-        const int stripes = 7;
-        const float x0 = -0.44f, x1 = 0.4f, period = (x1 - x0) / stripes;
-        r[n++] = (xring) { PX[0] * L, 0, 0, PY[0] * g, a->body };
-        for (int i = 0; i < stripes; i++) {
-            float e[2] = { x0 + period * (i + 0.3f), x0 + period * (i + 0.72f) };
-            for (int k = 0; k < 2; k++) {
-                float t = e[k];
-                int seg = 0;
-                while (seg < 3 && t > PX[seg + 1]) {
-                    seg++;
-                }
-                float f = (t - PX[seg]) / (PX[seg + 1] - PX[seg]);
-                float rr = PR[seg] + (PR[seg + 1] - PR[seg]) * f, oy = PY[seg] + (PY[seg + 1] - PY[seg]) * f;
-                r[n++] = (xring) { t * L, rr * g, rr * w, oy * g, k ? a->belly : a->body };
-                r[n++] = (xring) { t * L, rr * g, rr * w, oy * g, k ? a->body : a->belly };
-            }
-        }
-        r[n++] = (xring) { PX[4] * L, 0, 0, PY[4] * g, a->body };
-        xlathe(m, cy, 0, r, n, segs, 0);
-    } else {
-        xring r[5];
-        for (int i = 0; i < 5; i++) {
-            r[i] = (xring) { PX[i] * L, PR[i] * g, PR[i] * w * (i == 2 ? 1.02f : 1.0f), PY[i] * g, a->body };
-        }
-        xlathe(m, cy, 0, r, 5, segs, a->belly);
-    }
-    if (a->hump) {
-        ell(m, v3(-0.02f * L, cy + g * 0.95f, 0), L * 0.17f, g * 0.75f, w * 0.65f, segs, 3, a->body,
-            color_scale(a->body, 0.85f));
-    }
-    if (a->wool) {
-        ell(m, v3(-0.05f * L, cy + 0.08f * g, 0), L * 0.5f, g * 1.15f, w * 1.2f, figure_detail ? 12 : 7,
-            figure_detail ? 6 : 4, color_scale(a->body, 1.06f), color_scale(a->body, 0.78f));
-        if (figure_detail) {
-            // curly tufts over the fleece: on the back and down both flanks
-            for (int i = 0; i < 6; i++) {
-                float x = (-0.05f - 0.38f + 0.152f * i) * L;
-                float f = sqrtf(fmaxf(0.2f, 1 - powf((x / L + 0.05f) / 0.5f, 2))); // narrower towards the ends
-                for (int k = -2; k <= 2; k++) {
-                    float a0 = k * 0.58f + ((i & 1) ? 0.29f : 0);
-                    vec3 c = v3(x, cy + 0.08f * g + g * 1.02f * f * cosf(a0), w * 1.06f * f * sinf(a0));
-                    float r = g * 0.4f * (0.75f + 0.25f * f);
-                    ell(m, c, r * 1.15f, r * 0.85f, r, 6, 3, color_scale(a->body, (k + i) & 1 ? 1.04f : 0.98f),
-                        color_scale(a->body, 0.8f));
-                }
-            }
-        }
-    }
-    // neck and head
-    vec3 neck0 = v3(0.36f * L, cy + 0.35f * g, 0);
-    vec3 dir = v3_normalize(v3(cosf(a->neck_up), sinf(a->neck_up), 0));
-    vec3 neck1 = v3_add(neck0, v3_scale(dir, a->neck_len));
-    limb(m, neck0, neck1, a->neck_r, a->neck_r * 0.75f, segs - 1, a->body, a->head);
-    vec3 hdir = v3_normalize(v3(1, -a->head_down, 0));
-    vec3 head0 = v3_sub(neck1, v3_scale(hdir, a->head_r * 0.5f));
-    vec3 head1 = v3_add(head0, v3_scale(hdir, a->head_len));
-    limb_c(m, head0, head1, a->head_r, a->head_r * 0.62f, segs - 1, a->head, color_scale(a->head, 0.85f), 2);
-    if (figure_detail) {
-        // eyes and nostrils
-        for (int s = -1; s <= 1; s += 2) {
-            vec3 eye = v3_add(head0, v3_add(v3_scale(hdir, a->head_len * 0.3f), v3(0, a->head_r * 0.45f, s * a->head_r * 0.78f)));
-            ell(m, eye, a->head_r * 0.22f, a->head_r * 0.2f, a->head_r * 0.16f, 6, 3, 0x1e1812, 0x2a2018);
-            vec3 nose = v3_add(head1, v3(0, 0, s * a->head_r * 0.25f));
-            knob(m, nose, a->head_r * 0.12f, color_scale(a->head, 0.45f));
-        }
-    }
-    if (a->mane_type == 1) {
-        // a ridge of mane along the neck
-        vec3 up = v3(-dir.y, dir.x, 0);
-        vec3 m0 = v3_add(neck0, v3_scale(up, a->neck_r * 0.9f)), m1 = v3_add(neck1, v3_scale(up, a->neck_r * 0.8f));
-        vec3 t0 = v3_add(m0, v3_scale(up, a->neck_r * 0.5f)), t1 = v3_add(m1, v3_scale(up, a->neck_r * 0.6f));
-        vec3 side = v3(0, 0, a->neck_r * 0.25f);
-        quad_n(m, v3_add(m0, side), v3_add(m1, side), t1, t0, v3(0, 0.3f, 1), a->mane);
-        quad_n(m, v3_sub(m0, side), v3_sub(m1, side), t1, t0, v3(0, 0.3f, -1), a->mane);
-    } else if (a->mane_type == 2) {
-        // lion's mane
-        ell(m, v3_add(neck1, v3(-0.01f, -0.005f, 0)), a->head_r * 1.6f, a->head_r * 1.9f, a->head_r * 1.9f, segs, 3,
-            a->mane, color_scale(a->mane, 0.75f));
-    }
-    // ears
-    if (a->ears) {
-        float el = a->ears == EARS_LONG ? a->head_r * 2.4f : a->head_r * 1.1f;
-        for (int s = -1; s <= 1; s += 2) {
-            vec3 base = v3_add(head0, v3(a->head_r * 0.2f, a->head_r * 0.7f, s * a->head_r * 0.55f));
-            vec3 tip = v3_add(base, v3(-el * 0.3f, el, s * el * 0.35f));
-            vec3 wv = v3(a->head_r * 0.35f, 0, 0);
-            if (a->ears == EARS_ROUND) {
-                tip = v3_add(base, v3(0, el * 0.7f, s * el * 0.3f));
-            }
-            sheet_tri(m, v3_sub(base, wv), v3_add(base, wv), tip, a->head, color_scale(a->head, 0.6f));
-        }
-    }
-    // legs: diagonal pairs move together
-    for (int i = 0; i < 4; i++) {
-        int front = i < 2;
-        float side = (i & 1) ? 1.0f : -1.0f;
-        int pair = front ^ (i & 1);
-        float s = pair ? sw : -sw;
-        float ang = 0.32f * s;
-        float bend = 0;
-        if (pose == 2 && !pair) {
-            bend = 0.6f; // lifted, passing under the body (pose 0 also means standing still)
-        } else if (s < -0.5f) {
-            bend = 0.2f;
-        }
-        float hx = front ? 0.3f * L : -0.33f * L;
-        vec3 hip = v3(hx, cy - 0.25f * g, side * 0.55f * w);
-        float l1 = leg_len * 0.55f + 0.25f * g, l2 = leg_len * 0.5f + 0.02f;
-        float kb = front ? -bend : bend; // front knees bend backwards, hind hocks forwards
-        vec3 knee = v3_add(hip, v3(sinf(ang) * l1, -cosf(ang) * l1, 0));
-        float a2 = ang + kb;
-        vec3 foot = v3_add(knee, v3(sinf(a2) * l2, -cosf(a2) * l2, 0));
-        if (foot.y < 0.005f) {
-            foot.y = 0.005f;
-        }
-        limb(m, hip, knee, a->leg_r * 1.5f, a->leg_r, lsegs, a->body, a->legs);
-        limb(m, knee, foot, a->leg_r, a->leg_r * 0.85f, lsegs, a->legs, a->hooves);
-    }
-    // tail
-    vec3 rump = v3(-0.5f * L, cy + 0.3f * g, 0);
-    if (a->tail == TAIL_HORSE) {
-        vec3 t1 = v3_add(rump, v3(-0.05f * L, -0.25f * g, 0)), t2 = v3_add(rump, v3(-0.09f * L, -1.1f * g, 0.01f * sw));
-        limb(m, rump, t1, a->leg_r * 0.9f, a->leg_r * 1.1f, lsegs, a->mane, a->mane);
-        limb_c(m, t1, t2, a->leg_r * 1.1f, a->leg_r * 0.6f, lsegs, a->mane, color_scale(a->mane, 0.8f), 2);
-    } else if (a->tail == TAIL_BUSHY) {
-        vec3 t1 = v3_add(rump, v3(-0.25f * L, -0.6f * g, 0.02f * sw));
-        limb_c(m, rump, t1, a->leg_r * 1.2f, a->leg_r * 1.6f, 4, a->body, color_scale(a->body, 0.85f), 2);
-    } else if (a->tail == TAIL_TUFT) {
-        vec3 t1 = v3_add(rump, v3(-0.12f * L, -0.3f * g, 0)), t2 = v3_add(t1, v3(-0.12f * L, -0.4f * g, 0.02f * sw));
-        limb(m, rump, t1, a->leg_r * 0.5f, a->leg_r * 0.4f, 3, a->body, a->body);
-        limb(m, t1, t2, a->leg_r * 0.4f, a->leg_r * 0.35f, 3, a->body, a->body);
-        knob(m, t2, a->leg_r * 0.9f, a->mane);
-    } else if (a->tail == TAIL_SHORT) {
-        limb_c(m, rump, v3_add(rump, v3(-0.08f * L, -0.25f * g, 0)), a->leg_r * 0.7f, a->leg_r * 0.4f, 3, a->body,
-            a->body, 2);
-    }
-    if (out) {
-        out->back_y = cy + g * 0.95f;
-        out->head = head1;
-        out->chest = v3(0.5f * L, cy, 0);
-        out->rump = rump;
+    return type == FIGURE_SHEEP || type == FIGURE_WOLF || type == FIGURE_ZEBRA || type == FIGURE_LION_TAMER ||
+        type == FIGURE_TRADE_CARAVAN || type == FIGURE_TRADE_CARAVAN_DONKEY || type == FIGURE_CHARIOTEER ||
+        type == FIGURE_HIPPODROME_HORSES || type == FIGURE_FORT_MOUNTED || type == FIGURE_ENEMY_CAESAR_MOUNTED ||
+        type == FIGURE_ENEMY52_MOUNTED_ARCHER || type == FIGURE_ENEMY46_CAMEL || type == FIGURE_ENEMY47_ELEPHANT ||
+        type == FIGURE_ENEMY48_CHARIOT;
+}
+
+// what moves by itself: how many poses, and how long they take together
+static int own_motion(int type, unsigned int *millis)
+{
+    switch (type) {
+        case FIGURE_TRADE_SHIP: *millis = 4200; return 16;
+        case FIGURE_FISHING_BOAT: *millis = 3400; return 16;
+        case FIGURE_SHIPWRECK: *millis = 9000; return 72;
+        case FIGURE_FLOTSAM: *millis = 4000; return 24;
+        case FIGURE_FISH_GULLS: *millis = 5200; return 64;
+        default: return 0;
     }
 }
 
-static void horse_look(animal_look *a, color_t coat, color_t mane)
+int model_figure_pose(const figure *f, int moving, unsigned int millis)
 {
-    memset(a, 0, sizeof(*a));
-    a->length = 0.36f;
-    a->height = 0.25f;
-    a->girth = 0.055f;
-    a->width = 0.048f;
-    a->leg_r = 0.0115f;
-    a->neck_len = 0.11f;
-    a->neck_up = 1.05f;
-    a->neck_r = 0.03f;
-    a->head_len = 0.085f;
-    a->head_r = 0.02f;
-    a->head_down = 1.4f;
-    a->body = coat;
-    a->belly = color_scale(coat, 0.92f);
-    a->legs = color_scale(coat, 0.85f);
-    a->hooves = 0x2a2420;
-    a->mane = mane;
-    a->head = coat;
-    a->ears = EARS_POINTED;
-    a->tail = TAIL_HORSE;
-    a->mane_type = 1;
-}
-
-static void donkey_look(animal_look *a)
-{
-    horse_look(a, 0x8a7e72, 0x4a423a);
-    a->length = 0.28f;
-    a->height = 0.19f;
-    a->girth = 0.045f;
-    a->width = 0.04f;
-    a->neck_len = 0.07f;
-    a->neck_up = 0.75f;
-    a->head_len = 0.075f;
-    a->head_r = 0.018f;
-    a->head_down = 1.0f;
-    a->belly = 0xb8b0a4;
-    a->ears = EARS_LONG;
-    a->legs = 0x8a7e72;
-}
-
-static void camel_look(animal_look *a)
-{
-    horse_look(a, 0xc49a62, 0xa07a48);
-    a->length = 0.38f;
-    a->height = 0.31f;
-    a->girth = 0.062f;
-    a->width = 0.052f;
-    a->leg_r = 0.0115f;
-    a->neck_len = 0.14f;
-    a->neck_up = 0.55f;
-    a->neck_r = 0.022f;
-    a->head_len = 0.07f;
-    a->head_r = 0.017f;
-    a->head_down = 0.25f;
-    a->hump = 1;
-    a->mane_type = 0;
-    a->tail = TAIL_TUFT;
-    a->ears = EARS_ROUND;
-    a->hooves = 0x8a6a48;
-}
-
-/** Saddle cloth and packs */
-static void saddle_cloth(mesh *m, const animal_look *a, const animal_pose *p, color_t cloth)
-{
-    float w = a->width * 1.08f, y = p->back_y;
-    ering r[2] = {
-        { y - a->girth * 0.7f, fmaxf(0.07f, a->length * 0.22f), w, 0, cloth },
-        { y + 0.004f, fmaxf(0.06f, a->length * 0.18f), w * 0.7f, 0, color_scale(cloth, 1.1f) }
-    };
-    elathe(m, -0.01f, 0, r, 2, 6, 0, 0);
-}
-
-static void packs(mesh *m, const animal_look *a, const animal_pose *p, color_t c1, color_t c2)
-{
-    float y = p->back_y;
-    for (int s = -1; s <= 1; s += 2) {
-        ell(m, v3(-0.02f, y - a->girth * 0.45f, s * (a->width + 0.022f)), 0.045f, 0.035f, 0.022f, 6, 3, c1,
-            color_scale(c1, 0.75f));
+    unsigned int length = 1;
+    int poses = own_motion(f->type, &length);
+    if (poses) {
+        // those of a kind are not in step
+        return 1 + (int) ((millis + (unsigned int) f->id * 1973u) % length * (unsigned int) poses / length);
     }
-    ybox(m, v3(-0.02f, y + 0.02f, 0), 0.04f, 0.02f, 0.03f, 0.1f, c2, color_scale(c2, 1.1f));
-    limb(m, v3(-0.02f, y + 0.042f, -0.034f), v3(-0.02f, y + 0.042f, 0.034f), 0.004f, 0.004f, 3, 0x6a5038, 0x6a5038);
+    if (!moving) {
+        return 0;
+    }
+    if (is_animal(f->type)) {
+        // the pictures of a full round of steps: 6 for sheep, 8 for racing horses, 12 for all others
+        const int frames = f->type == FIGURE_SHEEP ? 6 : (f->type == FIGURE_HIPPODROME_HORSES ? 8 : ANIMAL_POSES);
+        return 1 + f->image_offset % frames * ANIMAL_POSES / frames;
+    }
+    return (f->image_offset / 3) & 3;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Carts, chariots and boats
-
-/** Wheel with its axle along z, centred at c; outside: the face drawn (+1 = +z, -1 = -z, 0 = both) */
-static void wheel(mesh *m, vec3 c, float r, float thick, int segs, color_t color, int outside)
+/** The time in a round of steps or a motion, 0 to 1, or ANIMAL_STANDS */
+static float phase_of(const figure *f, int pose)
 {
-    vec3 hub0 = vadd3(c, 0, 0, -thick), hub1 = vadd3(c, 0, 0, thick);
-    vec3 p0[12], p1[12], nn[12];
-    if (segs > 12) {
-        segs = 12;
-    }
-    for (int j = 0; j < segs; j++) {
-        float a = 2 * PI_F * j / segs;
-        nn[j] = v3(cosf(a), sinf(a), 0);
-        p0[j] = v3(c.x + r * cosf(a), c.y + r * sinf(a), c.z - thick);
-        p1[j] = v3(c.x + r * cosf(a), c.y + r * sinf(a), c.z + thick);
-    }
-    color_t face = color_scale(color, 0.85f), hubc = color_scale(color, 1.35f);
-    for (int j = 0; j < segs; j++) {
-        int k = (j + 1) % segs;
-        tri_nc(m, p0[j], p0[k], p1[k], nn[j], nn[k], nn[k], color, color, color);
-        tri_nc(m, p0[j], p1[k], p1[j], nn[j], nn[k], nn[j], color, color, color);
-        if (outside >= 0) {
-            tri_nc(m, hub1, p1[j], p1[k], v3(0, 0, 1), v3(0, 0, 1), v3(0, 0, 1), hubc, face, face);
-        }
-        if (outside <= 0) {
-            tri_nc(m, hub0, p0[j], p0[k], v3(0, 0, -1), v3(0, 0, -1), v3(0, 0, -1), hubc, face, face);
-        }
-    }
+    unsigned int length;
+    const int poses = own_motion(f->type, &length);
+    return pose ? (float) (pose - 1) / (poses ? poses : ANIMAL_POSES) : ANIMAL_STANDS;
 }
 
-/** The load of a cart for a resource, in the box x0..x1, z -hw..hw, from y up */
-static void cart_load(mesh *m, int resource, float x0, float x1, float hw, float y)
+enum { SHEEP_GRAZES = 1, SHEEP_LIES = 2 };
+
+/** What else changes the look of a figure of this type (0 to 3) */
+static int look_of(const figure *f)
 {
-    color_t c = resource_color(resource);
-    float cx = (x0 + x1) / 2, lx = (x1 - x0) / 2;
-    switch (resource) {
-        case RESOURCE_WINE:
-        case RESOURCE_OIL:
-            for (int i = 0; i < 2; i++) {
-                float ax = cx + (i ? lx * 0.45f : -lx * 0.45f);
-                ering r[5] = {
-                    { y, 0, 0, 0, CLAY },
-                    { y + 0.018f, 0.025f, 0.025f, 0, CLAY },
-                    { y + 0.04f, 0.023f, 0.023f, 0, color_scale(CLAY, 1.1f) },
-                    { y + 0.052f, 0.009f, 0.009f, 0, CLAY },
-                    { y + 0.066f, 0.009f, 0.009f, 0, resource == RESOURCE_WINE ? 0x5a1a2a : 0xc8a040 }
-                };
-                elathe(m, ax, 0, r, 5, 5, 0, 1);
-            }
-            break;
-        case RESOURCE_TIMBER:
-            for (int i = 0; i < 3; i++) {
-                float z = (i - 1) * hw * 0.62f, yy = y + 0.012f + (i == 1 ? 0.018f : 0);
-                limb_c(m, v3(x0 - 0.01f, yy, z), v3(x1 + 0.02f, yy, z), 0.012f, 0.011f, 5, c, color_scale(c, 1.1f), 3);
-            }
-            break;
-        case RESOURCE_MARBLE:
-            ybox(m, v3(cx, y + 0.02f, 0), lx * 0.8f, 0.02f, hw * 0.75f, 0.05f, c, color_scale(c, 1.05f));
-            ybox(m, v3(cx - 0.005f, y + 0.052f, 0.004f), lx * 0.5f, 0.012f, hw * 0.55f, -0.1f, c, color_scale(c, 1.05f));
-            break;
-        case RESOURCE_IRON:
-        case RESOURCE_WEAPONS:
-        case RESOURCE_FURNITURE:
-        case RESOURCE_POTTERY:
-            ybox(m, v3(cx - lx * 0.4f, y + 0.02f, 0), lx * 0.5f, 0.02f, hw * 0.8f, 0, color_scale(c, 0.9f), c);
-            ybox(m, v3(cx + lx * 0.45f, y + 0.017f, 0), lx * 0.45f, 0.017f, hw * 0.75f, 0.15f, c, color_scale(c, 1.1f));
-            if (resource == RESOURCE_POTTERY) {
-                ering r[3] = {
-                    { y + 0.034f, 0.012f, 0.012f, 0, c },
-                    { y + 0.05f, 0.016f, 0.016f, 0, c },
-                    { y + 0.064f, 0.008f, 0.008f, 0, color_scale(c, 1.1f) }
-                };
-                elathe(m, cx + lx * 0.45f, 0, r, 3, 5, 0, 1);
-            }
-            break;
+    switch (f->type) {
+        case FIGURE_SHEEP:
+            return f->action_state == FIGURE_ACTION_196_HERD_ANIMAL_AT_REST ? ((f->id & 3) ? SHEEP_GRAZES : SHEEP_LIES) : 0;
+        case FIGURE_FISHING_BOAT:
+            return f->action_state == FIGURE_ACTION_192_FISHING_BOAT_FISHING;
+        case FIGURE_FLOTSAM:
+            return f->min_max_seen != 0;
+        case FIGURE_IMMIGRANT:
+        case FIGURE_EMIGRANT:
+        case FIGURE_NATIVE_TRADER:
+        case FIGURE_LION_TAMER:
+            return f->cart_image_id != 0 && f->action_state != FIGURE_ACTION_149_CORPSE;
         default:
-            // a heap of produce
-            ell(m, v3(cx, y + 0.004f, 0), lx * 0.95f, 0.04f, hw * 0.95f, 7, 3, color_scale(c, 1.1f), color_scale(c, 0.8f));
-            break;
+            return 0;
     }
 }
 
-/** Open box (cart bed): outer walls from y0, floor at y_floor, rim at y1, walls t thick */
-static void open_box(mesh *m, float x0, float x1, float hw, float y0, float y_floor, float y1, float t, color_t wood)
+int model_figure_is_boat(const figure *f)
 {
-    vec3 c = v3((x0 + x1) / 2, (y0 + y1) / 2, 0);
-    float xi0 = x0 + t, xi1 = x1 - t, hi = hw - t;
-    vec3 o[4] = { v3(x0, 0, -hw), v3(x1, 0, -hw), v3(x1, 0, hw), v3(x0, 0, hw) };
-    vec3 in[4] = { v3(xi0, 0, -hi), v3(xi1, 0, -hi), v3(xi1, 0, hi), v3(xi0, 0, hi) };
-    color_t rim = color_scale(wood, 1.15f), inside = color_scale(wood, 0.85f);
-    for (int i = 0; i < 4; i++) {
-        int k = (i + 1) & 3;
-        color_t side = (i & 1) ? color_scale(wood, 0.9f) : wood;
-        mesh_quad_out(m, v3(o[i].x, y0, o[i].z), v3(o[k].x, y0, o[k].z), v3(o[k].x, y1, o[k].z), v3(o[i].x, y1, o[i].z), c,
-            side);
-        vec3 a = v3(in[i].x, y_floor, in[i].z), b = v3(in[k].x, y_floor, in[k].z);
-        vec3 bb = v3(in[k].x, y1, in[k].z), aa = v3(in[i].x, y1, in[i].z);
-        vec3 mid = v3_scale(v3_add(a, bb), 0.5f);
-        quad_n(m, a, b, bb, aa, v3_sub(v3(c.x, mid.y, 0), mid), inside);
-        quad_n(m, v3(o[i].x, y1, o[i].z), v3(o[k].x, y1, o[k].z), bb, aa, v3(0, 1, 0), rim);
-    }
-    mesh_flat(m, xi0, -hi, xi1, hi, y_floor, color_scale(wood, 0.75f));
-}
-
-/** Hand cart in front of the person pushing it */
-static void hand_cart(mesh *m, int resource, const body_pose *p)
-{
-    const float x0 = 0.13f, x1 = 0.33f, hw = 0.06f, floor_y = 0.085f, side_h = 0.035f;
-    color_t wood = 0x8a6440, dark = WOOD_DARK;
-    // bed: floor, boards outside and inside, rims
-    open_box(m, x0, x1, hw, floor_y - 0.012f, floor_y, floor_y + side_h, 0.007f, wood);
-    // wheels and axle
-    float wx = (x0 + x1) / 2 + 0.02f, r = 0.055f;
-    wheel(m, v3(wx, r, -hw - 0.012f), r, 0.006f, 7, dark, -1);
-    wheel(m, v3(wx, r, hw + 0.012f), r, 0.006f, 7, dark, 1);
-    // handles back to the pusher's hands
-    for (int s = -1; s <= 1; s += 2) {
-        vec3 hand = s < 0 ? p->hand_l : p->hand_r;
-        limb(m, v3(x0 + 0.03f, floor_y + 0.005f, s * (hw - 0.004f)), vadd3(hand, -0.012f, 0, 0), 0.0045f, 0.004f, 3,
-            dark, dark);
-    }
-    // a leg to stand on
-    limb(m, v3(x0 + 0.02f, floor_y - 0.01f, 0), v3(x0 + 0.01f, 0.0f, 0), 0.004f, 0.004f, 3, dark, dark);
-    if (resource) {
-        cart_load(m, resource, x0 + 0.012f, x1 - 0.012f, hw - 0.012f, floor_y);
+    switch (f->type) {
+        case FIGURE_TRADE_SHIP:
+        case FIGURE_FISHING_BOAT:
+        case FIGURE_SHIPWRECK:
+        case FIGURE_FLOTSAM:
+        case FIGURE_FISH_GULLS:
+            return 1;
+        default:
+            return 0;
     }
 }
-
-/** Two-wheeled chariot behind the horse, its car at x, facing +x */
-static void chariot(mesh *m, float x, color_t body, color_t trim)
-{
-    const float floor_y = 0.075f, front_h = 0.11f;
-    // car: a curved front and low sides
-    ering r[2] = {
-        { floor_y, 0.05f, 0.055f, 0, body },
-        { floor_y + front_h, 0.05f, 0.055f, 0, trim }
-    };
-    elathe(m, x, 0, r, 2, 7, 0, 0);
-    // floor, seen from above
-    ering f[2] = {
-        { floor_y + 0.004f, 0.048f, 0.053f, 0, color_scale(body, 0.6f) },
-        { floor_y + 0.004f, 0, 0, 0, color_scale(body, 0.6f) }
-    };
-    elathe(m, x, 0, f, 2, 7, 0, 0);
-    // wheels
-    wheel(m, v3(x - 0.01f, 0.07f, -0.07f), 0.07f, 0.006f, 7, WOOD_DARK, -1);
-    wheel(m, v3(x - 0.01f, 0.07f, 0.07f), 0.07f, 0.006f, 7, WOOD_DARK, 1);
-    // pole to the horse's harness
-    limb(m, v3(x + 0.05f, floor_y + 0.01f, 0), v3(x + 0.36f, 0.17f, 0), 0.005f, 0.004f, 3, WOOD, WOOD);
-}
-
-typedef struct {
-    float length, beam, depth, sheer;
-    color_t hull, stripe, inside;
-} hull_look;
-
-/** Hull lying along x with a raised bow (+x) and stern: outer skin, inside and gunwale */
-static void hull(mesh *m, const hull_look *h)
-{
-    const int stations = 7;
-    const int pts = 5;
-    vec3 outer[7][5], inner[7][5];
-    vec3 no[7][5];
-    float L = h->length;
-    for (int i = 0; i < stations; i++) {
-        float t = (float) i / (stations - 1); // 0 = stern, 1 = bow
-        float x = (t - 0.5f) * L;
-        float e = fabsf(2 * t - 1);
-        float width = h->beam * sqrtf(fmaxf(0, 1 - e * e * e)) + 0.003f;
-        float sheer = h->sheer * e * e;
-        float top = h->depth * 0.25f + sheer;
-        float keel = -h->depth * 0.75f * (1 - e * e * 0.6f);
-        // section: gunwale, bilge, keel, bilge, gunwale
-        float zs[5] = { -width, -width * 0.8f, 0, width * 0.8f, width };
-        float ys[5] = { top, keel * 0.6f, keel, keel * 0.6f, top };
-        for (int k = 0; k < pts; k++) {
-            outer[i][k] = v3(x, ys[k], zs[k]);
-            float nz = k == 2 ? 0 : (k < 2 ? -1.0f : 1.0f);
-            float ny = k == 0 || k == 4 ? 0.1f : -0.8f;
-            if (k == 2) {
-                ny = -1;
-            }
-            no[i][k] = v3_normalize(v3(0, ny, nz));
-            inner[i][k] = v3(x, k == 2 ? keel * 0.3f + top * 0.2f : (k == 0 || k == 4 ? top - 0.004f : keel * 0.25f + top * 0.2f),
-                zs[k] * 0.86f);
-        }
-    }
-    for (int i = 0; i < stations - 1; i++) {
-        for (int k = 0; k < pts - 1; k++) {
-            color_t c = (k == 0 || k == 3) ? h->stripe : h->hull;
-            if (k == 1 || k == 2) {
-                c = color_scale(h->hull, 0.85f);
-            }
-            tri_nc(m, outer[i][k], outer[i + 1][k], outer[i + 1][k + 1], no[i][k], no[i + 1][k], no[i + 1][k + 1], c, c, c);
-            tri_nc(m, outer[i][k], outer[i + 1][k + 1], outer[i][k + 1], no[i][k], no[i + 1][k + 1], no[i][k + 1], c, c, c);
-        }
-        // inside: a deck between the inner sides
-        vec3 up = v3(0, 1, 0);
-        for (int k = 0; k < pts - 1; k++) {
-            vec3 n0 = v3_normalize(v3(0, 1, -no[i][k].z)), n1 = v3_normalize(v3(0, 1, -no[i][k + 1].z));
-            color_t c = k == 1 || k == 2 ? h->inside : color_scale(h->inside, 0.8f);
-            tri_nc(m, inner[i][k], inner[i + 1][k], inner[i + 1][k + 1], n0, n0, n1, c, c, c);
-            tri_nc(m, inner[i][k], inner[i + 1][k + 1], inner[i][k + 1], n0, n1, n1, c, c, c);
-        }
-        // gunwale: from the outer top edge to the inner top edge
-        for (int k = 0; k < pts; k += 4) {
-            tri_nc(m, outer[i][k], outer[i + 1][k], inner[i + 1][k], up, up, up, h->stripe, h->stripe, h->stripe);
-            tri_nc(m, outer[i][k], inner[i + 1][k], inner[i][k], up, up, up, h->stripe, h->stripe, h->stripe);
-        }
-    }
-}
-
-/** Square sail on a yard, bellied forward, both sides */
-static void sail(mesh *m, float x, float y0, float y1, float half_w, float belly, color_t cloth, color_t stripe)
-{
-    vec3 p[3][3];
-    for (int i = 0; i < 3; i++) {
-        float ty = (float) i / 2;
-        for (int j = 0; j < 3; j++) {
-            float tz = -1 + j;
-            float b = belly * (1 - tz * tz * 0.7f) * sinf(ty * PI_F * 0.9f + 0.15f);
-            p[i][j] = v3(x + b, y0 + (y1 - y0) * ty, tz * half_w * (1 - 0.06f * (1 - ty)));
-        }
-    }
-    for (int i = 0; i < 2; i++) {
-        for (int j = 0; j < 2; j++) {
-            color_t c = (j == 0) ? cloth : stripe;
-            if (i == 1 && j == 1) {
-                c = cloth;
-            } else if (i == 1 && j == 0) {
-                c = stripe;
-            }
-            sheet_quad(m, p[i][j], p[i][j + 1], p[i + 1][j + 1], p[i + 1][j], c, color_scale(c, 0.8f));
-        }
-    }
-}
-
-static void oar(mesh *m, vec3 lock, float side, float angle, float len)
-{
-    vec3 dir = v3_normalize(v3(sinf(angle), -0.45f, side * cosf(angle)));
-    vec3 inner = v3_sub(lock, v3_scale(dir, 0.04f));
-    vec3 blade = v3_add(lock, v3_scale(dir, len));
-    limb(m, inner, blade, 0.004f, 0.0035f, 3, WOOD, WOOD);
-    vec3 b0 = v3_add(blade, v3_scale(dir, -0.04f));
-    vec3 w = v3(0.012f, 0, 0);
-    sheet_quad(m, v3_sub(b0, w), v3_add(b0, w), v3_add(blade, w), v3_sub(blade, w), WOOD, WOOD_DARK);
-}
-
-static void boat_fishing(mesh *m, int pose)
-{
-    hull_look h = { 0.58f, 0.1f, 0.08f, 0.05f, 0x7a5232, 0x3e6a9a, 0x8a6a48 };
-    hull(m, &h);
-    // mast, yard and a small sail
-    limb(m, v3(0.04f, 0.0f, 0), v3(0.04f, 0.42f, 0), 0.007f, 0.005f, 4, WOOD_DARK, WOOD_DARK);
-    limb(m, v3(0.04f, 0.4f, -0.12f), v3(0.04f, 0.4f, 0.12f), 0.004f, 0.004f, 3, WOOD_DARK, WOOD_DARK);
-    sail(m, 0.045f, 0.18f, 0.4f, 0.11f, 0.03f, 0xe2d6b8, 0xc8b894);
-    // oars and the fisherman
-    float a = (pose & 1) ? 0.3f : -0.2f;
-    oar(m, v3(-0.1f, 0.03f, -0.085f), -1, a, 0.2f);
-    oar(m, v3(-0.1f, 0.03f, 0.085f), 1, a, 0.2f);
-    body_look b;
-    default_look(&b);
-    b.tunic = 0x8a7a5a;
-    b.lod = 1;
-    b.seated = 1;
-    b.straddle = 0.02f;
-    b.arm_l = ARM_REINS;
-    b.arm_r = ARM_REINS;
-    b.head = HEAD_HAT;
-    b.head_color = 0xc8a860;
-    int start = m->count;
-    humanoid(m, &b, 0, 0);
-    shift_from(m, start, -0.16f, -0.12f, 0);
-    // a heap of net and the catch
-    ell(m, v3(0.16f, 0.0f, 0), 0.04f, 0.022f, 0.035f, 5, 3, 0x8a8468, 0x5a5644);
-    ell(m, v3(0.21f, 0.0f, 0.01f), 0.02f, 0.012f, 0.012f, 5, 2, 0xb8c0c8, 0x7a8088);
-}
-
-static void boat_trade(mesh *m, int pose)
-{
-    hull_look h = { 1.0f, 0.17f, 0.12f, 0.1f, 0x6a4a2c, 0xa83a2a, 0x8a6a48 };
-    hull(m, &h);
-    // swan-neck stern post curling over the stern
-    vec3 s0 = v3(-0.5f, 0.12f, 0), s1 = v3(-0.56f, 0.2f, 0), s2 = v3(-0.52f, 0.27f, 0), s3 = v3(-0.46f, 0.26f, 0);
-    limb(m, s0, s1, 0.014f, 0.011f, 4, 0x6a4a2c, 0x6a4a2c);
-    limb(m, s1, s2, 0.011f, 0.009f, 4, 0x6a4a2c, GOLD);
-    limb_c(m, s2, s3, 0.009f, 0.006f, 4, GOLD, GOLD, 2);
-    // a cabin at the stern
-    mesh_box(m, -0.42f, 0.02f, -0.07f, -0.28f, 0.1f, 0.07f, 0x8a6440, 0x7a5434);
-    mesh_gable_roof(m, -0.43f, -0.08f, -0.27f, 0.08f, 0.1f, 0.04f, 0, TERRACOTTA, 0x8a6440);
-    // mast, yard, sail and rigging
-    limb(m, v3(0.02f, 0.0f, 0), v3(0.02f, 0.78f, 0), 0.012f, 0.008f, 5, WOOD_DARK, WOOD_DARK);
-    limb(m, v3(0.025f, 0.72f, -0.26f), v3(0.025f, 0.72f, 0.26f), 0.006f, 0.006f, 4, WOOD_DARK, WOOD_DARK);
-    float belly = (pose & 1) ? 0.07f : 0.06f;
-    sail(m, 0.03f, 0.3f, 0.72f, 0.25f, belly, 0xece2c8, 0xb04a34);
-    limb(m, v3(0.02f, 0.78f, 0), v3(0.46f, 0.16f, 0), 0.0018f, 0.0018f, 3, 0x4a3a2a, 0x4a3a2a);
-    limb(m, v3(0.02f, 0.78f, 0), v3(-0.4f, 0.14f, 0), 0.0018f, 0.0018f, 3, 0x4a3a2a, 0x4a3a2a);
-    limb(m, v3(0.025f, 0.72f, -0.26f), v3(-0.2f, 0.12f, -0.14f), 0.0015f, 0.0015f, 3, 0x4a3a2a, 0x4a3a2a);
-    limb(m, v3(0.025f, 0.72f, 0.26f), v3(-0.2f, 0.12f, 0.14f), 0.0015f, 0.0015f, 3, 0x4a3a2a, 0x4a3a2a);
-    // steering oars at the stern
-    for (int s = -1; s <= 1; s += 2) {
-        vec3 top = v3(-0.36f, 0.16f, s * 0.15f), blade = v3(-0.5f, -0.08f, s * 0.19f);
-        limb(m, top, blade, 0.006f, 0.005f, 4, WOOD, WOOD);
-        vec3 w = v3(0.014f, 0.0f, 0);
-        sheet_quad(m, vadd3(blade, -0.0f, 0.05f, 0), v3_add(vadd3(blade, 0, 0.05f, 0), w), v3_add(blade, w), blade,
-            WOOD, WOOD_DARK);
-    }
-    // oars
-    float a = (pose & 1) ? 0.35f : -0.25f;
-    for (int i = 0; i < 3; i++) {
-        float x = 0.25f - i * 0.16f;
-        oar(m, v3(x, 0.07f, -0.17f), -1, a, 0.24f);
-        oar(m, v3(x, 0.07f, 0.17f), 1, a, 0.24f);
-    }
-    // cargo: amphorae and bales
-    for (int i = 0; i < 3; i++) {
-        float x = 0.14f + i * 0.08f;
-        ering r[4] = {
-            { 0.01f, 0.006f, 0.006f, 0, CLAY },
-            { 0.035f, 0.026f, 0.026f, 0, CLAY },
-            { 0.07f, 0.02f, 0.02f, 0, color_scale(CLAY, 1.1f) },
-            { 0.09f, 0.007f, 0.007f, 0, CLAY }
-        };
-        elathe(m, x, (i & 1) ? 0.04f : -0.04f, r, 4, 5, 0, 1);
-    }
-    ybox(m, v3(-0.15f, 0.04f, 0.02f), 0.05f, 0.03f, 0.06f, 0.1f, CANVAS, 0xe0d4b0);
-}
-
-// ---------------------------------------------------------------------------------------------
-// Figures
 
 static color_t enemy_tunic(int type)
 {
@@ -2002,9 +1423,11 @@ static color_t enemy_tunic(int type)
 unsigned int model_figure_key(const figure *f, int pose)
 {
     unsigned int key = (unsigned int) f->type;
-    key = key * 64 + (unsigned int) (f->resource_id & 31);
-    key = key * 4 + (unsigned int) (pose & 3);
-    key = key * 4 + (unsigned int) (f->loads_sold_or_carrying ? 1 : 0);
+    key = key * 32 + (unsigned int) (f->resource_id & 31);
+    key = key * 4 + (unsigned int) (f->loads_sold_or_carrying > 1 ? 2 : (f->loads_sold_or_carrying ? 1 : 0));
+    key = key * 4 + (unsigned int) look_of(f);
+    key = key * 2 + (f->action_state == FIGURE_ACTION_149_CORPSE);
+    key = key * 128 + (unsigned int) (pose & 127);
     return key + 1;
 }
 
@@ -2025,7 +1448,7 @@ static void legionary(mesh *m, int pose, color_t tunic, color_t shield, color_t 
     soldier_look(&b, tunic);
     b.armor = 0xa8acb4;
     b.bands = 1;
-    b.head = HEAD_GALEA;
+    b.head = GEAR_GALEA;
     b.crest = crest;
     b.arm_l = ARM_SHIELD;
     b.arm_r = ARM_STRIKE;
@@ -2037,69 +1460,264 @@ static void legionary(mesh *m, int pose, color_t tunic, color_t shield, color_t 
     scutum(m, p.hand_l, shield, GOLD);
 }
 
-static void rider(mesh *m, body_look *b, const animal_look *a, const animal_pose *ap, body_pose *p)
+/** Bends what was added since `start` forward from the hips, with the joints */
+static void lean_forward(mesh *m, int start, float angle, body_pose *p)
 {
-    b->seated = 1;
-    b->straddle = a->width * 1.1f;
-    b->lod = 1;
-    int start = m->count;
-    humanoid(m, b, 0, p);
-    float dy = ap->back_y - 0.176f;
-    shift_from(m, start, -0.02f, dy, 0);
-    *p = shift_pose(*p, -0.02f, dy, 0);
-}
-
-static void mounted(mesh *m, int type, int pose)
-{
-    animal_look h;
-    animal_pose ap;
-    color_t tunic = type == FIGURE_ENEMY52_MOUNTED_ARCHER ? enemy_tunic(type) :
-        (type == FIGURE_ENEMY_CAESAR_MOUNTED ? 0x7a2a3a : 0xa83232);
-    horse_look(&h, type == FIGURE_ENEMY52_MOUNTED_ARCHER ? 0xc8b08a : (type == FIGURE_FORT_MOUNTED ? 0x6a4228 : 0x3a2a22),
-        0x2a1e16);
-    h.segs = 5;
-    animal(m, &h, pose, &ap);
-    saddle_cloth(m, &h, &ap, type == FIGURE_ENEMY52_MOUNTED_ARCHER ? 0xc8a040 : tunic);
-    body_look b;
-    soldier_look(&b, tunic);
-    body_pose p;
-    if (type == FIGURE_ENEMY52_MOUNTED_ARCHER) {
-        b.dress = DRESS_TROUSERS;
-        b.legs = 0x5a4a6a;
-        b.head = HEAD_TURBAN;
-        b.head_color = 0xe0d8c0;
-        b.arm_l = ARM_STRIKE;
-        b.arm_r = ARM_REINS;
-        rider(m, &b, &h, &ap, &p);
-        bow(m, p.hand_l);
-    } else {
-        b.armor = 0x8a8c92;
-        b.head = HEAD_GALEA;
-        b.crest = type == FIGURE_FORT_MOUNTED ? RED_CLOTH : 0x2a2a6a;
-        b.arm_l = ARM_SHIELD;
-        b.arm_r = ARM_HOLD;
-        rider(m, &b, &h, &ap, &p);
-        spear(m, p.hand_r, 0.34f, WOOD, IRON);
-        round_shield(m, p.hand_l, 0.05f, type == FIGURE_FORT_MOUNTED ? 0xb03a2e : 0x3a3a8a, GOLD, GOLD);
+    const float hip = p->hip_y, ca = cosf(angle), sa = sinf(angle);
+    for (int i = start; i < m->count; i++) {
+        const float y = m->v[i].y - hip, x = m->v[i].x;
+        if (y > 0) {
+            m->v[i].x = x * ca + y * sa;
+            m->v[i].y = hip + y * ca - x * sa * 0.6f;
+        }
+    }
+    vec3 *joints[7] = { &p->hand_l, &p->hand_r, &p->elbow_l, &p->elbow_r, &p->shoulder_l, &p->shoulder_r, &p->head };
+    for (int i = 0; i < 7; i++) {
+        const float y = joints[i]->y - hip, x = joints[i]->x;
+        if (y > 0) {
+            joints[i]->x = x * ca + y * sa;
+            joints[i]->y = hip + y * ca - x * sa * 0.6f;
+        }
     }
 }
 
-static void citizen_cart(mesh *m, const figure *f, int pose, body_look *b)
+/** Someone who sits astride at `seat` */
+static void rider(mesh *m, body_look *b, vec3 seat, float width, body_pose *p)
 {
-    b->arm_l = ARM_FORWARD;
-    b->arm_r = ARM_FORWARD;
-    b->lod = 1;
-    body_pose p;
-    humanoid(m, b, pose, &p);
-    hand_cart(m, f->resource_id, &p);
+    b->seated = 1;
+    b->straddle = width;
+    int start = m->count;
+    humanoid(m, b, 0, p);
+    float dy = seat.y - 0.176f;
+    shift_from(m, start, seat.x, dy, seat.z);
+    *p = shift_pose(*p, seat.x, dy, seat.z);
 }
 
+/** Someone who stands on a floor at y */
+static void standing(mesh *m, body_look *b, float x, float y, body_pose *p)
+{
+    int start = m->count;
+    humanoid(m, b, 0, p);
+    shift_from(m, start, x, y, 0);
+    *p = shift_pose(*p, x, y, 0);
+}
+
+/** Cape from the shoulders, streaming back by `stream` */
+static void cape(mesh *m, const body_pose *p, float length, float stream, color_t color, color_t hem)
+{
+    const vec3 l = v3_add(p->shoulder_l, v3(-0.016f, 0.014f, 0.004f)), r = v3_add(p->shoulder_r, v3(-0.016f, 0.014f, -0.004f));
+    const float drop = sqrtf(fmaxf(0.0001f, length * length - stream * stream));
+    person_drape(m, l, r, v3_add(l, v3(-stream - 0.012f, -drop, -0.022f)), v3_add(r, v3(-stream - 0.012f, -drop, 0.022f)), figure_detail ? 5 : 3,
+        v3(-0.012f, 0, 0), 0.4f, color, hem);
+}
+
+static void reins(mesh *m, const body_pose *p, vec3 mouth, color_t color)
+{
+    limb(m, p->hand_l, v3(mouth.x, mouth.y, -0.013f), 0.0018f, 0.0018f, 3, color, color);
+    limb(m, p->hand_r, v3(mouth.x, mouth.y, 0.013f), 0.0018f, 0.0018f, 3, color, color);
+}
+
+static void mounted(mesh *m, const figure *f, int pose)
+{
+    const float phase = phase_of(f, pose), swing = phase < 0 ? 0 : 0.012f * sinf(4 * PI_F * phase);
+    body_look b;
+    body_pose p;
+    if (f->type == FIGURE_ENEMY52_MOUNTED_ARCHER) {
+        // in white, with a dark red cape and a gilded helmet, on a brown horse
+        const animal_places at = animal_horse(m, 0x96704e, 0x3a2a1c, 0x4a2c18, phase, 0, figure_detail);
+        animal_blanket(m, -0.055f, 0.055f, at.seat.y + 0.009f, 0.056f, 0.060f, 0xe05a24, 0xf0a040, figure_detail);
+        soldier_look(&b, 0xece8e0);
+        b.dress = DRESS_TROUSERS;
+        b.legs = 0xe4e0d8;
+        b.sleeves = 1;
+        b.head = GEAR_CONICAL;
+        b.head_color = 0xe8b024;
+        b.arm_l = ARM_STRIKE;
+        b.arm_r = ARM_REINS;
+        rider(m, &b, at.seat, 0.045f, &p);
+        cape(m, &p, 0.150f, 0.115f + swing, 0x5c1c1c, 0x3a1010);
+        bow(m, p.hand_l);
+        return;
+    }
+    const int roman = f->type == FIGURE_FORT_MOUNTED;
+    const animal_places at = animal_horse(m, roman ? 0x3a3430 : 0x5a3c28, 0x16120f, roman ? 0x7a1c18 : 0x2a2a4a, phase, 0, figure_detail);
+    animal_blanket(m, -0.060f, 0.060f, at.seat.y + 0.009f, 0.057f, 0.066f, roman ? 0xc02a20 : 0x34408a, GOLD, figure_detail);
+    soldier_look(&b, roman ? 0xa83232 : 0x44508a);
+    b.armor = 0x9a9ca4;
+    b.head = GEAR_GALEA;
+    b.crest = roman ? 0xd02820 : 0x2a2a6a;
+    b.arm_l = ARM_REINS;
+    b.arm_r = ARM_STRIKE;
+    rider(m, &b, at.seat, 0.045f, &p);
+    cape(m, &p, 0.165f, 0.120f + swing, roman ? 0xc8281e : 0x2c3678, roman ? 0x8a1a14 : 0x1c2250);
+    gladius(m, p.hand_r, v3(1, 0.55f, 0));
+    limb(m, p.hand_l, v3(at.mouth.x, at.mouth.y, -0.012f), 0.0018f, 0.0018f, 3, 0x2a1a12, 0x2a1a12);
+}
+
+/** Someone who pushes a cart, bent forward */
+static body_pose pushing(mesh *m, const figure *f, int pose, body_look *b)
+{
+    body_pose p;
+    if (f->action_state == FIGURE_ACTION_149_CORPSE) {
+        // fallen, the cart is gone
+        humanoid(m, b, pose, &p);
+        return p;
+    }
+    b->arm_l = b->arm_r = ARM_PUSH;
+    int start = m->count;
+    humanoid(m, b, pose, &p);
+    lean_forward(m, start, 0.72f, &p);
+    return p;
+}
+
+static void elephant(mesh *m, const figure *f, int pose)
+{
+    const animal_places at = animal_elephant(m, phase_of(f, pose), figure_detail);
+    body_look b;
+    body_pose p;
+    // the driver on its neck, and an archer on the platform
+    soldier_look(&b, 0xb04a24);
+    b.head = GEAR_CRESTED;
+    b.head_color = 0xe0a020;
+    b.crest = 0x3a9ab0;
+    b.legs = 0xf0ece0;
+    b.dress = DRESS_TROUSERS;
+    b.arm_l = b.arm_r = ARM_REINS;
+    rider(m, &b, at.neck, 0.070f, &p);
+    soldier_look(&b, 0xb04a24);
+    b.head = GEAR_HELMET;
+    b.head_color = 0xe0a020;
+    b.legs = 0xf0ece0;
+    b.dress = DRESS_TROUSERS;
+    b.armor = 0xd8d0c0;
+    b.arm_l = ARM_STRIKE;
+    b.arm_r = ARM_HOLD;
+    // behind the boards of the platform
+    standing(m, &b, at.seat.x, at.seat.y - 0.075f, &p);
+    bow(m, p.hand_l);
+}
+
+static void drive_chariot(mesh *m, const figure *f, int pose)
+{
+    const float phase = phase_of(f, pose);
+    const int fine = figure_detail, start = m->count;
+    body_look b;
+    default_look(&b);
+    body_pose p;
+    chariot_kind kind;
+    float floor_y, car;
+    animal_places at;
+    b.arm_l = b.arm_r = ARM_REINS;
+    if (f->type == FIGURE_ENEMY48_CHARIOT) {
+        kind = CHARIOT_WAR;
+        floor_y = 0.095f;
+        car = -0.350f;
+        at = animal_horse(m, 0x9a4c20, 0x3a1c10, 0x1a1410, phase, 0, fine);
+        b.tunic = 0x5a6478;
+        b.belt = 0x3a2818;
+        b.hair = 0xe8d088;
+        b.arm_r = ARM_STRIKE;
+    } else if (f->type == FIGURE_CHARIOTEER) {
+        kind = CHARIOT_GOLDEN;
+        floor_y = 0.120f;
+        car = -0.330f;
+        at = animal_horse(m, 0x8e5024, 0x1e1410, 0x1a1410, phase, 0, fine);
+        b.tunic = 0xd82838;
+        b.toga = 1;
+        b.trim = 0x8a20b0;
+        b.belt = 0x8a20b0;
+        b.hair = 0x4a2e1c;
+        b.arm_r = ARM_RAISE;
+    } else {
+        // the race: greens with a grey horse against reds with a brown one
+        const int red = f->resource_id == 1;
+        kind = CHARIOT_RACING;
+        floor_y = 0.050f;
+        car = -0.300f;
+        at = animal_horse(m, red ? 0x7a4424 : 0xb4b0ac, red ? 0x2a1810 : 0x5a5654, 0x6a2a80, phase, 1, fine);
+        b.tunic = red ? 0xd02820 : 0x1e9a34;
+        b.head = GEAR_CAP;
+        b.head_color = b.tunic;
+        b.belt = 0xe8d8c0;
+    }
+    if (kind == CHARIOT_RACING) {
+        // small and quick
+        for (int i = start; i < m->count; i++) {
+            m->v[i].x *= 0.84f;
+            m->v[i].y *= 0.92f;
+        }
+        at.mouth.x *= 0.84f;
+        at.mouth.y *= 0.92f;
+    }
+    for (int side = -1; side <= 1; side += 2) {
+        // traces along its sides
+        const color_t strap = kind == CHARIOT_RACING ? 0x6a2a80 : 0x1a1410;
+        limb(m, v3(0.125f, at.chest.y, side * 0.047f), v3(-0.205f, at.chest.y - 0.015f, side * 0.055f), 0.0035f, 0.0035f, 4, strap, strap);
+    }
+    shift_from(m, start, 0.080f, 0, 0);
+    at.mouth.x += 0.080f;
+    cart_chariot(m, kind, car, v3(kind == CHARIOT_GOLDEN ? -0.110f : 0.160f, kind == CHARIOT_GOLDEN ? 0.185f : 0.205f, 0), fine);
+    standing(m, &b, car - (kind == CHARIOT_WAR ? 0.010f : 0.016f), floor_y, &p);
+    if (kind == CHARIOT_WAR) {
+        cape(m, &p, 0.170f, 0.055f, 0x7c1428, 0x580c1c);
+        gladius(m, p.hand_r, v3(1, 0.3f, 0));
+        limb(m, p.hand_l, v3(at.mouth.x, at.mouth.y, -0.013f), 0.0024f, 0.0024f, 3, 0x141010, 0x141010);
+    } else if (kind == CHARIOT_GOLDEN) {
+        limb(m, p.hand_l, v3(at.mouth.x, at.mouth.y, -0.013f), 0.0020f, 0.0020f, 3, 0x2a1a12, 0x2a1a12);
+    } else {
+        reins(m, &p, at.mouth, 0x3a2418);
+        for (int i = start; i < m->count; i++) {
+            m->v[i].x *= 0.74f;
+            m->v[i].y *= 0.74f;
+            m->v[i].z *= 0.74f;
+        }
+    }
+}
+
+static int living_figure(mesh *out, const figure *f, int pose);
+
 int model_figure(mesh *out, const figure *f, int pose)
+{
+    int start = out->count;
+    if (!living_figure(out, f, pose)) {
+        return 0;
+    }
+    if (f->action_state == FIGURE_ACTION_149_CORPSE && !model_figure_is_boat(f)) {
+        // fallen on its side (animals), or on the back
+        const int beast = is_animal(f->type);
+        float low = 0;
+        for (int i = start; i < out->count; i++) {
+            r3d_vertex *v = &out->v[i];
+            const float x = v->x, y = v->y, z = v->z;
+            vec3 *n = &out->vertex_normals[i];
+            const vec3 o = *n;
+            if (beast) {
+                v->y = z * 0.9f;
+                v->z = -y;
+                *n = v3(o.x, o.z, -o.y);
+            } else {
+                v->x = 0.15f - y;
+                v->y = x;
+                *n = v3(-o.y, o.x, o.z);
+            }
+            low = v->y < low ? v->y : low;
+        }
+        for (int t = start / 3; t < out->count / 3; t++) {
+            const vec3 o = out->normals[t];
+            out->normals[t] = beast ? v3(o.x, o.z, -o.y) : v3(-o.y, o.x, o.z);
+        }
+        for (int i = start; i < out->count; i++) {
+            out->v[i].y = out->v[i].y - low > 0.12f && !beast ? 0.12f : out->v[i].y - low;
+        }
+    }
+    return 1;
+}
+
+static int living_figure(mesh *out, const figure *f, int pose)
 {
     body_look b;
     default_look(&b);
     body_pose p;
-    unsigned int seed = (unsigned int) f->type * 7u + 3u;
     switch (f->type) {
         case FIGURE_NONE:
             return 0;
@@ -2113,15 +1731,24 @@ int model_figure(mesh *out, const figure *f, int pose)
             return 1;
         case FIGURE_IMMIGRANT:
         case FIGURE_EMIGRANT:
-            b.tunic = f->type == FIGURE_IMMIGRANT ? 0x8a6a4a : 0x6a5a4a;
-            b.belt = 0x4a3020;
-            b.arm_r = ARM_HOLD;
-            b.head = HEAD_HAT;
-            b.head_color = 0xa8905a;
-            b.lod = 1;
-            humanoid(out, &b, pose, &p);
-            back_bundle(out, &p, 0x9a7a4a);
-            pole(out, p.hand_r, 0.2f, 0.06f, 0.004f, WOOD);
+            b.skirt = 0x2434b0;
+            b.dress = DRESS_KILT;
+            b.bare_chest = 1;
+            b.belt = 0x9aa0a8;
+            b.hair = 0x6a4a28;
+            if (look_of(f)) {
+                // bent forward, pulling the family's cart
+                b.arm_l = b.arm_r = ARM_BACK;
+                int start = out->count;
+                humanoid(out, &b, pose, &p);
+                lean_forward(out, start, 0.72f, &p);
+                cart_of_migrant(out, p.hand_l, p.hand_r, figure_detail);
+            } else {
+                b.arm_r = ARM_HOLD;
+                humanoid(out, &b, pose, &p);
+                back_bundle(out, &p, 0x9a7a4a);
+                pole(out, p.hand_r, 0.2f, 0.06f, 0.004f, WOOD);
+            }
             return 1;
         case FIGURE_HOMELESS:
             b.tunic = 0x6a6660;
@@ -2135,16 +1762,25 @@ int model_figure(mesh *out, const figure *f, int pose)
         case FIGURE_CART_PUSHER:
         case FIGURE_WAREHOUSEMAN:
         case FIGURE_DOCKER:
-            b.tunic = f->type == FIGURE_DOCKER ? 0x6a7a8a : 0x9a8a6a;
-            b.belt = 0x5a3a22;
-            citizen_cart(out, f, pose, &b);
+            b.tunic = 0xe08a28;
+            b.belt = 0xf4e8d0;
+            b.hair = 0x7a5a30;
+            p = pushing(out, f, pose, &b);
+            if (f->action_state != FIGURE_ACTION_149_CORPSE) {
+                cart_pushed(out, f->resource_id, f->loads_sold_or_carrying, p.hand_l, p.hand_r, figure_detail);
+            }
             return 1;
         case FIGURE_NATIVE_TRADER:
-            b.tunic = 0xa8804a;
+            b.skirt = 0xa8804a;
+            b.dress = DRESS_KILT;
+            b.bare_chest = 1;
             b.skin = b.legs = 0xb07a50;
-            b.head = HEAD_FEATHERS;
+            b.head = GEAR_FEATHERS;
             b.hair = 0x1a1410;
-            citizen_cart(out, f, pose, &b);
+            p = pushing(out, f, pose, &b);
+            if (f->action_state != FIGURE_ACTION_149_CORPSE) {
+                cart_covered(out, p.hand_l, p.hand_r, figure_detail);
+            }
             return 1;
         case FIGURE_LABOR_SEEKER:
             b.tunic = 0x5a8ac8;
@@ -2158,7 +1794,7 @@ int model_figure(mesh *out, const figure *f, int pose)
             b.sleeves = 1;
             b.belt = GOLD;
             b.arm_r = ARM_HOLD;
-            b.head = HEAD_BALD;
+            b.head = GEAR_BALD;
             humanoid(out, &b, pose, &p);
             satchel(out, &p, 0x6a4a2a);
             tablet(out, p.hand_r, 0xc8a060);
@@ -2166,7 +1802,7 @@ int model_figure(mesh *out, const figure *f, int pose)
         case FIGURE_ENGINEER:
             b.tunic = 0x8a6a3a;
             b.belt = 0x4a3020;
-            b.head = HEAD_CAP;
+            b.head = GEAR_CAP;
             b.head_color = 0x9a5a30;
             b.arm_r = ARM_HOLD;
             humanoid(out, &b, pose, &p);
@@ -2177,7 +1813,7 @@ int model_figure(mesh *out, const figure *f, int pose)
             soldier_look(&b, 0xa83232);
             b.dress = DRESS_TUNIC;
             b.armor = 0x9a6a3a;
-            b.head = HEAD_HELMET;
+            b.head = GEAR_HELMET;
             b.head_color = BRONZE;
             b.crest = 0;
             b.arm_r = ARM_DOWN;
@@ -2195,7 +1831,7 @@ int model_figure(mesh *out, const figure *f, int pose)
         case FIGURE_ENEMY_CAESAR_JAVELIN:
             soldier_look(&b, f->type == FIGURE_ENEMY_CAESAR_JAVELIN ? 0x6a2a3a : 0xb05a3a);
             b.armor = 0x8a8a8e;
-            b.head = HEAD_HELMET;
+            b.head = GEAR_HELMET;
             b.head_color = f->type == FIGURE_ENEMY_CAESAR_JAVELIN ? 0x9a9aa2 : BRONZE;
             b.arm_r = ARM_RAISE;
             b.arm_l = ARM_SHIELD;
@@ -2207,7 +1843,7 @@ int model_figure(mesh *out, const figure *f, int pose)
         case FIGURE_FORT_MOUNTED:
         case FIGURE_ENEMY_CAESAR_MOUNTED:
         case FIGURE_ENEMY52_MOUNTED_ARCHER:
-            mounted(out, f->type, pose);
+            mounted(out, f, pose);
             return 1;
         case FIGURE_FORT_STANDARD:
             limb(out, v3(0, 0, 0), v3(0, 0.82f, 0), 0.008f, 0.007f, 5, WOOD_DARK, WOOD_DARK);
@@ -2228,7 +1864,7 @@ int model_figure(mesh *out, const figure *f, int pose)
             b.skirt = 0xb03a5a;
             b.dress = DRESS_ROBE;
             b.trim = 0x3a5aa8;
-            b.head = HEAD_MASK;
+            b.head = GEAR_MASK;
             b.head_color = 0xf0e8d8;
             b.hair = 0x2a1a10;
             b.arm_l = ARM_RAISE;
@@ -2241,7 +1877,7 @@ int model_figure(mesh *out, const figure *f, int pose)
             b.skirt = f->type == FIGURE_GLADIATOR ? 0xe0d4b8 : enemy_tunic(f->type);
             b.bare_chest = 1;
             b.belt = BRONZE;
-            b.head = HEAD_GLADIATOR;
+            b.head = GEAR_GLADIATOR;
             b.head_color = BRONZE;
             b.crest = f->type == FIGURE_GLADIATOR ? 0xd8c040 : 0x3a3a3a;
             b.arm_l = ARM_SHIELD;
@@ -2253,88 +1889,29 @@ int model_figure(mesh *out, const figure *f, int pose)
             limb(out, p.elbow_r, v3_lerp(p.elbow_r, p.hand_r, 0.85f), 0.012f, 0.01f, 4, 0xc8c0a8, 0xc8c0a8);
             return 1;
         case FIGURE_LION_TAMER: {
-            b.tunic = 0x8a4a2a;
-            b.belt = 0x3a2818;
+            b.tunic = 0xe8c030;
+            b.belt = 0x8a2a1a;
             b.arm_r = ARM_RAISE;
-            b.lod = 1;
-            humanoid(out, &b, pose, &p);
+            humanoid(out, &b, pose ? ((pose - 1) / 3) & 3 : 0, &p);
             whip(out, p.hand_r);
-            animal_look lion;
-            memset(&lion, 0, sizeof(lion));
-            lion.length = 0.32f;
-            lion.height = 0.19f;
-            lion.girth = 0.046f;
-            lion.width = 0.042f;
-            lion.leg_r = 0.012f;
-            lion.neck_len = 0.04f;
-            lion.neck_up = 0.5f;
-            lion.neck_r = 0.028f;
-            lion.head_len = 0.05f;
-            lion.head_r = 0.022f;
-            lion.head_down = 0.3f;
-            lion.body = lion.head = 0x947044;
-            lion.belly = 0xb89a6a;
-            lion.legs = 0x8a6a40;
-            lion.hooves = 0xa07838;
-            lion.mane = 0x7a4a22;
-            lion.ears = EARS_ROUND;
-            lion.tail = TAIL_TUFT;
-            lion.mane_type = 2;
-            lion.segs = 5;
+            if (f->action_state == FIGURE_ACTION_149_CORPSE) {
+                return 1;
+            }
+            // the lion goes ahead of its tamer
             int start = out->count;
-            animal(out, &lion, pose, 0);
-            shift_from(out, start, 0.24f, 0, 0.12f);
+            animal_lion(out, phase_of(f, pose), figure_detail);
+            shift_from(out, start, 0.30f, 0, 0);
             return 1;
         }
         case FIGURE_CHARIOTEER:
         case FIGURE_HIPPODROME_HORSES:
-        case FIGURE_ENEMY48_CHARIOT: {
-            int enemy = f->type == FIGURE_ENEMY48_CHARIOT;
-            animal_look h;
-            horse_look(&h, enemy ? 0x5a4a3a : 0xe8e4dc, enemy ? 0x2a2018 : 0x8a8680);
-            h.segs = 5;
-            int start = out->count;
-            animal(out, &h, pose, 0);
-            shift_from(out, start, 0.12f, 0, 0);
-            chariot(out, -0.22f, enemy ? 0x5a6a3a : RED_CLOTH, enemy ? 0x8a7a4a : GOLD);
-            b.tunic = enemy ? enemy_tunic(FIGURE_ENEMY44_SWORD) : (f->type == FIGURE_CHARIOTEER ? 0x3a6ab0 : 0x3a9a4a);
-            b.lod = 1;
-            b.no_legs = 1;
-            b.arm_l = ARM_REINS;
-            b.arm_r = enemy ? ARM_HOLD : ARM_REINS;
-            b.head = enemy ? HEAD_HAIR : HEAD_HELMET;
-            b.head_color = 0xb8b8c0;
-            if (enemy) {
-                b.hair = 0xa8602a;
-                b.beard = 1;
-            }
-            start = out->count;
-            humanoid(out, &b, 0, &p);
-            shift_from(out, start, -0.23f, 0.03f, 0);
-            if (enemy) {
-                spear(out, vadd3(p.hand_r, -0.23f, 0.03f, 0), 0.32f, WOOD, IRON);
-            }
-            // reins
-            vec3 hand = vadd3(p.hand_l, -0.23f, 0.03f, 0);
-            limb(out, hand, v3(0.32f, 0.27f, -0.02f), 0.0015f, 0.0015f, 3, 0x3a2818, 0x3a2818);
+        case FIGURE_ENEMY48_CHARIOT:
+            drive_chariot(out, f, pose);
             return 1;
-        }
-        case FIGURE_TRADE_CARAVAN: {
-            animal_look c;
-            animal_pose ap;
-            camel_look(&c);
-            animal(out, &c, pose, &ap);
-            packs(out, &c, &ap, 0xb07a3a, 0x8a3a2a);
+        case FIGURE_TRADE_CARAVAN:
+        case FIGURE_TRADE_CARAVAN_DONKEY:
+            animal_pack_donkey(out, phase_of(f, pose), f->type == FIGURE_TRADE_CARAVAN, figure_detail);
             return 1;
-        }
-        case FIGURE_TRADE_CARAVAN_DONKEY: {
-            animal_look d;
-            animal_pose ap;
-            donkey_look(&d);
-            animal(out, &d, pose, &ap);
-            packs(out, &d, &ap, 0xa8885a, 0x6a7a4a);
-            return 1;
-        }
         case FIGURE_PROTESTER:
             b.tunic = 0x7a7a6a;
             b.arm_r = ARM_RAISE;
@@ -2344,7 +1921,7 @@ int model_figure(mesh *out, const figure *f, int pose)
         case FIGURE_CRIMINAL:
             b.tunic = 0x3a3a3a;
             b.skirt = 0x2a2a2a;
-            b.head = HEAD_HOOD;
+            b.head = GEAR_HOOD;
             b.head_color = 0x2e2c2a;
             b.legs = SKIN;
             b.arm_r = ARM_DOWN;
@@ -2388,7 +1965,7 @@ int model_figure(mesh *out, const figure *f, int pose)
             b.tunic = 0xeae6dc;
             b.dress = DRESS_ROBE;
             b.trim = 0xa83250;
-            b.head = HEAD_HOOD;
+            b.head = GEAR_HOOD;
             b.head_color = 0xeae6dc;
             b.arm_l = ARM_FOLD;
             b.arm_r = ARM_FOLD;
@@ -2399,7 +1976,7 @@ int model_figure(mesh *out, const figure *f, int pose)
         case FIGURE_MISSIONARY:
             b.tunic = 0x6a4a2a;
             b.dress = DRESS_ROBE;
-            b.head = HEAD_HOOD;
+            b.head = GEAR_HOOD;
             b.head_color = 0x5a3e24;
             b.belt = 0xc8b888;
             b.arm_r = ARM_HOLD;
@@ -2430,7 +2007,7 @@ int model_figure(mesh *out, const figure *f, int pose)
             b.tunic = 0x2a3a6a;
             b.dress = DRESS_ROBE;
             b.trim = 0xc8a040;
-            b.head = HEAD_BALD;
+            b.head = GEAR_BALD;
             b.arm_l = ARM_FOLD;
             b.arm_r = ARM_FOLD;
             b.sleeves = 1;
@@ -2471,7 +2048,7 @@ int model_figure(mesh *out, const figure *f, int pose)
         case FIGURE_WORKER:
             b.tunic = 0x8a7050;
             b.belt = 0x4a3020;
-            b.head = HEAD_HAT;
+            b.head = GEAR_HAT;
             b.head_color = 0xc8a860;
             b.arm_r = ARM_HOLD;
             humanoid(out, &b, pose, &p);
@@ -2483,7 +2060,7 @@ int model_figure(mesh *out, const figure *f, int pose)
             b.dress = DRESS_ROBE;
             b.trim = 0x6a2a7a;
             b.toga = 1;
-            b.head = HEAD_WREATH;
+            b.head = GEAR_WREATH;
             b.hair = 0x5a4a3a;
             b.arm_l = ARM_FOLD;
             humanoid(out, &b, pose, &p);
@@ -2494,7 +2071,7 @@ int model_figure(mesh *out, const figure *f, int pose)
             b.bare_chest = 1;
             b.skin = b.legs = 0xb07a50;
             b.hair = 0x1a1410;
-            b.head = HEAD_FEATHERS;
+            b.head = GEAR_FEATHERS;
             b.arm_r = ARM_HOLD;
             b.belt = 0xb03a2e;
             humanoid(out, &b, pose, &p);
@@ -2508,7 +2085,7 @@ int model_figure(mesh *out, const figure *f, int pose)
             b.belt = 0x3a2818;
             b.hair = f->type == FIGURE_ENEMY43_SPEAR ? 0xb0702a : 0x2a1e16;
             b.beard = 1;
-            b.head = f->type == FIGURE_ENEMY51_SPEAR ? HEAD_CRESTED : HEAD_HAIR;
+            b.head = f->type == FIGURE_ENEMY51_SPEAR ? GEAR_CRESTED : GEAR_HAIR;
             b.head_color = BRONZE;
             b.crest = f->type == FIGURE_ENEMY51_SPEAR ? 0x2a2a2a : 0;
             b.arm_r = ARM_HOLD;
@@ -2530,21 +2107,21 @@ int model_figure(mesh *out, const figure *f, int pose)
             b.sleeves = 1;
             b.lod = 1;
             if (f->type == FIGURE_ENEMY44_SWORD) {
-                b.head = HEAD_CONICAL;
+                b.head = GEAR_CONICAL;
                 b.head_color = 0x8a8a8e;
                 b.beard = 1;
                 b.hair = 0x8a5a2a;
             } else if (f->type == FIGURE_ENEMY45_SWORD) {
-                b.head = HEAD_CRESTED;
+                b.head = GEAR_CRESTED;
                 b.head_color = BRONZE;
                 b.crest = 0xb03a2e;
                 b.armor = BRONZE;
             } else if (f->type == FIGURE_ENEMY49_FAST_SWORD) {
-                b.head = HEAD_TURBAN;
+                b.head = GEAR_TURBAN;
                 b.head_color = 0xe8e0c8;
                 b.skin = b.legs = 0x9a6a48;
             } else {
-                b.head = HEAD_HELMET;
+                b.head = GEAR_HELMET;
                 b.head_color = 0x7a7a7e;
                 b.armor = 0x6a6a6e;
             }
@@ -2566,7 +2143,7 @@ int model_figure(mesh *out, const figure *f, int pose)
             b.belt = 0x2a1e16;
             b.hair = 0xc8a060;
             b.beard = 1;
-            b.head = HEAD_CONICAL;
+            b.head = GEAR_CONICAL;
             b.head_color = 0x7a7a7e;
             b.arm_r = ARM_RAISE;
             b.sleeves = 1;
@@ -2576,169 +2153,45 @@ int model_figure(mesh *out, const figure *f, int pose)
             ell(out, v3(-0.006f, p.shoulder_y - 0.004f, 0), 0.034f, 0.016f, 0.052f, 6, 3, 0x7a6a5a, 0x5a4a3a);
             return 1;
         case FIGURE_ENEMY46_CAMEL: {
-            animal_look c;
-            animal_pose ap;
-            camel_look(&c);
-            c.segs = 5;
-            animal(out, &c, pose, &ap);
-            saddle_cloth(out, &c, &ap, 0xa83a2a);
-            soldier_look(&b, enemy_tunic(f->type));
-            b.head = HEAD_TURBAN;
-            b.head_color = 0xe8e0c8;
-            b.skin = b.legs = 0x9a6a48;
-            b.arm_r = ARM_HOLD;
+            const animal_places at = animal_camel(out, phase_of(f, pose), figure_detail);
+            b.tunic = 0xe89a28;
+            b.skirt = 0xd8d0c8;
+            b.belt = 0x5a3a7a;
+            b.hair = 0x14100e;
+            b.skin = b.legs = 0xb87848;
             b.arm_l = ARM_REINS;
-            rider(out, &b, &c, &ap, &p);
-            spear(out, p.hand_r, 0.36f, WOOD, IRON);
+            b.arm_r = ARM_STRIKE;
+            rider(out, &b, at.seat, at.width, &p);
+            bow(out, p.hand_r);
+            limb(out, p.hand_l, at.mouth, 0.0024f, 0.0024f, 3, 0x6a2a20, 0x6a2a20);
             return 1;
         }
-        case FIGURE_ENEMY47_ELEPHANT: {
-            animal_look e;
-            animal_pose ap;
-            memset(&e, 0, sizeof(e));
-            e.length = 0.48f;
-            e.height = 0.4f;
-            e.girth = 0.12f;
-            e.width = 0.1f;
-            e.leg_r = 0.032f;
-            e.neck_len = 0.03f;
-            e.neck_up = 0.3f;
-            e.neck_r = 0.07f;
-            e.head_len = 0.07f;
-            e.head_r = 0.06f;
-            e.head_down = 0.4f;
-            e.body = e.head = 0x8a8682;
-            e.belly = 0x7a7672;
-            e.legs = 0x827e7a;
-            e.hooves = 0x6a6662;
-            e.tail = TAIL_SHORT;
-            e.segs = 7;
-            animal(out, &e, pose, &ap);
-            // trunk, tusks and ears
-            vec3 h = ap.head;
-            vec3 t1 = vadd3(h, 0.03f, -0.07f, 0), t2 = vadd3(t1, 0.01f, -0.1f, 0), t3 = vadd3(t2, 0.03f, -0.06f, 0);
-            limb(out, vadd3(h, -0.01f, 0, 0), t1, 0.03f, 0.022f, 5, e.head, e.head);
-            limb(out, t1, t2, 0.022f, 0.015f, 5, e.head, e.head);
-            limb_c(out, t2, t3, 0.015f, 0.011f, 5, e.head, color_scale(e.head, 0.9f), 2);
-            for (int s = -1; s <= 1; s += 2) {
-                limb_c(out, vadd3(h, -0.01f, -0.04f, s * 0.035f), vadd3(h, 0.07f, -0.07f, s * 0.05f), 0.008f, 0.003f, 4,
-                    0xf0e8d8, 0xf0e8d8, 2);
-                vec3 e0 = vadd3(h, -0.06f, 0.04f, s * 0.05f), e1 = vadd3(h, -0.08f, -0.08f, s * 0.07f);
-                vec3 e2 = vadd3(h, -0.15f, -0.04f, s * 0.1f), e3 = vadd3(h, -0.13f, 0.05f, s * 0.08f);
-                sheet_quad(out, e0, e1, e2, e3, color_scale(e.head, 0.95f), 0x9a7a7a);
-            }
-            // a tower on its back
-            saddle_cloth(out, &e, &ap, 0xa83a2a);
-            open_box(out, -0.11f, 0.05f, 0.07f, ap.back_y, ap.back_y + 0.012f, ap.back_y + 0.07f, 0.008f, 0x8a5a30);
-            for (int i = 0; i < 4; i++) {
-                float px = (i & 1) ? 0.04f : -0.1f, pz = (i & 2) ? 0.06f : -0.06f;
-                limb(out, v3(px, ap.back_y + 0.07f, pz), v3(px, ap.back_y + 0.15f, pz), 0.004f, 0.004f, 3, WOOD_DARK,
-                    WOOD_DARK);
-            }
-            mesh_pyramid(out, -0.12f, -0.08f, 0.06f, 0.08f, ap.back_y + 0.15f, 0.05f, 0xc89a3a);
+        case FIGURE_ENEMY47_ELEPHANT:
+            elephant(out, f, pose);
             return 1;
-        }
-        case FIGURE_SHEEP: {
-            animal_look s;
-            memset(&s, 0, sizeof(s));
-            s.length = 0.22f;
-            s.height = 0.14f;
-            s.girth = 0.042f;
-            s.width = 0.04f;
-            s.leg_r = 0.0065f;
-            s.neck_len = 0.025f;
-            s.neck_up = 0.6f;
-            s.neck_r = 0.02f;
-            s.head_len = 0.045f;
-            s.head_r = 0.016f;
-            s.head_down = 0.6f;
-            s.body = 0xe8e2d4;
-            s.belly = 0xd8d0c0;
-            s.legs = 0x3a3430;
-            s.hooves = 0x2a2420;
-            s.head = 0x3a3430;
-            s.ears = EARS_POINTED;
-            s.tail = TAIL_SHORT;
-            s.wool = 1;
-            s.segs = 5;
-            animal(out, &s, pose, 0);
+        case FIGURE_SHEEP:
+            animal_sheep(out, phase_of(f, pose), look_of(f) == SHEEP_GRAZES, look_of(f) == SHEEP_LIES, figure_detail);
             return 1;
-        }
-        case FIGURE_WOLF: {
-            animal_look w;
-            memset(&w, 0, sizeof(w));
-            w.length = 0.27f;
-            w.height = 0.16f;
-            w.girth = 0.035f;
-            w.width = 0.03f;
-            w.leg_r = 0.0075f;
-            w.neck_len = 0.05f;
-            w.neck_up = 0.45f;
-            w.neck_r = 0.022f;
-            w.head_len = 0.065f;
-            w.head_r = 0.018f;
-            w.head_down = 0.15f;
-            w.body = 0x7a7470;
-            w.belly = 0xa8a29a;
-            w.legs = 0x6a6460;
-            w.hooves = 0x4a4440;
-            w.head = 0x7a7470;
-            w.ears = EARS_POINTED;
-            w.tail = TAIL_BUSHY;
-            animal(out, &w, pose, 0);
+        case FIGURE_WOLF:
+            animal_wolf(out, phase_of(f, pose), figure_detail);
             return 1;
-        }
-        case FIGURE_ZEBRA: {
-            animal_look z;
-            horse_look(&z, 0xeeeae4, 0x1e1c1a);
-            z.length = 0.32f;
-            z.height = 0.22f;
-            z.belly = 0x22201e;
-            z.stripes = 1;
-            z.legs = 0xd8d4cc;
-            z.hooves = 0x1e1c1a;
-            z.head = 0xd8d4cc;
-            z.segs = 6;
-            animal(out, &z, pose, 0);
+        case FIGURE_ZEBRA:
+            animal_zebra(out, phase_of(f, pose), figure_detail);
             return 1;
-        }
         case FIGURE_TRADE_SHIP:
-            boat_trade(out, pose);
+            boat_trader(out, phase_of(f, pose), figure_detail);
             return 1;
         case FIGURE_FISHING_BOAT:
-            boat_fishing(out, pose);
+            boat_fisher(out, phase_of(f, pose), look_of(f), figure_detail);
             return 1;
-        case FIGURE_SHIPWRECK: {
-            hull_look h = { 0.6f, 0.12f, 0.08f, 0.04f, 0x4a3a2a, 0x3a3028, 0x5a4a3a };
-            int start = out->count;
-            hull(out, &h);
-            // tilt it: lower the bow into the water
-            for (int i = start; i < out->count; i++) {
-                out->v[i].y += out->v[i].x * -0.25f + out->v[i].z * 0.3f - 0.03f;
-            }
-            limb(out, v3(-0.05f, 0, 0), v3(0.02f, 0.25f, 0.06f), 0.008f, 0.006f, 4, WOOD_DARK, WOOD_DARK);
+        case FIGURE_SHIPWRECK:
+            boat_wreck(out, phase_of(f, pose));
             return 1;
-        }
         case FIGURE_FLOTSAM:
-            ybox(out, v3(0, 0.0f, 0), 0.1f, 0.012f, 0.025f, 0.3f, WOOD, color_scale(WOOD, 1.1f));
-            ybox(out, v3(0.03f, 0.0f, 0.05f), 0.06f, 0.01f, 0.02f, -0.6f, WOOD_DARK, WOOD);
-            limb_c(out, v3(-0.08f, 0.01f, -0.06f), v3(-0.02f, 0.01f, -0.08f), 0.025f, 0.025f, 6, 0x8a6440, 0x8a6440, 3);
+            boat_flotsam(out, f->resource_id, look_of(f), phase_of(f, pose), figure_detail);
             return 1;
         case FIGURE_FISH_GULLS:
-            for (int i = 0; i < 3; i++) {
-                float a = (float) (i * 2.1f + pose * 0.4f);
-                vec3 c = v3(0.15f * cosf(a), 0.4f + 0.05f * i, 0.15f * sinf(a));
-                float flap = ((pose + i) & 1) ? 0.03f : -0.01f;
-                ell(out, c, 0.02f, 0.008f, 0.008f, 5, 3, 0xf4f4f4, 0xc8c8c8);
-                vec3 fwd = v3(-sinf(a), 0, cosf(a));
-                vec3 side = v3(cosf(a), 0, sinf(a));
-                for (int s = -1; s <= 1; s += 2) {
-                    vec3 tip = v3_add(c, v3_add(v3_scale(side, s * 0.05f), v3(0, flap, 0)));
-                    sheet_tri(out, v3_add(c, v3_scale(fwd, 0.012f)), v3_sub(c, v3_scale(fwd, 0.008f)), tip, 0xf0f0f0,
-                        0xb8b8b8);
-                }
-            }
-            (void) seed;
+            boat_gulls(out, phase_of(f, pose));
             return 1;
         case FIGURE_CREATURE:
             for (int i = 0; i < 3; i++) {
@@ -2777,8 +2230,8 @@ int model_figure(mesh *out, const figure *f, int pose)
             }
             limb_c(out, v3(-0.1f, 0.178f, 0), v3(0.16f, 0.178f, 0), 0.004f, 0.004f, 4, WOOD, IRON, 2);
             for (int s = -1; s <= 1; s += 2) {
-                wheel(out, v3(-0.08f, 0.04f, s * 0.11f), 0.04f, 0.006f, 8, WOOD_DARK, s);
-                wheel(out, v3(0.1f, 0.04f, s * 0.11f), 0.04f, 0.006f, 8, WOOD_DARK, s);
+                cart_wheel(out, v3(-0.08f, 0.04f, s * 0.11f), 0.04f, 6, WOOD_DARK, WOOD, figure_detail);
+                cart_wheel(out, v3(0.1f, 0.04f, s * 0.11f), 0.04f, 6, WOOD_DARK, WOOD, figure_detail);
             }
             return 1;
         default:

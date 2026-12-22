@@ -11,6 +11,7 @@
 #include "core/image_group.h"
 #include "core/time.h"
 #include "figure/figure.h"
+#include "figure/image.h"
 #include "game/file.h"
 #include "game/game.h"
 #include "game/resource.h"
@@ -18,6 +19,7 @@
 #include "map/aqueduct.h"
 #include "map/bridge.h"
 #include "map/elevation.h"
+#include "map/figure.h"
 #include "map/grid.h"
 #include "render3d/camera.h"
 #include "render3d/models.h"
@@ -177,6 +179,12 @@ static void dump_images(const char *dir)
     for (char *tok = strtok(copy, ","); tok; tok = strtok(0, ",")) {
         int group = atoi(tok[0] == 'i' ? tok + 1 : tok);
         int first = tok[0] == 'i' ? group : image_group(group);
+        int enemy = 0;
+        if (tok[0] == 'e') { // e<enemy>+<image>:<count>
+            sscanf(tok + 1, "%d+%d", &group, &first);
+            image_load_enemy(group);
+            enemy = TEXTURE3D_ENEMY;
+        }
         int count = tok[0] == 'i' ? 1 : (group + 1 < 400 ? image_group(group + 1) - first : 1);
         if (count <= 0 || count > 64) {
             count = 12;
@@ -185,7 +193,7 @@ static void dump_images(const char *dir)
             count = atoi(strchr(tok, ':') + 1); // <group>:<count>
         }
         for (int i = 0; i < count; i++) {
-            const r3d_texture *t = texture3d_get(first + i);
+            const r3d_texture *t = texture3d_get(enemy | (first + i));
             if (!t || !t->pixels) {
                 continue;
             }
@@ -1482,6 +1490,101 @@ static void look_at_plot(const char *dir, const char *name, int px, int py, int 
     free(pixels);
 }
 
+/**
+ * RENDER3D_FIGURES="<type>,<resource>,<loads>,<action>,<image group>,<image>[,<cart's group>,<cart's image>,<behind>][;...]":
+ * walkers, animals and boats in the eight directions, the game's pictures over the models, as figure-<n>.ppm.
+ * Group -<n> is the pictures of enemy n. With RENDER3D_LOOK_HOUSE, from nearby instead.
+ */
+static void compare_figures(const char *dir, const char *list)
+{
+    enum { ZOOM = 5, W = 100 * ZOOM, H = 96 * ZOOM };
+    char copy[1024];
+    snprintf(copy, sizeof(copy), "%s", list);
+    int n = 0, land = 0, sea = 0;
+    // a clear place on land and one on the water
+    for (int y = 6; y < map_grid_height() - 6; y++) {
+        for (int x = 6; x < map_grid_width() - 6; x++) {
+            int clear = 1, wet = 1;
+            for (int i = 0; i < 49; i++) {
+                int offset = map_grid_offset(x - 3 + i % 7, y - 3 + i / 7);
+                clear &= !(map_terrain_get(offset) & TERRAIN_NOT_CLEAR) && !map_elevation_at(offset);
+                wet &= map_terrain_get(offset) == TERRAIN_WATER;
+            }
+            land = clear && !land ? map_grid_offset(x, y) : land;
+            sea = wet && !sea ? map_grid_offset(x, y) : sea;
+        }
+    }
+    for (char *token = strtok(copy, ";"); token; token = strtok(0, ";"), n++) {
+        int v[9] = { 0, 0, 0, 0, 0, 0, -1, 0, 0 };
+        sscanf(token, "%d,%d,%d,%d,%d,%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8]);
+        int boat = v[0] == FIGURE_TRADE_SHIP || v[0] == FIGURE_FISHING_BOAT || v[0] == FIGURE_SHIPWRECK || v[0] == FIGURE_FLOTSAM ||
+            v[0] == FIGURE_FISH_GULLS, offset = boat ? sea : land, x = map_grid_offset_to_x(offset), y = map_grid_offset_to_y(offset);
+        figure *f = figure_create((figure_type) v[0], x, y, DIR_0_TOP);
+        f->resource_id = (unsigned char) v[1];
+        f->loads_sold_or_carrying = (unsigned char) v[2];
+        f->action_state = (unsigned char) v[3];
+        f->is_boat = (unsigned char) boat;
+        f->is_ghost = 0;
+        f->cart_image_id = v[6] >= 0;
+        f->cross_country_x = (unsigned short) (x * 15);
+        f->cross_country_y = (unsigned short) (y * 15);
+        char name[32];
+        snprintf(name, sizeof(name), "figure-%d", n);
+        if (getenv("RENDER3D_LOOK_HOUSE")) {
+            f->direction = 2; // towards +x
+            look_at_plot(dir, name, x, y, 1);
+            map_figure_delete(f);
+            f->state = FIGURE_STATE_DEAD;
+            continue;
+        }
+        if (v[4] < 0) {
+            image_load_enemy(-v[4] - 1);
+        }
+        color_t *sheet = calloc((size_t) W * 8 * H * 2, sizeof(color_t));
+        const float distance = 60.0f;
+        camera3d_set_orbit_fov(2.0f * atanf(H / (2.0f * distance * ZOOM * 30.0f * 1.41421356f)));
+        for (int d = 0; d < 8; d++) {
+            const image *body = v[4] < 0 ? image_get_enemy(v[5] + d) : image_get(image_group(v[4]) + v[5] + d);
+            color_t flat[100 * 96];
+            for (int i = 0; i < 100 * 96; i++) {
+                flat[i] = boat ? 0xff40508c : 0xff7f8f6f;
+            }
+            graphics_push_canvas(flat, 100, 96);
+            f->direction = d;
+            int px = 50 - body->sprite_offset_x, py = 60 - body->sprite_offset_y;
+            int cart_first = v[8] ? d > 1 && d < 7 : !(d > 1 && d < 7);
+            if (v[6] >= 0) {
+                figure_image_set_cart_offset(f, v[8] ? (d + 4) % 8 : d);
+                if (cart_first) {
+                    image_draw(image_group(v[6]) + v[7] + d, px + f->x_offset_cart, py + f->y_offset_cart);
+                }
+            }
+            if (v[4] < 0) {
+                image_draw_enemy(v[5] + d, px, py);
+            } else {
+                image_draw(image_group(v[4]) + v[5] + d, px, py);
+            }
+            if (v[6] >= 0 && !cart_first) {
+                image_draw(image_group(v[6]) + v[7] + d, px + f->x_offset_cart, py + f->y_offset_cart);
+            }
+            graphics_pop_canvas();
+            for (int i = 0; i < W * H; i++) {
+                sheet[(i / W) * W * 8 + d * W + i % W] = flat[(i / W / ZOOM) * 100 + i % W / ZOOM] & 0xffffff;
+            }
+            camera3d cam;
+            camera3d_init(&cam, x + 0.5f, y + 0.5f, (float) (-3 * M_PI / 4));
+            cam.distance = distance;
+            cam.orbit_pitch = (float) (M_PI / 6);
+            view3d_render(&sheet[W * 8 * H + d * W], W * 8, 0, 0, W, H, &cam, 0);
+        }
+        camera3d_set_orbit_fov(0);
+        write_ppm(dir, name, sheet, W * 8, H * 2);
+        free(sheet);
+        map_figure_delete(f);
+        f->state = FIGURE_STATE_DEAD;
+    }
+}
+
 /** RENDER3D_FIRES=1: the five pictures of a burning ruin, compared as fire-<0 to 4>.ppm, or seen from RENDER3D_LOOK_HOUSE */
 static void compare_fires(const char *dir)
 {
@@ -1971,6 +2074,11 @@ static int compare_buildings(const char *file, const char *dir, const char *list
     if (getenv("RENDER3D_NATURE")) {
         compare_nature(dir, getenv("RENDER3D_NATURE"));
         return 1;
+    }
+    if (getenv("RENDER3D_FIGURES")) {
+        scene3d_set_photo(getenv("RENDER3D_ALL_DETAIL") ? SCENE3D_PHOTO_DETAIL : 0);
+        compare_figures(dir, getenv("RENDER3D_FIGURES"));
+        return 0;
     }
     if (getenv("RENDER3D_FIRES")) {
         compare_fires(dir);

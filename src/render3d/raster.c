@@ -935,6 +935,13 @@ static inline void apply_fog(clip_vertex *v)
     v->b += (r3d.fog.b - v->b) * f;
 }
 
+static float model_scale = 1;
+
+void r3d_set_scale(float scale)
+{
+    model_scale = scale;
+}
+
 void r3d_draw_tinted(const r3d_vertex *vertices, int vertex_count, float dx, float dy, float dz, float yaw,
     int double_sided, color_t tint)
 {
@@ -952,18 +959,19 @@ void r3d_draw_tinted(const r3d_vertex *vertices, int vertex_count, float dx, flo
     float tb = (tint & 0xff) / 255.0f;
     int tinted = (tint & 0xffffff) != 0xffffff;
     const mat4 *m = &r3d.view_projection;
+    const float scale = model_scale;
     clip_vertex tri[3];
     for (int i = 0; i + 2 < vertex_count; i += 3) {
         for (int k = 0; k < 3; k++) {
             const r3d_vertex *v = &vertices[i + k];
-            float x = v->x, z = v->z;
+            float x = v->x * scale, z = v->z * scale;
             if (rotate) {
                 float rx = x * cos_yaw + z * sin_yaw;
                 float rz = -x * sin_yaw + z * cos_yaw;
                 x = rx;
                 z = rz;
             }
-            transform(m, x + dx, v->y + dy, z + dz, &tri[k]);
+            transform(m, x + dx, v->y * scale + dy, z + dz, &tri[k]);
         }
         if (early_reject(tri, double_sided)) {
             r3d.stats.triangles_submitted++;
@@ -1017,20 +1025,21 @@ void r3d_draw_textured(const r3d_tvertex *vertices, int vertex_count, const r3d_
     }
     current.texture = texture;
     current.alpha_test = mode == R3D_TEXTURE_ALPHA_TEST;
-    current.shadows = shadow.use && shadow.map && !rotate && dx == 0 && dy == 0 && dz == 0;
+    current.shadows = shadow.use && shadow.map && !rotate && model_scale == 1 && dx == 0 && dy == 0 && dz == 0;
     const mat4 *m = &r3d.view_projection;
+    const float scale = model_scale;
     clip_vertex tri[3];
     for (int i = 0; i + 2 < vertex_count; i += 3) {
         for (int k = 0; k < 3; k++) {
             const r3d_tvertex *v = &vertices[i + k];
-            float x = v->x, z = v->z;
+            float x = v->x * scale, z = v->z * scale;
             if (rotate) {
                 float rx = x * cos_yaw + z * sin_yaw;
                 float rz = -x * sin_yaw + z * cos_yaw;
                 x = rx;
                 z = rz;
             }
-            transform(m, x + dx, v->y + dy, z + dz, &tri[k]);
+            transform(m, x + dx, v->y * scale + dy, z + dz, &tri[k]);
         }
         if (early_reject(tri, double_sided)) {
             r3d.stats.triangles_submitted++;

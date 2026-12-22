@@ -80,6 +80,9 @@ void r3d_set_fog(color_t fog_color, float start, float end);
 /** Whether the next triangles are water, that shows the sky (the colour of the fog) where it is seen from low */
 void r3d_set_reflection(int on);
 
+/** The next triangles are drawn `scale` times as large, round their own origin (1 = as they are) */
+void r3d_set_scale(float scale);
+
 /**
  * Draws a list of triangles (3 vertices each), offset by (dx, dy, dz) and turned around the
  * vertical axis by yaw radians (applied before the offset).

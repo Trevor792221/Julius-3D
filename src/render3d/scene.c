@@ -21,6 +21,7 @@
 #include "render3d/artmap.h"
 #include "render3d/mesh.h"
 #include "render3d/models.h"
+#include "render3d/models_creatures.h"
 #include "render3d/models_ruins.h"
 #include "render3d/raster.h"
 #include "render3d/texture.h"
@@ -176,11 +177,34 @@ static struct {
 #define MAX_CACHED_FIGURES 1024
 #define FIGURE_DETAIL_DISTANCE 9.0f // walkers nearer than this get their detailed models
 
+#define FIGURE_SHADOW_POINTS 14
+#define FIGURE_SHADOW_DISTANCE 66.0f
+#define FIGURE_SHADOW_OPACITY 118
+#define MAX_FIGURE_SHADOWS 900
+#define MAX_FIGURE_VERTICES 1200000 // kept in all; those in use may be more
+#define FIGURE_SLOTS 4096
+
+// Walkers, animals and boats in a pose and a direction, lit for that direction
 static struct {
     unsigned int key[MAX_CACHED_FIGURES];
-    mesh model[MAX_CACHED_FIGURES];
-    int count;
+    unsigned int used[MAX_CACHED_FIGURES];
+    chunk parts[MAX_CACHED_FIGURES];    // plain triangles in the geometry, those with a pattern in batches
+    int vertices[MAX_CACHED_FIGURES];
+    float reach[MAX_CACHED_FIGURES];    // how far it goes from its origin
+    vec3 shadow[MAX_CACHED_FIGURES][FIGURE_SHADOW_POINTS];  // outline of its shadow on flat ground
+    int shadow_points[MAX_CACHED_FIGURES];
+    short slot[FIGURE_SLOTS];           // where a key was last found
+    int total;
+    unsigned int frame;
 } figure_cache;
+
+// shadows on the ground are drawn after everything else
+static struct {
+    int figure[MAX_FIGURE_SHADOWS];
+    unsigned int key[MAX_FIGURE_SHADOWS];
+    float x[MAX_FIGURE_SHADOWS], y[MAX_FIGURE_SHADOWS], z[MAX_FIGURE_SHADOWS], scale[MAX_FIGURE_SHADOWS];
+    int count;
+} figure_shadows;
 
 static unsigned int hash_combine(unsigned int h, unsigned int value)
 {
@@ -1423,6 +1447,18 @@ static void add_tile_features(chunk *c, int x, int y)
         model_tree(m, scene.climate, kind < 0 || kind > 31 ? (int) (seed & 31) : kind, seed);
         feature_top = 0.6f;
         fit = 0;
+    } else if (terrain & TERRAIN_ROCK && map_image_at(grid_offset) >= image_group(GROUP_TERRAIN_ENTRY_EXIT_FLAGS) &&
+        map_image_at(grid_offset) < image_group(GROUP_TERRAIN_ENTRY_EXIT_FLAGS) + 8) {
+        // where people come into the province and leave it: both signs point out over the edge, as the game's pictures do
+        int kind = map_image_at(grid_offset) - image_group(GROUP_TERRAIN_ENTRY_EXIT_FLAGS);
+        model_signpost(m, kind >= 4);
+        mesh_rotate(m, 0, (float) ((kind + 5 - city_view_orientation() / 2) & 3) * (float) (M_PI / 2), 0, 0);
+        for (int i = 0; i < m->count; i++) {
+            m->v[i].x += 0.5f;
+            m->v[i].z += 0.5f;
+        }
+        feature_top = 0.8f;
+        fit = 0;
     } else if (terrain & TERRAIN_ROCK) {
         // the large ones stand on the first of their tiles
         int kind = map_image_at(grid_offset) - image_group(GROUP_TERRAIN_ELEVATION_ROCK);
@@ -2320,43 +2356,204 @@ void scene3d_update(void)
 // ---------------------------------------------------------------------------------------------
 // Drawing
 
-static const mesh *cached_figure_model(const figure *f, int pose, int detailed)
+static int by_x(const void *a, const void *b)
 {
-    unsigned int key = model_figure_key(f, pose) * 2u + (detailed ? 1u : 0u);
-    unsigned int slot = (key * 2654435761u) % MAX_CACHED_FIGURES;
-    for (int probe = 0; probe < MAX_CACHED_FIGURES; probe++) {
-        unsigned int i = (slot + probe) % MAX_CACHED_FIGURES;
-        if (figure_cache.key[i] == key) {
-            return &figure_cache.model[i];
+    const vec3 *p = a, *q = b;
+    return p->x != q->x ? (p->x < q->x ? -1 : 1) : (p->z < q->z ? -1 : p->z > q->z);
+}
+
+static float turn_of(vec3 a, vec3 b, vec3 c)
+{
+    return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+}
+
+/**
+ * The outline of the shadow of a model on flat ground: the hull of its points moved along the light.
+ * Of a boat only the hull counts: sails and masts would make a slab of it, foam has no shadow
+ */
+static int shadow_outline(const mesh *m, int boat, vec3 *out)
+{
+    static vec3 points[2048], hull[2 * 2048];
+    const vec3 sun = mesh_sun_direction();
+    const float sx = -sun.x / sun.y, sz = -sun.z / sun.y;
+    int step = 1 + m->count / 2048, n = 0;
+    for (int i = 0; i < m->count && n < 2048; i += step) {
+        const r3d_vertex *v = &m->v[i];
+        if (boat && (v->y < 0.035f || v->y > 0.42f)) {
+            continue;
         }
-        if (figure_cache.key[i] == 0) {
-            if (figure_cache.count >= MAX_CACHED_FIGURES * 3 / 4) {
-                break;
+        float y = v->y > 0 ? v->y : 0;
+        points[n++] = v3(v->x + y * sx, 0, v->z + y * sz);
+    }
+    if (n < 3) {
+        return 0;
+    }
+    qsort(points, n, sizeof(vec3), by_x);
+    int k = 0;
+    for (int i = 0; i < n; i++) {
+        while (k >= 2 && turn_of(hull[k - 2], hull[k - 1], points[i]) <= 0) {
+            k--;
+        }
+        hull[k++] = points[i];
+    }
+    for (int i = n - 2, low = k + 1; i >= 0; i--) {
+        while (k >= low && turn_of(hull[k - 2], hull[k - 1], points[i]) <= 0) {
+            k--;
+        }
+        hull[k++] = points[i];
+    }
+    k--;
+    // leave out the corners that change it least
+    while (k > FIGURE_SHADOW_POINTS) {
+        int least = 0;
+        float smallest = 1e9f;
+        for (int i = 0; i < k; i++) {
+            float size = fabsf(turn_of(hull[(i + k - 1) % k], hull[i], hull[(i + 1) % k]));
+            if (size < smallest) {
+                smallest = size;
+                least = i;
             }
-            mesh *m = &scene.model;
-            mesh_clear(m);
-            m->double_sided = 0;
-            model_figure_set_detail(detailed);
-            int made = model_figure(m, f, pose);
-            model_figure_set_detail(0);
-            if (!made) {
-                mesh_clear(&figure_cache.model[i]);
-            } else {
-                mesh_clear(&figure_cache.model[i]);
-                mesh_emit(&figure_cache.model[i], m, 0, 0, 0, 0, 0, 0);
-                figure_cache.model[i].double_sided = m->double_sided;
-            }
-            figure_cache.key[i] = key;
-            figure_cache.count++;
-            return &figure_cache.model[i];
+        }
+        memmove(&hull[least], &hull[least + 1], (k - least - 1) * sizeof(vec3));
+        k--;
+    }
+    memcpy(out, hull, k * sizeof(vec3));
+    return k;
+}
+
+static void emit_figure(int index, mesh *m, int boat, float yaw)
+{
+    static mesh patterned;
+    chunk *c = &figure_cache.parts[index];
+    mesh_rotate(m, 0, yaw, 0, 0);
+    mesh_clear(&patterned);
+    patterned.double_sided = m->double_sided;
+    c->geometry.double_sided = m->double_sided;
+    float reach = 0;
+    for (int from = 0, to; from < m->count; from = to) {
+        // runs of plain triangles, and of those with a pattern or a light of their own
+        int with_pattern = m->v[from].color >> 24 || emissive_class(m->v[from].color);
+        for (to = from + 3; to < m->count && (m->v[to].color >> 24 || emissive_class(m->v[to].color)) == with_pattern; to += 3) {
+        }
+        mesh run = *m;
+        run.v += from;
+        run.normals += from / 3;
+        run.vertex_normals += from;
+        run.flags += from / 3;
+        run.count = to - from;
+        if (with_pattern) {
+            mesh_append(&patterned, &run, 0, 0, 0);
+        } else {
+            mesh_emit(&c->geometry, &run, 0, 0, 0, 0, 0, 0);
         }
     }
-    // cache full: start over
+    for (int i = 0; i < m->count; i++) {
+        const r3d_vertex *v = &m->v[i];
+        float d = v->x * v->x + v->y * v->y + v->z * v->z;
+        reach = d > reach ? d : reach;
+    }
+    if (patterned.count) {
+        emit_model(c, &patterned, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0);
+    }
+    figure_cache.reach[index] = sqrtf(reach);
+    figure_cache.shadow_points[index] = shadow_outline(m, boat, figure_cache.shadow[index]);
+}
+
+static void free_figure(int i)
+{
+    mesh_free(&figure_cache.parts[i].geometry);
+    free_batches(&figure_cache.parts[i]);
+    figure_cache.total -= figure_cache.vertices[i];
+    figure_cache.vertices[i] = 0;
+    figure_cache.used[i] = 0;
+    figure_cache.key[i] = 0;
+}
+
+/** Where the model of a figure in a pose and a direction (0 to 7) is kept */
+static int cached_figure(const figure *f, int pose, int dir, int detailed)
+{
+    unsigned int key = (model_figure_key(f, pose) * 8u + (unsigned int) dir) * 2u + (detailed ? 1u : 0u);
+    short *slot = &figure_cache.slot[(key * 2654435761u) >> 20];
+    if (figure_cache.used[*slot] && figure_cache.key[*slot] == key) {
+        figure_cache.used[*slot] = figure_cache.frame;
+        return *slot;
+    }
+    int oldest = 0;
     for (int i = 0; i < MAX_CACHED_FIGURES; i++) {
-        figure_cache.key[i] = 0;
+        if (figure_cache.used[i] && figure_cache.key[i] == key) {
+            figure_cache.used[i] = figure_cache.frame;
+            *slot = (short) i;
+            return i;
+        }
+        if (figure_cache.used[i] < figure_cache.used[oldest]) {
+            oldest = i;
+        }
     }
-    figure_cache.count = 0;
-    return 0;
+    mesh *m = &scene.model;
+    mesh_clear(m);
+    m->double_sided = 0;
+    model_figure_set_detail(detailed);
+    int made = model_figure(m, f, pose);
+    model_figure_set_detail(0);
+    if (!made) {
+        mesh_clear(m);
+    }
+    free_figure(oldest);
+    while (figure_cache.total + m->count > MAX_FIGURE_VERTICES) {
+        // give back the memory of what was not used for longest
+        int old = -1;
+        for (int i = 0; i < MAX_CACHED_FIGURES; i++) {
+            if (figure_cache.vertices[i] && figure_cache.used[i] + 1 < figure_cache.frame &&
+                (old < 0 || figure_cache.used[i] < figure_cache.used[old])) {
+                old = i;
+            }
+        }
+        if (old < 0) {
+            break;
+        }
+        free_figure(old);
+    }
+    figure_cache.key[oldest] = key;
+    figure_cache.used[oldest] = figure_cache.frame;
+    figure_cache.vertices[oldest] = m->count;
+    figure_cache.total += m->count;
+    emit_figure(oldest, m, model_figure_is_boat(f), (float) ((2 - dir) * M_PI / 4));
+    *slot = (short) oldest;
+    return oldest;
+}
+
+/**
+ * How much larger than their models walkers are drawn. Seen from above they have the size of the game's
+ * pictures, which is larger than fits the houses: in the streets they are smaller.
+ */
+static float figure_scale(float eye_height)
+{
+    float t = (eye_height - 0.7f) / 4.5f;
+    t = t < 0 ? 0 : (t > 1 ? 1 : t);
+    return 1.15f + 0.45f * t * t * (3 - 2 * t);
+}
+
+static void draw_figure_shadows(void)
+{
+    r3d_vertex v[3 * FIGURE_SHADOW_POINTS];
+    for (int s = 0; s < figure_shadows.count; s++) {
+        int i = figure_shadows.figure[s], n = figure_cache.shadow_points[i];
+        if (figure_cache.key[i] != figure_shadows.key[s]) {
+            continue;
+        }
+        const vec3 *p = figure_cache.shadow[i];
+        int count = 0;
+        for (int k = 1; k + 1 < n; k++) {
+            const vec3 *corner[3] = { &p[0], &p[k + 1], &p[k] };
+            for (int j = 0; j < 3; j++) {
+                v[count++] = (r3d_vertex) { corner[j]->x, 0, corner[j]->z, 0x101418 };
+            }
+        }
+        r3d_set_scale(figure_shadows.scale[s]);
+        r3d_draw_glass(v, count, figure_shadows.x[s], figure_shadows.y[s] + 0.022f, figure_shadows.z[s], 1, 0xffffff, FIGURE_SHADOW_OPACITY);
+    }
+    r3d_set_scale(1);
+    figure_shadows.count = 0;
 }
 
 static int figure_direction(const figure *f)
@@ -2505,22 +2702,68 @@ static void draw_figure(const figure *f, vec3 eye)
     }
     int dir = figure_direction(f);
     int moving = f->direction < 8;
-    int pose = moving ? (f->image_offset / 3) & 3 : 0;
+    int pose = model_figure_pose(f, moving, (unsigned int) time_get_millis());
     float x, y, z;
     figure_world_position(f, &x, &y, &z);
     float ex = x - eye.x, ey = y - eye.y, ez = z - eye.z;
     float distance2 = ex * ex + ey * ey + ez * ez;
-    const mesh *model = cached_figure_model(f, pose, photo & SCENE3D_PHOTO_DETAIL ||
-        distance2 < FIGURE_DETAIL_DISTANCE * FIGURE_DETAIL_DISTANCE);
-    if (!model || !model->count) {
+    int boat = model_figure_is_boat(f);
+    float scale = boat ? 1 : figure_scale(-ey);
+    if (!r3d_box_visible(v3(x - 1.6f, y - 0.2f, z - 1.6f), v3(x + 1.6f, y + 1.6f, z + 1.6f))) {
         return;
     }
     // a walker right at a street-level eye would fill the picture with the back of a head
-    if (eye.y - y < 0.6f && ex * ex + ez * ez < 0.35f * 0.35f) {
+    if (-ey < 0.6f && ex * ex + ez * ez < 0.35f * 0.35f) {
         return;
     }
-    float yaw = (float) ((2 - dir) * M_PI / 4);
-    r3d_draw(model->v, model->count, x, y, z, yaw, model->double_sided);
+    float near = boat ? FIGURE_DETAIL_DISTANCE * 1.6f : FIGURE_DETAIL_DISTANCE;
+    int i = cached_figure(f, pose, dir, photo & SCENE3D_PHOTO_DETAIL || distance2 < near * near);
+    const chunk *c = &figure_cache.parts[i];
+    // in the shade of a building it is darker, and has no shadow of its own
+    float light = 1, sunny = 1;
+    if (shadows.valid) {
+        unsigned int shade = r3d_shade(mesh_direct_light(mesh_sun_direction()), 0, 0, 0);
+        const float full = (float) (shade & 0xff) / 255.0f;
+        light = r3d_shadow_at(x, y + (boat ? 0.4f : 0.2f), z, shade);
+        sunny = full > 0 ? (light - (1 - full)) / full : 1;
+        light = light < 0.45f ? 0.45f : light;
+    }
+    r3d_set_scale(scale);
+    if (c->geometry.count) {
+        int l = (int) (light * 255 + 0.5f), blue = l + (255 - l) / 8;
+        r3d_draw_tinted(c->geometry.v, c->geometry.count, x, y, z, 0, c->geometry.double_sided, (color_t) (l << 16 | l << 8 | blue));
+    }
+    static unsigned char vertex_light[3 * 4096];
+    if (c->batch_count) {
+        memset(vertex_light, (int) (light * 255 + 0.5f), sizeof(vertex_light));
+    }
+    for (int k = 0; k < c->batch_count; k++) {
+        const batch *tb = &c->batches[k];
+        int glow = night_marks ? ((tb->detail & BATCH_WINDOW) ? 1 : ((tb->detail & BATCH_FLAME) ? 2 : 0)) : 0;
+        if (glow) {
+            r3d_set_emissive(glow);
+        }
+        for (int from = 0; from < tb->count; from += (int) sizeof(vertex_light)) {
+            int count = tb->count - from < (int) sizeof(vertex_light) ? tb->count - from : (int) sizeof(vertex_light);
+            r3d_set_vertex_light(vertex_light);
+            r3d_draw_textured(tb->v + from, count, texture3d_get(tb->key), R3D_TEXTURE_FALLBACK, x, y, z, 0, tb->double_sided);
+        }
+        if (glow) {
+            r3d_set_emissive(0);
+        }
+    }
+    r3d_set_scale(1);
+    if (!night_marks && !overlay && shadows.valid && sunny > 0.5f && figure_cache.shadow_points[i] > 2 && f->type != FIGURE_FISH_GULLS &&
+        f->type != FIGURE_SHIPWRECK && f->type != FIGURE_EXPLOSION && figure_shadows.count < MAX_FIGURE_SHADOWS &&
+        distance2 < FIGURE_SHADOW_DISTANCE * FIGURE_SHADOW_DISTANCE) {
+        int n = figure_shadows.count++;
+        figure_shadows.figure[n] = i;
+        figure_shadows.key[n] = figure_cache.key[i];
+        figure_shadows.x[n] = x;
+        figure_shadows.y[n] = y;
+        figure_shadows.z[n] = z;
+        figure_shadows.scale[n] = scale;
+    }
 }
 
 int scene3d_figure_position(int figure_id, vec3 *position, float *yaw)
@@ -2885,6 +3128,8 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
         return;
     }
     static chunk_order order[MAX_CHUNKS_PER_SIDE * MAX_CHUNKS_PER_SIDE];
+    figure_cache.frame++;
+    figure_shadows.count = 0;
     int count = 0;
     for (int cy = 0; cy < scene.chunks_y; cy++) {
         for (int cx = 0; cx < scene.chunks_x; cx++) {
@@ -2970,6 +3215,7 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
         r3d_draw_textured(tb->v, tb->count, texture3d_get(tb->key), R3D_TEXTURE_FALLBACK, 0, 0, 0, 0, 0);
         r3d_set_reflection(0);
     }
+    draw_figure_shadows();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3279,10 +3525,8 @@ void scene3d_free(void)
     free_batches(&border_chunk);
     free_moving_parts();
     for (int i = 0; i < MAX_CACHED_FIGURES; i++) {
-        mesh_free(&figure_cache.model[i]);
-        figure_cache.key[i] = 0;
+        free_figure(i);
     }
-    figure_cache.count = 0;
     scene.width = scene.height = 0;
     scene.border_hash = 0;
     reset_fit_cache();
