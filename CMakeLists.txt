@@ -511,6 +511,7 @@ set(RENDER3D_FILES
     ${PROJECT_SOURCE_DIR}/src/render3d/models_military.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_motion.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_nature.c
+    ${PROJECT_SOURCE_DIR}/src/render3d/models_offices.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_person.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_religion.c
     ${PROJECT_SOURCE_DIR}/src/render3d/models_services.c

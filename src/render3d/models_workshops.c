@@ -3,22 +3,20 @@
 #include "models.h"
 #include "models_dwellings.h"
 #include "models_person.h"
+#include "models_yards.h"
 
 #define PI_F 3.14159265f
-#define TILE 0xcc6438
-#define TIMBER(c) PATTERN_COLOR(PATTERN_WOOD, c)
-#define TURFED(c) PATTERN_COLOR(PATTERN_GRASS, c)
 
 // ---------------------------------------------------------------------------------------------
 // Shared parts
 
 /** Box in one tone, its top a little lighter */
-static void box(mesh *m, float x0, float y0, float z0, float x1, float y1, float z1, color_t c)
+void box(mesh *m, float x0, float y0, float z0, float x1, float y1, float z1, color_t c)
 {
     mesh_box(m, x0, y0, z0, x1, y1, z1, c, color_scale(c, 1.08f));
 }
 
-static void disc(mesh *m, float x, float y, float z, float r, int n, color_t c)
+void disc(mesh *m, float x, float y, float z, float r, int n, color_t c)
 {
     for (int i = 0; i < n; i++) {
         float a0 = 2 * PI_F * i / n, a1 = 2 * PI_F * (i + 1) / n;
@@ -27,13 +25,13 @@ static void disc(mesh *m, float x, float y, float z, float r, int n, color_t c)
 }
 
 /** Tiled roof over a building w by len round the origin */
-static void roof(mesh *m, float w, float len, float y, float rise, shape_roof_type type, float over, color_t gable, unsigned int seed)
+void roof(mesh *m, float w, float len, float y, float rise, shape_roof_type type, float over, color_t gable, unsigned int seed)
 {
     shape_roof(m, -w / 2, -len / 2, w / 2, len / 2, y, rise, type, over, TILED(color_vary(TILE, seed, 0.03f)), PLASTERED(gable));
 }
 
 /** Tiled roof that slopes one way: from (x0, z0)-(x1, z0) at height y0 down to z1 at y1 */
-static void pent(mesh *m, float x0, float x1, float z0, float z1, float y0, float y1, color_t c)
+void pent(mesh *m, float x0, float x1, float z0, float z1, float y0, float y1, color_t c)
 {
     const float t = 0.022f, my = (y0 + y1) / 2 - 0.3f, mz = (z0 + z1) / 2;
     vec3 a = v3(x0, y0, z0), b = v3(x1, y0, z0), e = v3(x1, y1, z1), f = v3(x0, y1, z1), up = v3(0, t, 0), in = v3((x0 + x1) / 2, my, mz);
@@ -77,7 +75,7 @@ static void corner_roof(mesh *m, float x0, float x1, float x2, float z0, float z
 }
 
 /** Wooden tub with staves, hoops and an open top */
-static void tub(mesh *m, float x, float y, float z, float r0, float r1, float h, float bottom, int n, color_t c, unsigned int seed)
+void tub(mesh *m, float x, float y, float z, float r0, float r1, float h, float bottom, int n, color_t c, unsigned int seed)
 {
     const float thick = r1 * 0.09f;
     vec3 mid = v3(x, y + h / 2, z);
@@ -104,7 +102,7 @@ static void tub(mesh *m, float x, float y, float z, float r0, float r1, float h,
 }
 
 /** Closed barrel standing on its end */
-static void cask(mesh *m, float x, float y, float z, float r, float h, unsigned int seed)
+void cask(mesh *m, float x, float y, float z, float r, float h, unsigned int seed)
 {
     color_t c = color_vary(0x8e4a28, seed, 0.05f);
     float pr[] = { r * 0.84f, r, r, r * 0.84f, r * 0.72f }, ph[] = { 0, h * 0.35f, h * 0.65f, h, h * 0.97f };
@@ -118,7 +116,7 @@ static void cask(mesh *m, float x, float y, float z, float r, float h, unsigned 
 }
 
 /** Pot or amphora: slim = 0 for a round pot, 1 for a tall jar; a painted band unless paint is 0; two handles */
-static void pot(mesh *m, float x, float y, float z, float h, float r, int slim, color_t c, color_t paint)
+void pot(mesh *m, float x, float y, float z, float h, float r, int slim, color_t c, color_t paint)
 {
     float wide = slim ? 0.62f : 0.45f;
     float pr[] = { r * 0.5f, r * 0.86f, r, r * 0.84f, r * 0.46f, r * 0.42f, r * 0.72f, r * 0.55f };
@@ -140,7 +138,7 @@ static void pot(mesh *m, float x, float y, float z, float h, float r, int slim, 
 }
 
 /** Dry stone wall along the points (x, z): a rough core with lighter stones on its faces and its top */
-static void stone_wall(mesh *m, const float (*pt)[2], int count, float width, float y, float h, color_t c, unsigned int seed)
+void stone_wall(mesh *m, const float (*pt)[2], int count, float width, float y, float h, color_t c, unsigned int seed)
 {
     for (int i = 0; i + 1 < count; i++) {
         float dx = pt[i + 1][0] - pt[i][0], dz = pt[i + 1][1] - pt[i][1], len = sqrtf(dx * dx + dz * dz), yaw = atan2f(-dz, dx);
@@ -162,7 +160,7 @@ static void stone_wall(mesh *m, const float (*pt)[2], int count, float width, fl
 }
 
 /** Yard of trodden earth with grass round its edge and pebbles */
-static void yard(mesh *m, color_t earth, unsigned int seed)
+void yard(mesh *m, color_t earth, unsigned int seed)
 {
     mesh_flat(m, 0.01f, 0.01f, 1.99f, 1.99f, 0.003f, TURFED(TURF));
     patch(m, 1, 0.005f, 1, 1.12f, 1.12f, 22, SANDY(color_scale(earth, 0.94f)), seed);
@@ -186,7 +184,7 @@ static void yard(mesh *m, color_t earth, unsigned int seed)
 }
 
 /** Loose rubble stones in a plastered wall, as in the picture's rough masonry */
-static void rubble(mesh *m, int face, float hw, float hl, float y0, float y1, int count, color_t c, unsigned int seed)
+void rubble(mesh *m, int face, float hw, float hl, float y0, float y1, int count, color_t c, unsigned int seed)
 {
     float side = face & 1 ? hl : hw;
     int old = mesh_set_detail(m, 1);
@@ -199,7 +197,7 @@ static void rubble(mesh *m, int face, float hw, float hl, float y0, float y1, in
 }
 
 /** Corner stones up an edge of a building w by len: corner 0 = front right, 1 = back right, 2 = back left, 3 = front left */
-static void quoins(mesh *m, int corner, float hw, float hl, float y0, float y1, color_t c, unsigned int seed)
+void quoins(mesh *m, int corner, float hw, float hl, float y0, float y1, color_t c, unsigned int seed)
 {
     float sx = corner == 0 || corner == 1 ? 1 : -1, sz = corner == 0 || corner == 3 ? 1 : -1;
     int n = (int) ((y1 - y0) / 0.055f), old = mesh_set_detail(m, 1);
@@ -212,7 +210,7 @@ static void quoins(mesh *m, int corner, float hw, float hl, float y0, float y1, 
 }
 
 /** Small dark window with a sill in the given colour */
-static void opening(mesh *m, int face, float hw, float hl, float s, float y, float half, float h, color_t sill)
+void opening(mesh *m, int face, float hw, float hl, float s, float y, float half, float h, color_t sill)
 {
     on_wall(m, face, hw, hl, s, half, y, y + h, 0.006f, WINDOW);
     int old = mesh_set_detail(m, 1);
@@ -223,7 +221,7 @@ static void opening(mesh *m, int face, float hw, float hl, float s, float y, flo
 }
 
 /** Small windows on the walls: which face, and where along it */
-static void openings(mesh *m, float hw, float hl, const float (*at)[2], int count, float y, color_t sill)
+void openings(mesh *m, float hw, float hl, const float (*at)[2], int count, float y, color_t sill)
 {
     for (int i = 0; i < count; i++) {
         opening(m, (int) at[i][0], hw, hl, at[i][1], y, 0.028f, 0.095f, sill);
@@ -231,7 +229,7 @@ static void openings(mesh *m, float hw, float hl, const float (*at)[2], int coun
 }
 
 /** Door of upright boards with a lintel */
-static void boarded(mesh *m, int face, float hw, float hl, float s, float y, float half, float h, color_t c, color_t lintel)
+void boarded(mesh *m, int face, float hw, float hl, float s, float y, float half, float h, color_t c, color_t lintel)
 {
     on_wall(m, face, hw, hl, s, half, y, y + h, 0.006f, TIMBER(c));
     int old = mesh_set_detail(m, 1), n = (int) (half / 0.02f) + 1;
@@ -243,7 +241,7 @@ static void boarded(mesh *m, int face, float hw, float hl, float s, float y, flo
 }
 
 /** A few planks side by side from a to b, flat */
-static void planks(mesh *m, vec3 a, vec3 b, vec3 aside, int n, float w, color_t c, unsigned int seed)
+void planks(mesh *m, vec3 a, vec3 b, vec3 aside, int n, float w, color_t c, unsigned int seed)
 {
     for (int i = 0; i < n; i++) {
         vec3 d = v3_scale(aside, i - (n - 1) / 2.0f);

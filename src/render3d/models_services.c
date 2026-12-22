@@ -337,98 +337,6 @@ static void paved_plot(mesh *m, float x0, float z0, float x1, float z1, unsigned
     box_faces(m, x0 + 0.05f, 0.04f, z0 + 0.05f, x1 - 0.05f, 0.045f, z1 - 0.05f, pink, pink, FACES_ALL | TOP_FACE);
 }
 
-/**
- * Doctor as the game draws it: a little cream stone clinic, its gable with a carved pediment and
- * three arched openings to the south, a tiled porch on two columns on the east side.
- */
-static void doctor(mesh *m, unsigned int seed)
-{
-    color_t stone = color_vary(0xd8cca2, seed, 0.03f);
-    color_t roof = color_vary(0xa0503a, seed + 1, 0.05f);
-    const float x0 = 0.14f, z0 = 0.12f, x1 = 0.74f, z1 = 0.86f, y0 = 0.045f, wh = 0.34f;
-    paved_plot(m, 0.04f, 0.04f, 0.96f, 0.96f, seed + 2);
-    box_faces(m, x0 - 0.03f, y0, z0 - 0.03f, x1 + 0.03f, y0 + 0.04f, z1 + 0.03f, color_scale(stone, 0.85f), stone,
-        FACES_ALL | TOP_FACE);
-    walls(m, x0, z0, x1, z1, y0 + 0.04f, wh - 0.04f, stone, color_scale(stone, 0.85f));
-    // three arches between pilasters on the south front
-    for (int i = 0; i < 3; i++) {
-        float sx = (i - 1) * 0.18f;
-        door(m, (x0 + x1) / 2 + sx, z1, y0 + 0.04f, 0.1f, 0.2f, FACE_SOUTH, 1, stone, OPENING);
-    }
-    for (int i = 0; i < 4; i++) {
-        float sx = -0.27f + 0.18f * i;
-        wbox(m, (x0 + x1) / 2, z1, FACE_SOUTH, sx - 0.02f, sx + 0.02f, y0 + 0.04f, y0 + wh, 0, 0.02f,
-            color_scale(stone, 0.92f), stone);
-    }
-    pediment_roof(m, x0, z0, x1, z1, y0 + wh, 0.05f, 0.2f, 1, roof, stone);
-    // the porch on the east side
-    const float py = 0.3f;
-    box_faces(m, x1, y0, 0.36f, 0.9f, y0 + 0.03f, 0.8f, color_scale(stone, 0.85f), stone, FACES_ALL | TOP_FACE);
-    col(m, 0.86f, 0.42f, y0 + 0.03f, py, 0.018f, stone);
-    col(m, 0.86f, 0.74f, y0 + 0.03f, py, 0.018f, stone);
-    box_faces(m, x1, py, 0.39f, 0.9f, py + 0.03f, 0.77f, stone, stone, FACES_ALL | TOP_FACE);
-    shed_roof(m, x1 - 0.01f, 0.36f, 0.93f, 0.8f, py + 0.12f, py + 0.04f, FACE_WEST, roof);
-    door(m, x1, 0.58f, y0 + 0.03f, 0.1f, 0.18f, FACE_EAST, 0, stone, 0x6a4428);
-    int old = mesh_set_detail(m, 1);
-    wbox(m, (x0 + x1) / 2, z1 + 0.03f, FACE_SOUTH, -0.06f, 0.06f, y0 + wh + 0.1f, y0 + wh + 0.16f, 0, 0.006f,
-        color_scale(stone, 0.8f), stone);
-    mesh_set_detail(m, old);
-}
-
-/**
- * Barber as the game draws it: a shop in the shape of an L round a little yard at the front corner.
- * Its tan roof rises to the two outer sides; the wing on the left is white with an arched niche,
- * the wing at the back ends in a wall of squared stone.
- */
-static void barber(mesh *m, unsigned int seed)
-{
-    color_t plaster = color_vary(0xeee6d4, seed, 0.02f);
-    color_t ashlar = MASONRY(color_vary(0xb8a878, seed + 1, 0.03f));
-    color_t top = PATTERN_COLOR(PATTERN_SAND, color_vary(0xe0ac78, seed + 2, 0.03f));
-    color_t trim = color_vary(0xb0a090, seed + 5, 0.03f);
-    color_t roof = PATTERN_COLOR(PATTERN_ROOF_TILES, color_vary(0xc86a3c, seed + 3, 0.04f));
-    const float y0 = 0.045f, low = 0.58f, high = 0.74f, ax = 0.46f, bz = 0.33f;
-    paved_plot(m, 0.03f, 0.03f, 0.97f, 0.97f, seed + 4);
-    vec3 in = v3(0.3f, 0.3f, 0.2f);
-    // the walls: the outer sides, the ends of the two wings, the two sides of the yard
-    mesh_quad_out(m, v3(0.08f, y0, 0.07f), v3(0.08f, y0, 0.84f), v3(0.08f, high, 0.84f), v3(0.08f, high, 0.07f), in, plaster);
-    mesh_quad_out(m, v3(0.08f, y0, 0.07f), v3(0.81f, y0, 0.07f), v3(0.81f, high, 0.07f), v3(0.08f, high, 0.07f), in, plaster);
-    mesh_quad_out(m, v3(0.08f, y0, 0.84f), v3(ax, y0, 0.84f), v3(ax, low, 0.84f), v3(0.08f, high, 0.84f), in, plaster);
-    mesh_quad_out(m, v3(0.81f, y0, 0.07f), v3(0.81f, y0, bz), v3(0.81f, low, bz), v3(0.81f, high, 0.07f), in, ashlar);
-    mesh_quad_out(m, v3(ax, y0, bz), v3(ax, y0, 0.84f), v3(ax, low, 0.84f), v3(ax, low, bz), in, plaster);
-    mesh_quad_out(m, v3(ax, y0, bz), v3(0.62f, y0, bz), v3(0.62f, low, bz), v3(ax, low, bz), v3(0.6f, 0.3f, 0), plaster);
-    mesh_quad_out(m, v3(0.62f, y0, bz), v3(0.81f, y0, bz), v3(0.81f, low, bz), v3(0.62f, low, bz), v3(0.6f, 0.3f, 0), ashlar);
-    // the two slopes of the roof, which meet in a valley at the yard's corner
-    const float t = 0.03f, o = 0.045f, hi = high + 0.03f, lo = low;
-    vec3 c[6] = { v3(0.08f - o, hi, 0.07f - o), v3(0.81f + o, hi, 0.07f - o), v3(0.81f + o, lo, bz + o), v3(ax + o, lo, bz + o),
-        v3(ax + o, lo, 0.84f + o), v3(0.08f - o, hi, 0.84f + o) };
-    vec3 under = v3(0.4f, -3, 0.4f), over = v3(0.4f, 5, 0.4f), down = v3(0, -t, 0);
-    mesh_quad_out(m, c[0], c[1], c[2], c[3], under, top);
-    mesh_quad_out(m, c[0], c[3], c[4], c[5], under, top);
-    mesh_quad_out(m, v3_add(c[0], down), v3_add(c[1], down), v3_add(c[2], down), v3_add(c[3], down), over, trim);
-    mesh_quad_out(m, v3_add(c[0], down), v3_add(c[3], down), v3_add(c[4], down), v3_add(c[5], down), over, trim);
-    for (int i = 0; i < 6; i++) {
-        int j = (i + 1) % 6;
-        vec3 inside = i == 2 ? v3(0.7f, 0.5f, 0) : (i == 3 ? v3(0, 0.5f, 0.6f) : in);
-        mesh_quad_out(m, c[i], c[j], v3_add(c[j], down), v3_add(c[i], down), inside, trim);
-        beam(m, c[i], c[j], 0.014f, trim);
-    }
-    // the arched niche in the white wing, with a red band round it
-    door(m, 0.26f, 0.84f, y0, 0.22f, 0.34f, FACE_SOUTH, 1, 0xa8443a, color_scale(plaster, 0.72f));
-    door(m, 0.26f, 0.842f, y0, 0.16f, 0.33f, FACE_SOUTH, 1, plaster, color_scale(plaster, 0.86f));
-    // the shop's open front on the yard, under a tiled canopy, a white pillar at the corner
-    door(m, ax, 0.56f, y0, 0.32f, 0.36f, FACE_EAST, 0, color_scale(plaster, 0.9f), OPENING);
-    shed_roof(m, ax - 0.01f, bz + 0.01f, ax + 0.13f, 0.86f, y0 + 0.5f, y0 + 0.39f, FACE_WEST, roof);
-    box_faces(m, ax + 0.06f, y0, 0.79f, ax + 0.11f, y0 + 0.41f, 0.84f, plaster, plaster, FACES_ALL);
-    // a white cloth spread in the yard, a stone bench, a plant in the corner
-    box_faces(m, 0.6f, y0, 0.5f, 0.82f, y0 + 0.015f, 0.84f, 0xe8e8e4, 0xf8f8f4, FACES_ALL | TOP_FACE);
-    int old = mesh_set_detail(m, 1);
-    box_faces(m, 0.62f, y0, bz + 0.01f, 0.8f, y0 + 0.11f, bz + 0.11f, 0xd8c898, 0xf0e4b8, FACES_ALL | TOP_FACE);
-    amphora_lo(m, 0.7f, bz + 0.06f, y0 + 0.11f, 0.08f, 0xb07040);
-    shrub(m, 0.54f, bz + 0.06f, y0, 0.06f, 0.24f, 0x2f5a3a);
-    mesh_set_detail(m, old);
-}
-
 /** Part of a gable roof from z0 to z1 whose eaves are `half` from the ridge: tiles, undersides, eaves */
 static void gable_strip(mesh *m, float xm, float half, float z0, float z1, float yr, float slope, color_t roof, color_t under)
 {
@@ -1564,108 +1472,6 @@ static void library(mesh *m, unsigned int seed)
 // ---------------------------------------------------------------------------------------------
 // Prefecture, engineers and mission
 
-/**
- * Prefecture as the game draws it: a small dark timber watch house with a hipped tiled roof, an open
- * front with the prefects' gear, a red banner on a tall pole, on a paved plot.
- */
-static void prefecture(mesh *m, unsigned int seed)
-{
-    color_t wood = color_vary(0xb08c60, seed, 0.04f);
-    color_t dark = color_vary(0x5a4430, seed + 1, 0.04f);
-    color_t roof = color_vary(0xc0683c, seed + 2, 0.05f);
-    const float x0 = 0.18f, x1 = 0.72f, z0 = 0.1f, z1 = 0.52f, h = 0.32f;
-    // pale kerb, pink forecourt
-    mesh_flat(m, 0, 0, 1, 1, 0.004f, color_vary(0xe8e0b8, seed + 3, 0.03f));
-    mesh_flat(m, 0.12f, 0.08f, 0.86f, 0.86f, 0.007f, PATTERN_COLOR(PATTERN_PAVING, color_vary(0xe8a8a0, seed + 4, 0.03f)));
-    // the hut: closed on three sides, a wide round arch to the south under a barrel roof
-    box_faces(m, x0, 0, z0, x1, h, z1, wood, wood, FACES_SOUTH);
-    box_faces(m, x0, 0, z0, x1, h, z1, dark, dark, FACES_NORTH | FACES_EAST | FACES_WEST);
-    const float xm = (x0 + x1) / 2;
-    const int n = 8;
-    float px = 0, py = 0;
-    for (int i = 0; i <= n; i++) {
-        float a = PI_F * (1 - (float) i / n);
-        float x = xm + cosf(a) * ((x1 - x0) / 2 + 0.05f), y = h - 0.02f + sinf(a) * 0.15f;
-        if (i) {
-            vec3 in = v3(xm, 0, 0.3f);
-            mesh_quad_out(m, v3(px, py, z0 - 0.05f), v3(x, y, z0 - 0.05f), v3(x, y, z1 + 0.06f), v3(px, py, z1 + 0.06f), in, roof);
-            mesh_quad_out(m, v3(px, py - 0.03f, z0 - 0.05f), v3(x, y - 0.03f, z0 - 0.05f), v3(x, y - 0.03f, z1 + 0.06f),
-                v3(px, py - 0.03f, z1 + 0.06f), v3(xm, 5, 0.3f), color_scale(roof, 0.5f));
-            for (int side = 0; side < 2; side++) {
-                float z = side ? z1 + 0.06f : z0 - 0.05f, zw = side ? z1 : z0;
-                vec3 back = v3(xm, py, side ? z - 1 : z + 1);
-                mesh_quad_out(m, v3(px, py - 0.03f, z), v3(x, y - 0.03f, z), v3(x, y, z), v3(px, py, z), back,
-                    color_scale(roof, 1.15f));
-                mesh_tri_out(m, v3(xm, h - 0.03f, zw), v3(px, py - 0.02f, zw), v3(x, y - 0.02f, zw), back, side ? wood : dark);
-            }
-        }
-        px = x;
-        py = y;
-    }
-    // the arch: pale voussoirs round a dark opening, a pale pier at each side
-    wquad(m, xm, z1, FACE_SOUTH, -0.2f, 0.2f, 0, 0.2f, 0.004f, 0xe8dcc4);
-    whalf_disc(m, xm, z1, FACE_SOUTH, 0, 0.2f, 0.2f, 0.004f, 8, 0xe8dcc4);
-    wquad(m, xm, z1, FACE_SOUTH, -0.16f, 0.16f, 0, 0.2f, 0.008f, OPENING);
-    whalf_disc(m, xm, z1, FACE_SOUTH, 0, 0.2f, 0.16f, 0.008f, 8, OPENING);
-    for (int i = 0; i < 4; i++) {
-        mesh_box_c(m, (i & 1) ? x1 - 0.015f : x0 + 0.015f, (i & 2) ? z1 : z0, 0.022f, 0.022f, 0, h, color_scale(wood, 0.8f), wood);
-    }
-    int old = mesh_set_detail(m, 1);
-    // fire buckets and ladders in the doorway, a bench and jars beside it
-    bucket(m, xm - 0.09f, z1 + 0.05f, 0, 0.03f, 0xc8a840);
-    bucket(m, xm + 0.08f, z1 + 0.04f, 0, 0.03f, 0xc8a840);
-    beam(m, v3(xm - 0.02f, 0, z1 + 0.06f), v3(xm + 0.01f, 0.27f, z1 + 0.012f), 0.012f, WOOD);
-    beam(m, v3(xm + 0.04f, 0, z1 + 0.06f), v3(xm + 0.06f, 0.27f, z1 + 0.012f), 0.012f, WOOD);
-    mesh_box(m, 0.06f, 0.05f, 0.42f, 0.13f, 0.075f, 0.68f, WOOD_DARK, 0x8a5048);
-    amphora_lo(m, 0.1f, 0.34f, 0, 0.14f, 0x8a4a38);
-    win(m, x1, 0.28f, 0.16f, 0.1f, 0.1f, FACE_EAST, 0, wood, 0);
-    mesh_set_detail(m, old);
-    // a lamp post in front
-    beam(m, v3(0.76f, 0, 0.78f), v3(0.76f, 0.3f, 0.78f), 0.026f, 0x2c2a2a);
-    mesh_box_c(m, 0.76f, 0.78f, 0.03f, 0.03f, 0.3f, 0.36f, 0xd8dcec, 0xf0f0f8);
-    // the red banner of the vigiles on a cross bar over the roof
-    const float fx = 0.38f, fz = 0.4f, top = 0.84f;
-    beam(m, v3(fx, h + 0.1f, fz), v3(fx, top + 0.05f, fz), 0.016f, 0xc8a070);
-    beam(m, v3(fx - 0.15f, top, fz), v3(fx + 0.15f, top, fz), 0.02f, 0xc8a070);
-}
-
-/**
- * Engineer's post as the game draws it: a square cream stone office with columns along its south
- * and east fronts, a flat roof with a red-tiled cornice, steps up on the south side and a blue flag.
- */
-static void engineers_post(mesh *m, unsigned int seed)
-{
-    color_t stone = color_vary(0xdccfaa, seed, 0.03f);
-    color_t top = color_vary(0xe8dcc0, seed + 1, 0.03f);
-    color_t tile = color_vary(0xb0503a, seed + 2, 0.05f);
-    const float y0 = 0.045f, x0 = 0.14f, z0 = 0.12f, x1 = 0.86f, z1 = 0.78f, yc = 0.46f;
-    paved_plot(m, 0.04f, 0.04f, 0.96f, 0.96f, seed + 3);
-    box_faces(m, x0 - 0.04f, y0, z0 - 0.04f, x1 + 0.04f, y0 + 0.07f, z1 + 0.04f, color_scale(stone, 0.85f), stone,
-        FACES_ALL | TOP_FACE);
-    shape_stairs(m, 0.24f, z1 + 0.04f, 0.46f, 0.94f, y0, y0 + 0.07f, FACE_SOUTH, 3, stone);
-    // the office behind the columns
-    walls(m, x0 + 0.06f, z0, x1 - 0.06f, z1 - 0.06f, y0 + 0.07f, yc - y0 - 0.07f, color_scale(stone, 0.92f), stone);
-    door(m, 0.4f, z1 - 0.06f, y0 + 0.07f, 0.12f, 0.26f, FACE_SOUTH, 1, stone, OPENING);
-    for (int i = 0; i < 5; i++) {
-        float t = (float) i / 4;
-        col(m, x0 + 0.02f + (x1 - x0 - 0.04f) * t, z1 - 0.02f, y0 + 0.07f, yc, 0.022f, stone);
-        if (i < 4) {
-            col(m, x1 - 0.02f, z0 + 0.02f + (z1 - z0 - 0.04f) * t, y0 + 0.07f, yc, 0.022f, stone);
-        }
-    }
-    // entablature, the red cornice and the flat roof
-    box_faces(m, x0, yc, z0, x1, yc + 0.07f, z1, color_scale(stone, 0.9f), stone, FACES_ALL);
-    box_faces(m, x0 - 0.025f, yc + 0.07f, z0 - 0.025f, x1 + 0.025f, yc + 0.1f, z1 + 0.025f, tile, top,
-        FACES_ALL | TOP_FACE);
-    int old = mesh_set_detail(m, 1);
-    box_faces(m, x0 + 0.05f, yc + 0.1f, z0 + 0.05f, x1 - 0.05f, yc + 0.12f, z1 - 0.05f, color_scale(top, 0.9f),
-        color_scale(top, 0.96f), FACES_ALL | TOP_FACE);
-    mesh_set_detail(m, old);
-    // the pole of the blue flag
-    beam(m, v3(0.3f, yc + 0.1f, 0.3f), v3(0.3f, yc + 0.62f, 0.3f), 0.018f, WOOD_DARK);
-    mesh_blob(m, 0.3f, yc + 0.63f, 0.3f, 0.018f, 0.018f, 0.018f, 0xd9b23c);
-}
-
 /** Whitewashed wall with a pink lattice on both faces and merlons along the top (the mission's enclosure) */
 static void lattice_wall(mesh *m, float x0, float z0, float x1, float z1, float h, color_t white, color_t stone,
     color_t lattice)
@@ -2269,7 +2075,7 @@ int models_services(mesh *out, const building *b)
 {
     unsigned int seed = (unsigned int) b->id * 747796405u + 12345u;
     switch (b->type) {
-        case BUILDING_DOCTOR: doctor(out, seed); return MODEL_FIXED;
+        case BUILDING_DOCTOR: models_doctor(out, seed); return MODEL_FIXED;
         case BUILDING_HOSPITAL: hospital(out, seed); return MODEL_FIXED;
         case BUILDING_BATHHOUSE:
             if (models_fancy_bathhouse(b)) {
@@ -2278,12 +2084,12 @@ int models_services(mesh *out, const building *b)
                 bathhouse(out, seed);
             }
             return MODEL_FIXED;
-        case BUILDING_BARBER: barber(out, seed); return MODEL_FIXED;
+        case BUILDING_BARBER: models_barber(out, seed); return MODEL_FIXED;
         case BUILDING_SCHOOL: school(out, seed); return MODEL_FIXED;
         case BUILDING_ACADEMY: academy(out, seed); return MODEL_FIXED;
         case BUILDING_LIBRARY: library(out, seed); return MODEL_FIXED;
-        case BUILDING_PREFECTURE: prefecture(out, seed); return MODEL_FIXED;
-        case BUILDING_ENGINEERS_POST: engineers_post(out, seed); return MODEL_FIXED;
+        case BUILDING_PREFECTURE: models_prefecture(out, seed); return MODEL_FIXED;
+        case BUILDING_ENGINEERS_POST: models_engineers_post(out, seed); return MODEL_FIXED;
         case BUILDING_MISSION_POST: mission_post(out, seed); return MODEL_FIXED;
         case BUILDING_NATIVE_HUT: native_hut(out, seed); return MODEL_FIXED;
         case BUILDING_NATIVE_MEETING: native_meeting(out, seed); return MODEL_FIXED;
@@ -2471,13 +2277,10 @@ void models_services_moving(mesh *out, const building *b, int state, float t)
     const int working = state & MODEL_WORKING;
     switch (b->type) {
         case BUILDING_PREFECTURE:
-            // the red banner of the vigiles
-            models_cloth(out, v3(0.25f, 0.84f, 0.412f), v3(0.51f, 0.84f, 0.412f), v3(0, -0.28f, 0), v3(0.1f, 0, 1),
-                working ? 0.045f : 0.012f, t, 0xe81c14, 0xc01410);
+            models_prefecture_moving(out, state, t);
             break;
         case BUILDING_ENGINEERS_POST:
-            models_cloth(out, v3(0.3f, 1.06f, 0.3f), v3(0.3f, 0.86f, 0.3f), working ? v3(0.32f, -0.01f, 0.04f) : v3(0.1f, -0.16f, 0.02f),
-                v3(-0.1f, 0, 1), working ? 0.045f : 0.03f, t, 0x2a48d8, 0x2038b0);
+            models_engineers_post_moving(out, state, t);
             break;
         case BUILDING_RESERVOIR:
             if (working) {

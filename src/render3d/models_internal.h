@@ -126,6 +126,14 @@ void models_villa(mesh *m, int level, int picture, unsigned int seed);
 /** Palaces (models_villas.c): house level 16 to 19 */
 void models_palace(mesh *m, int level, int picture, unsigned int seed);
 
+// The small public buildings, in models_offices.c
+void models_doctor(mesh *m, unsigned int seed);
+void models_barber(mesh *m, unsigned int seed);
+void models_prefecture(mesh *m, unsigned int seed);
+void models_engineers_post(mesh *m, unsigned int seed);
+void models_prefecture_moving(mesh *m, int state, float t);
+void models_engineers_post_moving(mesh *m, int state, float t);
+
 // The workshops, in models_workshops.c
 void models_wine_workshop(mesh *m, unsigned int seed);
 void models_oil_workshop(mesh *m, unsigned int seed);
