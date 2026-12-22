@@ -272,3 +272,44 @@ void decor_lattice_window(mesh *m, float x, float z, int face, float s, float y,
     wbox(m, x, z, face, s - hw - 0.02f, s + hw + 0.02f, y - 0.022f, y, 0, 0.026f, color_scale(frame, 0.86f), frame);
     mesh_set_detail(m, old);
 }
+
+void decor_arcade(mesh *m, float x, float z, int face, float s0, float s1, float y0, float y1, int count, float hw,
+    float sill, float spring, float depth, color_t wall, color_t inside)
+{
+    enum { ARC = 8 };
+    float bay = (s1 - s0) / count;
+    color_t reveal = color_scale(wall, 0.94f);
+    wquad(m, x, z, face, s0, s1, sill, y1, -depth, inside);
+    for (int i = 0; i < count; i++) {
+        float a = s0 + bay * i, b = a + bay, c = (a + b) / 2, l = c - hw, r = c + hw;
+        wquad(m, x, z, face, a, l, y0, y1, 0, wall);
+        wquad(m, x, z, face, r, b, y0, y1, 0, wall);
+        if (sill > y0) {
+            wquad(m, x, z, face, l, r, y0, sill, 0, wall);
+        }
+        vec3 mid = wpt(x, z, face, c, spring, -depth / 2);
+        // floor of the opening, its jambs, the curve and the wall over it: all seen from inside the opening
+#define INWARD(p) v3(2 * (p).x - mid.x, 2 * (p).y - mid.y, 2 * (p).z - mid.z)
+        vec3 q = wpt(x, z, face, c, sill, -depth / 2);
+        mesh_quad_out(m, wpt(x, z, face, l, sill, 0), wpt(x, z, face, r, sill, 0), wpt(x, z, face, r, sill, -depth),
+            wpt(x, z, face, l, sill, -depth), INWARD(q), wall);
+        for (int side = 0; side < 2; side++) {
+            float s = side ? r : l;
+            q = wpt(x, z, face, s, spring, -depth / 2);
+            mesh_quad_out(m, wpt(x, z, face, s, sill, 0), wpt(x, z, face, s, spring, 0), wpt(x, z, face, s, spring, -depth),
+                wpt(x, z, face, s, sill, -depth), INWARD(q), reveal);
+        }
+        for (int k = 0; k < ARC; k++) {
+            float a0 = PI_F * k / ARC, a1 = PI_F * (k + 1) / ARC;
+            float sa = c + hw * cosf(a0), sb = c + hw * cosf(a1), ya = spring + hw * sinf(a0), yb = spring + hw * sinf(a1);
+            vec3 in = wpt(x, z, face, c, spring, -1);
+            mesh_quad_out(m, wpt(x, z, face, sa, ya, 0), wpt(x, z, face, sb, yb, 0), wpt(x, z, face, sb, y1, 0),
+                wpt(x, z, face, sa, y1, 0), in, wall);
+            q = wpt(x, z, face, (sa + sb) / 2, (ya + yb) / 2, -depth / 2);
+            mesh_quad_out(m, wpt(x, z, face, sa, ya, 0), wpt(x, z, face, sb, yb, 0), wpt(x, z, face, sb, yb, -depth),
+                wpt(x, z, face, sa, ya, -depth), INWARD(q), reveal);
+        }
+#undef INWARD
+        decor_arch_frame(m, x, z, face, c, spring, spring, hw + 0.006f, 0.018f, 0.008f, color_scale(wall, 1.05f));
+    }
+}

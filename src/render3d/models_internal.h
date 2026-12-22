@@ -168,6 +168,12 @@ void decor_writing(mesh *m, float x, float z, int face, float s0, float s1, floa
     float d, color_t ink, unsigned int seed);
 /** Arched window of blue glass with glazing bars, w wide and h high from y */
 void decor_lattice_window(mesh *m, float x, float z, int face, float s, float y, float w, float h, color_t frame);
+/**
+ * Wall with a row of open arches in it, from s0 to s1 and y0 to y1: hw is half the width of an arch, sill and spring
+ * the height where it begins and where its curve starts. Behind it, `depth` further in, a wall in the shade.
+ */
+void decor_arcade(mesh *m, float x, float z, int face, float s0, float s1, float y0, float y1, int count, float hw,
+    float sill, float spring, float depth, color_t wall, color_t inside);
 /** A great unrolled scroll that stands on a roof, seen from both sides; (x, y, z) the middle of its lower edge */
 void decor_scroll(mesh *m, float x, float y, float z, float w, float h, color_t gold);
 /** Dish of a sundial that leans back to the sky, on a marble foot */

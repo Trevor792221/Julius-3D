@@ -429,51 +429,6 @@ static void barber(mesh *m, unsigned int seed)
     mesh_set_detail(m, old);
 }
 
-/**
- * Wall with a row of open arches in it, from s0 to s1 and y0 to y1: hw is half the width of an arch, sill and spring
- * the height where it begins and where its curve starts. Behind it, `depth` further in, a wall in the shade.
- */
-static void arcade(mesh *m, float x, float z, int face, float s0, float s1, float y0, float y1, int count, float hw,
-    float sill, float spring, float depth, color_t wall, color_t inside)
-{
-    enum { ARC = 8 };
-    float bay = (s1 - s0) / count;
-    color_t reveal = color_scale(wall, 0.94f);
-    wquad(m, x, z, face, s0, s1, sill, y1, -depth, inside);
-    for (int i = 0; i < count; i++) {
-        float a = s0 + bay * i, b = a + bay, c = (a + b) / 2, l = c - hw, r = c + hw;
-        wquad(m, x, z, face, a, l, y0, y1, 0, wall);
-        wquad(m, x, z, face, r, b, y0, y1, 0, wall);
-        if (sill > y0) {
-            wquad(m, x, z, face, l, r, y0, sill, 0, wall);
-        }
-        vec3 mid = wpt(x, z, face, c, spring, -depth / 2);
-        // floor of the opening, its jambs, the curve and the wall over it: all seen from inside the opening
-#define INWARD(p) v3(2 * (p).x - mid.x, 2 * (p).y - mid.y, 2 * (p).z - mid.z)
-        vec3 q = wpt(x, z, face, c, sill, -depth / 2);
-        mesh_quad_out(m, wpt(x, z, face, l, sill, 0), wpt(x, z, face, r, sill, 0), wpt(x, z, face, r, sill, -depth),
-            wpt(x, z, face, l, sill, -depth), INWARD(q), wall);
-        for (int side = 0; side < 2; side++) {
-            float s = side ? r : l;
-            q = wpt(x, z, face, s, spring, -depth / 2);
-            mesh_quad_out(m, wpt(x, z, face, s, sill, 0), wpt(x, z, face, s, spring, 0), wpt(x, z, face, s, spring, -depth),
-                wpt(x, z, face, s, sill, -depth), INWARD(q), reveal);
-        }
-        for (int k = 0; k < ARC; k++) {
-            float a0 = PI_F * k / ARC, a1 = PI_F * (k + 1) / ARC;
-            float sa = c + hw * cosf(a0), sb = c + hw * cosf(a1), ya = spring + hw * sinf(a0), yb = spring + hw * sinf(a1);
-            vec3 in = wpt(x, z, face, c, spring, -1);
-            mesh_quad_out(m, wpt(x, z, face, sa, ya, 0), wpt(x, z, face, sb, yb, 0), wpt(x, z, face, sb, y1, 0),
-                wpt(x, z, face, sa, y1, 0), in, wall);
-            q = wpt(x, z, face, (sa + sb) / 2, (ya + yb) / 2, -depth / 2);
-            mesh_quad_out(m, wpt(x, z, face, sa, ya, 0), wpt(x, z, face, sb, yb, 0), wpt(x, z, face, sb, yb, -depth),
-                wpt(x, z, face, sa, ya, -depth), INWARD(q), reveal);
-        }
-#undef INWARD
-        decor_arch_frame(m, x, z, face, c, spring, spring, hw + 0.006f, 0.018f, 0.008f, color_scale(wall, 1.05f));
-    }
-}
-
 /** Part of a gable roof from z0 to z1 whose eaves are `half` from the ridge: tiles, undersides, eaves */
 static void gable_strip(mesh *m, float xm, float half, float z0, float z1, float yr, float slope, color_t roof, color_t under)
 {
@@ -556,7 +511,7 @@ static void hospital(mesh *m, unsigned int seed)
     decor_beam(m, v3(2.38f, 0.02f, zc - 0.69f), v3(2.38f, 0.02f, -0.1f), 0.026f, stone);
 
     // the hall: thick ends, the long walls between them set back
-    arcade(m, xm, z1, FACE_SOUTH, -0.7f, 0.7f, 0.6f, cornice, 3, 0.135f, 0.8f, 1.09f, 0.17f, wall, inside);
+    decor_arcade(m, xm, z1, FACE_SOUTH, -0.7f, 0.7f, 0.6f, cornice, 3, 0.135f, 0.8f, 1.09f, 0.17f, wall, inside);
     for (int i = -1; i <= 1; i++) {
         // doors of the wards behind the open arches
         door(m, xm + i * 0.467f + 0.03f, z1 - 0.168f, 0.8f, 0.12f, 0.27f, FACE_SOUTH, 0, stone, OPENING);
@@ -630,7 +585,7 @@ static void hospital(mesh *m, unsigned int seed)
 
     // the wing in front with its colonnade of arches
     const float wz = 2.76f, wa = 0.43f, wb = 2.13f, wt = 0.57f;
-    arcade(m, (wa + wb) / 2, wz, FACE_SOUTH, -(wb - wa) / 2, (wb - wa) / 2, y0, wt, 6, 0.092f, y0 + 0.035f, 0.38f, 0.16f, wall, inside);
+    decor_arcade(m, (wa + wb) / 2, wz, FACE_SOUTH, -(wb - wa) / 2, (wb - wa) / 2, y0, wt, 6, 0.092f, y0 + 0.035f, 0.38f, 0.16f, wall, inside);
     for (int i = 0; i < 6; i++) {
         float x = wa + (wb - wa) * (i + 0.5f) / 6 + 0.03f;
         if (i % 2 == 0) {
