@@ -200,6 +200,9 @@ void models_fountain(mesh *m, int kind, unsigned int seed);
 /** Tower and gatehouse (its passages run along z), in models_ramparts.c with the city walls */
 void models_tower(mesh *m, unsigned int seed);
 void models_gatehouse(mesh *m, unsigned int seed);
+/** Granary with its hoist, in models_granary.c; its state: MODEL_WORKING | bays that are full (0 to 4) << 1 */
+void models_granary(mesh *m, unsigned int seed);
+void models_granary_moving(mesh *m, int state, float t);
 /** How the fountain with the lion (kind 1) stands on its tile; its water moves with it */
 #define MODELS_LION_YAW -0.237f
 #define MODELS_LION_X 0.47f

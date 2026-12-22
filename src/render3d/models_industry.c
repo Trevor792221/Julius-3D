@@ -119,22 +119,6 @@ static void gem(mesh *m, float x, float y, float z, float rx, float ry, color_t 
     }
 }
 
-/** Wicker basket with its produce heaped on top */
-static void basket(mesh *m, float x, float z, float y, float r, float h, color_t produce)
-{
-    float pr[] = { r * 0.78f, r * 0.96f, r, r * 1.04f, r * 1.04f, r * 0.94f }, ph[] = { 0, h * 0.5f, h * 0.88f, h * 0.9f, h, h };
-    shape_lathe(m, x, y, z, pr, ph, 6, 10, PATTERN_COLOR(PATTERN_THATCH, 0xa87e48), 0);
-    float hr[] = { r * 0.98f, r * 0.76f, r * 0.36f, 0.002f }, hh[] = { 0, r * 0.26f, r * 0.42f, r * 0.46f };
-    shape_lathe(m, x, y + h * 0.94f, z, hr, hh, 4, 10, color_scale(produce, 0.8f), 0);
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 12; i++) {
-        // the fruit on top
-        float a = 2.4f * i, d = r * 0.86f * sqrtf((i + 0.4f) / 12), q = r * 0.2f;
-        gem(m, x + d * cosf(a), y + h * 0.94f + 0.44f * r * (1 - d * d / (r * r)), z + d * sinf(a), q, q * 0.9f, color_vary(produce, (unsigned int) i, 0.12f));
-    }
-    mesh_set_detail(m, old);
-}
-
 static void barrel(mesh *m, float x, float z, float y, float r, float h, color_t c)
 {
     float pr[] = { r * 0.85f, r, r * 0.85f };
@@ -571,79 +555,6 @@ static void clay_pit(mesh *m, unsigned int seed)
 // ---------------------------------------------------------------------------------------------
 // Market, granary, warehouse
 
-/**
- * Granary as the game draws it: a round two-storey store on four stone piers. The lower drum has a
- * tiled roof all round it, the upper drum a low cone with an opening at the top; a hoist pole stands
- * at the front corner.
- */
-static void granary(mesh *m, unsigned int seed)
-{
-    const float cx = 1.5f, cz = 1.5f;
-    color_t stone = color_vary(0xa6a068, seed, 0.03f);       // yellowish stone of the piers
-    color_t band = color_vary(0xc4bc7c, seed + 1, 0.03f);    // mouldings
-    color_t panel = color_vary(0xa8aeb2, seed + 2, 0.03f);   // the grey store walls
-    color_t roof = color_vary(TERRACOTTA, seed + 3, 0.05f);
-    color_t paving = color_vary(0xb8ad96, seed + 4, 0.03f);
-    // paved ground, the store's dark floor with a red kerb
-    mesh_box(m, INSET, 0, INSET, 3 - INSET, 0.03f, 3 - INSET, STONE_DARK, paving);
-    mesh_box(m, 0.42f, 0.03f, 0.42f, 2.58f, 0.06f, 2.58f, 0x7a2e20, 0x3c3026);
-    // four piers under the drum, wider at the foot
-    for (int i = 0; i < 4; i++) {
-        float px = (i & 1) ? cx + 0.87f : cx - 0.87f;
-        float pz = (i & 2) ? cz + 0.87f : cz - 0.87f;
-        mesh_box_c(m, px, pz, 0.23f, 0.23f, 0.06f, 0.3f, color_scale(stone, 0.95f), stone);
-        mesh_box_c(m, px, pz, 0.19f, 0.19f, 0.3f, 1.12f, stone, stone);
-        int old = mesh_set_detail(m, 1);
-        for (int k = 1; k < 5; k++) {
-            float y = 0.3f + 0.16f * k;
-            mesh_box_c(m, px, pz, 0.193f, 0.193f, y, y + 0.012f, color_scale(stone, 0.82f), stone);
-        }
-        mesh_set_detail(m, old);
-    }
-    // lower drum: flat underside, a moulding at the foot, piers and grey panels
-    mesh_cylinder(m, cx, cz, 1.44f, 1.08f, 1.22f, 40, band, band);
-    shape_bay_drum(m, cx, cz, 1.38f, 1.22f, 1.86f, 10, PI_F / 4, 0.24f, stone, panel);
-    mesh_cylinder(m, cx, cz, 1.41f, 1.78f, 1.86f, 40, band, band);
-    // the tiled roof round the lower drum, sloping gently up to the upper drum
-    {
-        float pr[] = { 1.48f, 1.48f, 1.0f };
-        float ph[] = { 0, 0.04f, 0.16f };
-        shape_lathe(m, cx, 1.81f, cz, pr, ph, 3, 40, roof, 0);
-        float ur[] = { 1.0f, 1.48f };
-        float uh[] = { 0, 0 };
-        shape_lathe(m, cx, 1.81f, cz, ur, uh, 2, 40, color_scale(roof, 0.55f), 0);
-    }
-    // upper drum
-    shape_bay_drum(m, cx, cz, 1.0f, 1.86f, 2.42f, 8, 0, 0.2f, stone, panel);
-    mesh_cylinder(m, cx, cz, 1.03f, 2.36f, 2.42f, 32, band, band);
-    // low cone roof with an opening at the top
-    {
-        float pr[] = { 1.13f, 1.13f, 0.9f, 0.62f, 0.36f, 0.17f, 0.17f };
-        float ph[] = { 0, 0.03f, 0.14f, 0.23f, 0.29f, 0.32f, 0.3f };
-        shape_lathe(m, cx, 2.39f, cz, pr, ph, 7, 40, roof, 0);
-        mesh_cylinder(m, cx, cz, 0.165f, 2.58f, 2.69f, 12, 0x1c1814, 0x1c1814);
-        int old = mesh_set_detail(m, 1);
-        // rows of tiles running down the cone
-        for (int i = 0; i < 24; i++) {
-            float a = 2 * PI_F * (i + 0.5f) / 24;
-            float ca = cosf(a), sa = sinf(a);
-            beam(m, v3(cx + 1.12f * ca, 2.43f, cz + 1.12f * sa), v3(cx + 0.2f * ca, 2.715f, cz + 0.2f * sa),
-                0.025f, 0.012f, color_scale(roof, 0.82f));
-        }
-        mesh_set_detail(m, old);
-    }
-    // hoist pole at the front corner: a box at its foot, four struts, a cross-arm at the top
-    const float hx = 2.71f, hz = 2.71f;
-    mesh_box_c(m, hx, hz, 0.14f, 0.14f, 0.03f, 0.16f, WOOD_DARK, color_scale(WOOD_DARK, 0.7f));
-    beam(m, v3(hx, 0.1f, hz), v3(hx, 2.74f, hz), 0.04f, 0.04f, WOOD);
-    for (int i = 0; i < 4; i++) {
-        float dx = (i & 1) ? 0.12f : -0.12f, dz = (i & 2) ? 0.12f : -0.12f;
-        beam(m, v3(hx + dx, 0.16f, hz + dz), v3(hx, 0.55f, hz), 0.025f, 0.025f, WOOD);
-    }
-    beam(m, v3(hx + 0.12f, 2.66f, hz - 0.12f), v3(hx - 0.12f, 2.66f, hz + 0.12f), 0.03f, 0.03f, WOOD);
-    beam(m, v3(hx, 2.72f, hz), v3(hx - 0.4f, 2.84f, hz - 0.4f), 0.03f, 0.03f, WOOD);
-}
-
 // ---------------------------------------------------------------------------------------------
 // Treadwheel, for the cranes of the quarry and the dock
 
@@ -683,7 +594,7 @@ int models_industry(mesh *out, const building *b)
                 models_market(out, seed);
             }
             return MODEL_FIXED;
-        case BUILDING_GRANARY: granary(out, seed); return MODEL_FIXED;
+        case BUILDING_GRANARY: models_granary(out, seed); return MODEL_FIXED;
         case BUILDING_WAREHOUSE: models_warehouse(out, seed); return MODEL_FIXED;
         case BUILDING_WAREHOUSE_SPACE: models_warehouse_space(out, b->subtype.warehouse_resource_id, b->loads_stored, (unsigned int) b->id); return MODEL_FIXED;
         case BUILDING_SHIPYARD:
@@ -773,61 +684,6 @@ static void clay_pit_moving(mesh *m, float t)
     shape_lathe(m, x, y, z, pr, ph, 5, 12, wood, 1);
 }
 
-/** What is stored behind a bay of the granary's drum: sacks and loaves heaped up to the top */
-static void granary_bay(mesh *m, float r, float a, float half, float y0, float y1, unsigned int seed)
-{
-    const float cx = 1.5f, cz = 1.5f;
-    for (int i = 0; i < 4; i++) {
-        float a0 = a - half + half * i / 2, a1 = a - half + half * (i + 1) / 2;
-        mesh_quad_out(m, v3(cx + r * cosf(a0), y0, cz + r * sinf(a0)), v3(cx + r * cosf(a1), y0, cz + r * sinf(a1)),
-            v3(cx + r * cosf(a1), y1, cz + r * sinf(a1)), v3(cx + r * cosf(a0), y1, cz + r * sinf(a0)), v3(cx, (y0 + y1) / 2, cz), 0x6a4c22);
-    }
-    static const color_t GRAIN[5] = { 0xc8a058, 0xb08040, 0xdcbc78, 0x946830, 0xc09048 };
-    int columns = (int) (2 * half * r / 0.115f), rows = (int) ((y1 - y0) / 0.09f);
-    for (int k = 0; k < rows; k++) {
-        for (int i = 0; i < columns; i++) {
-            unsigned int n = seed + (unsigned int) (k * 31 + i);
-            float b = a - half + 2 * half * (i + 0.5f + 0.5f * (k & 1) - 0.25f) / columns;
-            person_ball(m, v3(cx + r * cosf(b), y0 + (k + 0.5f) * (y1 - y0) / rows, cz + r * sinf(b)), 0.064f, 0.046f, 0.064f, 6, 4, GRAIN[(int) (rnd(n, 3) * 4.99f)], 0x6a4c22);
-        }
-    }
-}
-
-static void granary_moving(mesh *m, int state, float t)
-{
-    const int full = state >> 1;
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 4; i++) {
-        if (i >= full) {
-            break;
-        }
-        // from the left of the picture to the right, and the same behind
-        for (int back = 0; back < 2; back++) {
-            granary_bay(m, 1.355f, PI_F * (99 - 36 * i + 180 * back) / 180, 0.205f, 1.27f, 1.76f, 40u + (unsigned int) i);
-            granary_bay(m, 0.975f, PI_F * (112.5f - 45 * i + 180 * back) / 180, 0.27f, 1.98f, 2.34f, 80u + (unsigned int) i);
-        }
-    }
-    if (full == 4) {
-        granary_bay(m, 1.355f, PI_F * 0.75f, 0.205f, 1.27f, 1.76f, 60u);
-        granary_bay(m, 1.355f, -PI_F * 0.25f, 0.205f, 1.27f, 1.76f, 61u);
-    }
-    mesh_set_detail(m, old);
-    // the hoist: a basket of grain goes up and down at the pole
-    const float hx = 2.71f, hz = 2.71f;
-    float up = state & MODEL_WORKING ? models_swing(t) : 0;
-    float y = 0.1f + 0.78f * up;
-    const float bx = hx + 0.1f, bz = hz - 0.32f; // clear of the pier
-    beam(m, v3(hx, 2.6f, hz), v3(bx, 2.72f, bz), 0.03f, 0.03f, WOOD);
-    beam(m, v3(bx, 2.72f, bz), v3(bx, y + 0.24f, bz), 0.016f, 0.016f, 0xd8ccb0);
-    for (int k = -1; k <= 1; k += 2) {
-        beam(m, v3(bx, y + 0.24f, bz), v3(bx, y + 0.12f, bz + k * 0.09f), 0.007f, 0.007f, 0xd8ccb0);
-    }
-    basket(m, bx, bz, y, 0.1f, 0.14f, 0xd8b050);
-    if (state & MODEL_WORKING) {
-        models_cloth(m, v3(hx, 2.74f, hz), v3(hx, 2.6f, hz), v3(0.17f, 0, -0.12f), v3(0.57f, 0, 0.82f), 0.03f, t * 4, 0x9a5a34, 0x7a4226);
-    }
-}
-
 static void warehouse_moving(mesh *m, int state, float t)
 {
     if (state & MODEL_WORKING) {
@@ -885,7 +741,7 @@ void models_industry_moving(mesh *out, const building *b, int state, float t)
         case BUILDING_FURNITURE_WORKSHOP: models_furniture_workshop_moving(out, state, t); break;
         case BUILDING_POTTERY_WORKSHOP: models_pottery_workshop_moving(out, state, t); break;
         case BUILDING_MARKET: models_market_moving(out, state, t); break;
-        case BUILDING_GRANARY: granary_moving(out, state, t); break;
+        case BUILDING_GRANARY: models_granary_moving(out, state, t); break;
         case BUILDING_WAREHOUSE: warehouse_moving(out, state, t); break;
         case BUILDING_DOCK: models_dock_moving(out, state, t); break;
         default: break;

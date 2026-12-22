@@ -1,7 +1,8 @@
 ### New in this beta
-- **City walls, towers and gatehouses** remodelled: walls are smooth slabs of squared stone, two tiles wide they carry a paved walk with battlements and doors into the towers; plank decks on top, yellow stone arches and open gates below; the guards walk in the middle of the wall
+- **Granary** remodelled: two storeys of ten bays between green marble piers, brick piers below, old clay tiles laid one by one; a crate of grain sacks goes up on its rope under the beam on the roof, and full bays show their sacks
 
 ### Also rebuilt from the original art in recent betas
+* **City walls, towers and gatehouses** remodelled: walls are smooth slabs of squared stone, two tiles wide they carry a paved walk with battlements and doors into the towers; plank decks on top, yellow stone arches and open gates below; the guards walk in the middle of the wall
 * **Statues, fountains and well** remodelled: flower beds, brick paths and carved pedestals, all four fountains, and the well with its windlass and tiled roof
 * **Farms rebuilt:** a weathered farmhouse with old mottled tiles, a porch full of jars and tools, a hay cart and a great vat; wheat with single stalks and golden ears, open olive trees, proper pigs with piglets behind rough fences, and ploughed native fields.
 * **Small temples and the oracle rebuilt:** fluted Ionic columns, bronze doors, veined marble, brick courtyards, carved altar signs, Venus with her round apse and half dome, and an oracle with ten stone arches under a gilded dome.
