@@ -1,8 +1,12 @@
-# Julius Trainer (Caesar III mod menu)
+# Julius 3D (Caesar III in 3D, with a trainer / mod menu)
 
 This repository is a fork of [Julius v1.8.0](https://github.com/bvschaik/julius/wiki/Julius-release),
-the open-source Caesar III engine, with a **built-in trainer / mod menu** added. It builds for
-Android (APK), Windows and Linux. Like Julius, it still needs the original Caesar III game files.
+the open-source Caesar III engine, with a **[3D view of the city](#3d-view)** and a **built-in trainer /
+mod menu** added. It builds for Android (APK), Windows and Linux. Like Julius, it still needs the
+original Caesar III game files.
+
+**[Download the latest stable version](../../releases/latest)** (branch `3d-stable`), or see
+[Getting the builds](#getting-the-builds) for the betas (branch `3d-beta`).
 
 ## Opening the trainer
 
@@ -71,7 +75,7 @@ Click a walker (citizen, cart pusher, soldier, animal...) to open its info windo
 middle of the screen. A banner at the bottom shows who you are following. To stop, tap or click the
 banner, drag or scroll the map yourself, or press Esc. It also stops when the walker disappears.
 
-## 3D view (beta, branch `3d-beta`)
+## 3D view
 
 A full 3D view of the city, drawn by a small software 3D engine (`src/render3d`) into the same
 screen the game already uses, so it works the same on Android, Windows and Linux. Every building,
@@ -166,34 +170,44 @@ The camera buttons at the bottom of the 3D view use the game's own stone buttons
   festival, its night is a festival night: darker, with more lanterns in several colours. The
   **3D day and night** setting turns it off and on.
 
-Limits of the beta: in the Art look the original ground pictures are coarse close up in street
-view because they are small. Every build of this branch is published as its own pre-release,
-**"Julius 3D beta 1.8.0.<build>"** (tag `v1.8.0.<build>-3d-beta`); the newest one is also in
-**"Julius 3D beta (latest build)"** (tag `3d-beta-latest`). They never replace the
-regular trainer downloads. The APK uses the same app id as the trainer, so it installs over it.
+Known limit: in the Art look the original ground pictures are coarse close up in street view because
+they are small.
 
 ## Getting the builds
 
-Every push runs the **Build Julius Trainer** workflow (GitHub **Actions** tab). The finished
-files are published on this repository's **Releases** page as the pre-release
-**"Julius Trainer (latest build)"** (tag `trainer-latest`). It is replaced on every push.
+Everything is on this repository's **Releases** page. There are two branches:
 
-Every build gets the next version number, `1.8.0.<build>`, where the build number goes up by one
+| | Stable (main branch, `3d-stable`) | Beta (`3d-beta`) |
+| --- | --- | --- |
+| What it is | The last beta version, once it has been moved to `3d-stable` | The newest work, built on every push |
+| Release | **"Julius 3D Stable 1.8.0.&lt;build&gt;"**, marked **Latest** | **"Julius 3D beta 1.8.0.&lt;build&gt;"**, marked **Pre-release** |
+| Tag | `v1.8.0.<build>-3d-stable` | `v1.8.0.<build>-3d-beta` |
+| Files | `julius-3d-stable-v1.8.0.<build>-...` | `julius-3d-beta-v1.8.0.<build>-...` |
+
+The stable files are the beta's own files under a new name, not a second build, so the game's main
+menu still says "3d-beta" after the number.
+
+**"Julius 3D beta (latest build)"** (tag `3d-beta-latest`) always holds the files of the newest beta.
+They are replaced in place, so GitHub goes on showing the date it was first published.
+**"Julius Trainer v2"** (tag `trainer-latest`) is the last version from before the 3D view and is no
+longer updated.
+
+Every beta build gets the next version number, `1.8.0.<build>`, where the build number goes up by one
 with each build. The number is in the file names, in the game's main menu (bottom left) and in the
 Android app version, so you can always tell which build you have and a newer APK installs over an
-older one. For build 42:
+older one. For stable build 43:
 
-- `julius-trainer-v1.8.0.42-android.apk`: install it on your phone (allow installs from unknown sources).
+- `julius-3d-stable-v1.8.0.43-android.apk`: install it on your phone (allow installs from unknown sources).
   It installs **next to** the official Julius app (app id `com.github.bvschaik.julius.trainer`,
   shown as "Julius Trainer"). On first start, select the folder that holds your Caesar III files.
-- `julius-trainer-v1.8.0.42-windows-64bit.zip`: `julius-trainer.exe` plus the SDL DLLs. Extract into your Caesar III folder.
-- `julius-trainer-v1.8.0.42-linux-x64`: Linux binary (needs SDL2 and SDL2_mixer installed).
+- `julius-3d-stable-v1.8.0.43-windows-64bit.zip`: `julius-trainer.exe` plus the SDL DLLs. Extract into your Caesar III folder.
+- `julius-3d-stable-v1.8.0.43-linux-x64`: Linux binary (needs SDL2 and SDL2_mixer installed).
 
-Builds of the `3d-beta` branch are named `julius-3d-beta-v1.8.0.<build>-...` instead. The release
-only keeps the newest build of each file.
+Beta files are also uploaded as workflow artifacts when the account's artifact storage quota allows it.
+Pushes to other branches are built and tested but not released.
 
-The same files are also uploaded as workflow artifacts when the account's artifact storage
-quota allows it.
+To release a new stable version, merge `3d-beta` into `3d-stable` once its build has finished. The
+**Release stable version** workflow then publishes that beta's files as the new latest release.
 
 ### APK signing key
 
