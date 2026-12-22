@@ -1,7 +1,8 @@
 ### New in this beta
-- **Quarry, iron mine, timber yard, vegetable and vine farms** rebuilt from the original art: a deep pit under a big treadwheel, a hill with its timbered gallery, stacks of sawn planks, big yellow squashes and vines heavy with grapes
+- **Senate, forum, library and markets rebuilt from the original art.** The senate stands at its angle on the plot like in the 2D game, and both the plain and the grand senate and market now have a model of their own: the 3D view shows the same one as the 2D view, and it changes when the neighbourhood improves.
 
 ### Also rebuilt from the original art in recent betas
+* **Quarry, iron mine, timber yard, vegetable and vine farms** rebuilt from the original art: a deep pit under a big treadwheel, a hill with its timbered gallery, stacks of sawn planks, big yellow squashes and vines heavy with grapes
 * **Barracks, gladiator school, actor colony and chariot maker** rebuilt from the original art: a watch tower and palisade by the barracks, a sunken fighting pit, the round arcade of the actors, a gallery and big-wheeled chariots
 * **Shipyard, dock and wharf**: rebuilt from the original pictures of all four sides, with the ship on its slipway, the cranes, the stores with their gallery, stairs, nets and ropes; the shore now falls away under their decks
 * **Doctor, barber, prefecture and engineers' post**: rebuilt from the original pictures, with their arches, canopy, barrel roof, pilasters, lamp and banners

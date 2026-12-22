@@ -322,6 +322,20 @@ static void choose_baths(void)
     }
 }
 
+/** RENDER3D_GRAND=<0|1>: all markets and senates plain or grand, for looking at */
+static void choose_grandeur(void)
+{
+    const char *choice = getenv("RENDER3D_GRAND");
+    for (int i = 1; choice && i <= building_get_highest_id(); i++) {
+        building *b = building_get(i);
+        if (b->state == BUILDING_STATE_IN_USE && b->type == BUILDING_MARKET) {
+            map_image_set(b->grid_offset, image_group(atoi(choice) ? GROUP_BUILDING_MARKET_FANCY : GROUP_BUILDING_MARKET));
+        } else if (b->state == BUILDING_STATE_IN_USE && b->type == BUILDING_SENATE) {
+            map_image_set(b->grid_offset, image_group(atoi(choice) ? GROUP_BUILDING_SENATE_FANCY : GROUP_BUILDING_SENATE));
+        }
+    }
+}
+
 /** Every kind of building, idle and at work: its moving parts stay near it, repeat, and are not too many */
 static void check_moving_parts(void)
 {
@@ -869,6 +883,7 @@ static void test_save(const char *file, const char *dir, int width, int height)
     }
     if (getenv("RENDER3D_LOOK")) {
         choose_baths();
+        choose_grandeur();
         scene3d_invalidate();
         scene3d_update();
         // one picture from <x>,<y>,<yaw in degrees>,<distance>,<pitch in degrees>: for looking at
@@ -1480,6 +1495,7 @@ static int compare_buildings(const char *file, const char *dir, const char *list
         map_orientation_update_buildings();
     }
     choose_baths();
+    choose_grandeur();
     scene3d_invalidate();
     scene3d_update();
     if (getenv("RENDER3D_HOUSES")) {

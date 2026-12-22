@@ -305,32 +305,6 @@ static void lean_to(mesh *m, float x0, float z0, float x1, float z1, float y_hig
     mesh_set_detail(m, old);
 }
 
-/**
- * Striped cloth awning from a wall line (x0, z0)-(x1, z1) at height y, sloping out `depth` towards
- * `face` and down `drop`, with a valance.
- */
-static void awning(mesh *m, float x0, float z0, float x1, float z1, float y, float depth, float drop,
-    shape_face face, int stripes, color_t a, color_t b)
-{
-    vec3 n = face_n(face);
-    for (int i = 0; i < stripes; i++) {
-        float t0 = (float) i / stripes, t1 = (float) (i + 1) / stripes;
-        vec3 p0 = v3(x0 + (x1 - x0) * t0, y, z0 + (z1 - z0) * t0);
-        vec3 p1 = v3(x0 + (x1 - x0) * t1, y, z0 + (z1 - z0) * t1);
-        vec3 q0 = v3(p0.x + n.x * depth, y - drop, p0.z + n.z * depth);
-        vec3 q1 = v3(p1.x + n.x * depth, y - drop, p1.z + n.z * depth);
-        color_t c = (i & 1) ? b : a;
-        mesh_quad_out(m, p0, p1, q1, q0, v3(p0.x, y - 1, p0.z), c);
-        mesh_quad_out(m, p0, p1, q1, q0, v3(p0.x, y + 1, p0.z), color_scale(c, 0.75f));
-        int old = mesh_set_detail(m, 1);
-        vec3 r0 = v3(q0.x, q0.y - 0.025f, q0.z), r1 = v3(q1.x, q1.y - 0.025f, q1.z);
-        vec3 out = v3(q0.x + n.x, q0.y, q0.z + n.z), in = v3(q0.x - n.x, q0.y, q0.z - n.z);
-        mesh_quad_out(m, q0, q1, r1, r0, in, c);
-        mesh_quad_out(m, q0, q1, r1, r0, out, color_scale(c, 0.75f));
-        mesh_set_detail(m, old);
-    }
-}
-
 /** Stack of goods of one resource around (x, z), filling about `s` across */
 static void goods(mesh *m, int resource, float x, float z, float y, float s, unsigned int seed)
 {
@@ -1156,96 +1130,6 @@ static void clay_pit(mesh *m, unsigned int seed)
 // Market, granary, warehouse
 
 /**
- * Market as the game draws it: a pink square with a pale kerb. The shop stands on a stone dais,
- * turned towards the front corner: white walls, a white awning over a dark counter, a tiled roof
- * behind a parapet. Jars lie on the dais before a trellis of vines, stairs lead down to a rug and
- * bowls of goods, a striped awning covers a stall at the side.
- */
-static void market(mesh *m, unsigned int seed)
-{
-    color_t cream = PATTERN_COLOR(PATTERN_STONE, color_vary(0xe8dcae, seed, 0.02f));
-    color_t shade = color_scale(cream, 0.88f);
-    color_t pink = PATTERN_COLOR(PATTERN_SAND, color_vary(0xe08c88, seed + 1, 0.02f));
-    color_t roof = PATTERN_COLOR(PATTERN_ROOF_TILES, color_vary(0xa05c38, seed + 2, 0.04f));
-    color_t white = color_vary(0xf4eee0, seed + 3, 0.02f);
-    mesh_box(m, 0.03f, 0, 0.03f, 1.97f, 0.06f, 1.97f, shade, cream);
-    mesh_box(m, 0.1f, 0.06f, 0.1f, 1.9f, 0.065f, 1.9f, pink, pink);
-    // the dais in two steps, blocks beside the stairs down to the square
-    mesh_box(m, 0.12f, 0.06f, 0.34f, 1.18f, 0.3f, 1.16f, shade, cream);
-    mesh_box(m, 0.4f, 0.3f, 0.28f, 1.18f, 0.44f, 0.94f, shade, cream);
-    shape_stairs(m, 0.62f, 1.16f, 0.98f, 1.5f, 0.06f, 0.3f, FACE_SOUTH, 5, cream);
-    shape_stairs(m, 0.62f, 0.94f, 0.98f, 1.1f, 0.3f, 0.44f, FACE_SOUTH, 3, cream);
-    mesh_box(m, 0.44f, 0.06f, 1.16f, 0.62f, 0.26f, 1.34f, shade, cream);
-    mesh_box(m, 0.98f, 0.06f, 1.16f, 1.18f, 0.26f, 1.36f, shade, cream);
-    // the shop, built facing south with the middle of its front at (sx, sz), then turned
-    int first = m->count;
-    const float sx = 0.93f, sz = 0.8f, hw = 0.3f, d = 0.44f, y0 = 0.44f, y1 = 0.92f;
-    walls(m, sx - hw, sz - d, sx + hw, sz, y0, y1, white);
-    wquad(m, sx, sz, FACE_SOUTH, -0.22f, 0.22f, y0, y0 + 0.26f, 0.004f, 0x201812);
-    awning(m, sx - 0.25f, sz, sx + 0.25f, sz, y0 + 0.4f, 0.13f, 0.1f, FACE_SOUTH, 3, 0xfafaf6, 0xe4e4e0);
-    mesh_quad_out(m, v3(sx - hw, y1 - 0.04f, sz), v3(sx + hw, y1 - 0.04f, sz), v3(sx + hw, y1 + 0.13f, sz - d), v3(sx - hw, y1 + 0.13f, sz - d),
-        v3(sx, 0, sz - d / 2), roof);
-    for (int side = 0; side < 2; side++) {
-        // the sloping parapets at the sides
-        float x0 = side ? sx + hw - 0.045f : sx - hw - 0.015f, x1 = x0 + 0.06f;
-        vec3 in = v3((x0 + x1) / 2, y1, sz - d / 2);
-        vec3 p[4] = { v3(x0, y1 + 0.03f, sz + 0.015f), v3(x1, y1 + 0.03f, sz + 0.015f), v3(x1, y1 + 0.19f, sz - d), v3(x0, y1 + 0.19f, sz - d) };
-        mesh_quad_out(m, p[0], p[1], p[2], p[3], v3(in.x, 0, in.z), white);
-        mesh_quad_out(m, v3(x0, y1 - 0.05f, sz + 0.015f), v3(x0, y1 - 0.05f, sz - d), p[3], p[0], in, white);
-        mesh_quad_out(m, v3(x1, y1 - 0.05f, sz + 0.015f), v3(x1, y1 - 0.05f, sz - d), p[2], p[1], in, white);
-    }
-    mesh_box(m, sx - hw - 0.015f, y1 - 0.05f, sz - 0.03f, sx + hw + 0.015f, y1 + 0.03f, sz + 0.02f, white, white);
-    mesh_box(m, sx - hw - 0.015f, y1 - 0.05f, sz - d - 0.02f, sx + hw + 0.015f, y1 + 0.19f, sz - d + 0.03f, white, white);
-    jar(m, sx - 0.27f, sz + 0.07f, y0, 0.15f, 0.045f, 0xc84a30);
-    jar(m, sx + 0.27f, sz + 0.07f, y0, 0.17f, 0.05f, 0xc84a30);
-    mesh_rotate(m, first, 0.57f, sx, sz);
-    // vines on a trellis along the back of the dais
-    for (int i = 0; i < 4; i++) {
-        post(m, 0.17f, 0.4f + 0.16f * i, 0.3f, 0.76f, 0.014f, 0x5a4636);
-    }
-    post(m, 0.17f, 0.4f, 0.3f, 0.76f, 0.014f, 0x5a4636);
-    mesh_box(m, 0.155f, 0.7f, 0.39f, 0.185f, 0.725f, 0.89f, 0x5a4636, 0x6a5444);
-    int old = mesh_set_detail(m, 1);
-    for (int i = 0; i < 12; i++) {
-        mesh_blob(m, 0.17f + 0.02f * rnd(seed, i), 0.36f + 0.3f * rnd(seed, i + 20), 0.42f + 0.44f * rnd(seed, i + 40), 0.035f, 0.06f, 0.055f,
-            color_vary(0x2c4a22, seed + (unsigned int) i, 0.15f));
-    }
-    mesh_set_detail(m, old);
-    // a heap of clay jars before it
-    for (int i = 0; i < 9; i++) {
-        float x = 0.25f + 0.1f * (i % 3) + 0.02f * rnd(seed, i + 50), z = 0.72f + 0.13f * (i / 3) + 0.03f * rnd(seed, i + 60);
-        jar(m, x, z, x > 0.4f && z < 0.94f ? 0.44f : 0.3f, 0.1f, 0.05f, color_vary(0xc07050, seed + 8 + (unsigned int) i, 0.1f));
-    }
-    // the stall at the side: a sheet striped in green and red over crates and a barrel
-    for (int i = 0; i < 4; i++) {
-        post(m, i & 1 ? 1.44f : 1.24f, i & 2 ? 0.68f : 0.16f, 0.065f, i & 1 ? 0.42f : 0.46f, 0.013f, WOOD_DARK);
-    }
-    mesh_box(m, 1.24f, 0.065f, 0.18f, 1.44f, 0.22f, 0.36f, WOOD, color_vary(WOOD, seed + 5, 0.08f));
-    mesh_box(m, 1.26f, 0.065f, 0.4f, 1.42f, 0.18f, 0.54f, 0x9a7446, 0xb08a58);
-    basket(m, 1.42f, 0.8f, 0.065f, 0.075f, 0.13f, 0xc8a870);
-    barrel(m, 1.6f, 0.36f, 0.065f, 0.07f, 0.17f, 0x7a5634);
-    // bowls and baskets of goods on the paving
-    static const color_t BOWLS[] = { 0xf0a020, 0xe02a20, 0x30a83a, 0xc050c8, 0xd06a34, 0x9a4a2a };
-    for (int i = 0; i < 12; i++) {
-        float x = 1.28f + 0.13f * (i % 4) + 0.03f * rnd(seed, i + 70), z = 0.95f + 0.14f * (i / 4) + 0.03f * rnd(seed, i + 80);
-        if (i % 3 == 2) {
-            jar(m, x, z, 0.065f, 0.12f, 0.05f, color_vary(0xb0603e, seed + 30 + (unsigned int) i, 0.1f));
-        } else {
-            basket(m, x, z, 0.065f, 0.058f, 0.045f, BOWLS[(i * 5 + (int) (seed & 3)) % 6]);
-        }
-    }
-    basket(m, 1.52f, 1.5f, 0.065f, 0.065f, 0.04f, 0xc050c8);
-    // the blue rug at the left with more of them, two posts for its sunshade
-    mesh_box(m, 0.26f, 0.065f, 1.38f, 0.76f, 0.072f, 1.8f, 0x2a8a9a, PATTERN_COLOR(PATTERN_CLOTH, 0x2a92a4));
-    for (int i = 0; i < 6; i++) {
-        basket(m, 0.36f + 0.15f * (i % 3), 1.5f + 0.17f * (i / 3), 0.072f, 0.052f, 0.04f, BOWLS[(i * 7 + 3) % 6]);
-    }
-    post(m, 0.22f, 1.42f, 0.065f, 0.44f, 0.013f, WOOD_DARK);
-    post(m, 0.22f, 1.78f, 0.065f, 0.4f, 0.013f, WOOD_DARK);
-    mesh_box(m, 0.212f, 0.4f, 1.42f, 0.228f, 0.42f, 1.78f, WOOD_DARK, WOOD);
-}
-
-/**
  * Granary as the game draws it: a round two-storey store on four stone piers. The lower drum has a
  * tiled roof all round it, the upper drum a low cone with an opening at the top; a hoist pole stands
  * at the front corner.
@@ -1443,7 +1327,13 @@ int models_industry(mesh *out, const building *b)
 {
     unsigned int seed = (unsigned int) b->id * 747796405u;
     switch (b->type) {
-        case BUILDING_MARKET: market(out, seed); return MODEL_FIXED;
+        case BUILDING_MARKET:
+            if (models_fancy_market(b)) {
+                models_market_grand(out, seed);
+            } else {
+                models_market(out, seed);
+            }
+            return MODEL_FIXED;
         case BUILDING_GRANARY: granary(out, seed); return MODEL_FIXED;
         case BUILDING_WAREHOUSE: warehouse(out, seed); return MODEL_FIXED;
         case BUILDING_WAREHOUSE_SPACE: warehouse_space(out, b); return MODEL_FIXED;
@@ -1532,36 +1422,6 @@ static void clay_pit_moving(mesh *m, float t)
     float pr[] = { 0.085f, 0.115f, 0.115f, 0.098f, 0.09f };
     float ph[] = { 0, 0.17f, 0.18f, 0.18f, 0.12f };
     shape_lathe(m, x, y, z, pr, ph, 5, 12, wood, 1);
-}
-
-static void market_moving(mesh *m, int state, float t)
-{
-    // the sheet over the stall, striped in green and red, ripples in the wind
-    static const color_t STRIPE[5] = { 0x4f8a36, 0x4f8a36, 0xe04428, 0x5a9a3e, 0x5a9a3e };
-    const int rows = 8;
-    const float amp = state & MODEL_WORKING ? 0.02f : 0.006f;
-    for (int i = 0; i < 5; i++) {
-        for (int k = 0; k < rows; k++) {
-            vec3 p[4];
-            for (int q = 0; q < 4; q++) {
-                float u = (i + (q == 1 || q == 2)) / 5.0f, v = (k + (q > 1)) / (float) rows;
-                float lift = amp * sinf(2 * PI_F * (v * 1.6f - t + 0.25f * u)) * (0.35f + u);
-                p[q] = v3(1.2f + 0.28f * u, 0.47f - 0.05f * u - 0.03f * v + lift, 0.1f + 0.64f * v);
-            }
-            mesh_quad_out(m, p[0], p[1], p[2], p[3], v3(1.3f, -1, 0.4f), PATTERN_COLOR(PATTERN_CLOTH, STRIPE[i]));
-            mesh_quad_out(m, p[0], p[1], p[2], p[3], v3(1.3f, 2, 0.4f), color_scale(STRIPE[i], 0.6f));
-        }
-    }
-    // its hanging edge
-    for (int k = 0; k < rows; k++) {
-        float v0 = k / (float) rows, v1 = (k + 1) / (float) rows;
-        float y0 = 0.42f - 0.03f * v0 + 1.35f * amp * sinf(2 * PI_F * (v0 * 1.6f - t + 0.25f));
-        float y1 = 0.42f - 0.03f * v1 + 1.35f * amp * sinf(2 * PI_F * (v1 * 1.6f - t + 0.25f));
-        vec3 a = v3(1.48f, y0, 0.1f + 0.64f * v0), b = v3(1.48f, y1, 0.1f + 0.64f * v1);
-        color_t c = k & 1 ? 0xe04428 : 0x4f8a36;
-        mesh_quad_out(m, a, b, v3(1.485f, y1 - 0.05f, b.z), v3(1.485f, y0 - 0.05f, a.z), v3(0, 0.4f, 0.4f), c);
-        mesh_quad_out(m, a, b, v3(1.485f, y1 - 0.05f, b.z), v3(1.485f, y0 - 0.05f, a.z), v3(3, 0.4f, 0.4f), color_scale(c, 0.6f));
-    }
 }
 
 /** What is stored behind a bay of the granary's drum: sacks and loaves heaped up to the top */
@@ -1675,7 +1535,7 @@ void models_industry_moving(mesh *out, const building *b, int state, float t)
         case BUILDING_WEAPONS_WORKSHOP: models_weapons_workshop_moving(out, state, t); break;
         case BUILDING_FURNITURE_WORKSHOP: models_furniture_workshop_moving(out, state, t); break;
         case BUILDING_POTTERY_WORKSHOP: models_pottery_workshop_moving(out, state, t); break;
-        case BUILDING_MARKET: market_moving(out, state, t); break;
+        case BUILDING_MARKET: models_market_moving(out, state, t); break;
         case BUILDING_GRANARY: granary_moving(out, state, t); break;
         case BUILDING_WAREHOUSE: warehouse_moving(out, state, t); break;
         case BUILDING_DOCK: models_dock_moving(out, state, t); break;

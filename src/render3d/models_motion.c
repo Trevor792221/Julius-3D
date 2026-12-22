@@ -100,6 +100,16 @@ int models_fancy_bathhouse(const building *b)
         image == image_group(GROUP_BUILDING_BATHHOUSE_FANCY_NO_WATER);
 }
 
+int models_fancy_senate(const building *b)
+{
+    return map_image_at(b->grid_offset) == image_group(GROUP_BUILDING_SENATE_FANCY);
+}
+
+int models_fancy_market(const building *b)
+{
+    return map_image_at(b->grid_offset) == image_group(GROUP_BUILDING_MARKET_FANCY);
+}
+
 /** A round of `frames` pictures of the game, each shown for speed * 20 milliseconds */
 static void play(model_motion *o, int frames, int speed)
 {
@@ -123,6 +133,7 @@ int model_building_motion(const building *b, model_motion *o)
     o->millis = 1000;
     switch (b->type) {
         case BUILDING_MARKET:
+            o->state |= models_fancy_market(b) << 1;
             if (staffed) play(o, 10, 6);
             return 1;
         case BUILDING_PREFECTURE:

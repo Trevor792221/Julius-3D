@@ -135,6 +135,16 @@ void models_gladiator_school_moving(mesh *m, float t);
 void models_actor_colony_moving(mesh *m, float t);
 void models_chariot_maker_moving(mesh *m, float t);
 
+// Senate, forum, library and market, in models_civic.c; the grand ones are those of good neighbourhoods
+void models_senate(mesh *m, unsigned int seed);
+void models_senate_grand(mesh *m, unsigned int seed);
+void models_senate_moving(mesh *m, int state, float t);
+void models_forum(mesh *m, unsigned int seed);
+void models_library(mesh *m, unsigned int seed);
+void models_market(mesh *m, unsigned int seed);
+void models_market_grand(mesh *m, unsigned int seed);
+void models_market_moving(mesh *m, int state, float t);
+
 // Raw materials and the plants of the farms (on the tile that begins at (x0, z0)), in models_land.c
 void models_marble_quarry(mesh *m, unsigned int seed);
 void models_marble_quarry_moving(mesh *m, float t);
@@ -201,6 +211,9 @@ void models_flames(mesh *m, float x, float y, float z, float r, float h, float t
 int models_fountain_kind(const building *b);
 /** Whether a bath house is the grander one that the game puts in good neighbourhoods */
 int models_fancy_bathhouse(const building *b);
+/** The same for the senate and for markets */
+int models_fancy_senate(const building *b);
+int models_fancy_market(const building *b);
 
 /** Quarter turns that line up a passage building (gatehouse, arch) with its road */
 int models_passage_turns(const building *b);
