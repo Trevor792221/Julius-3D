@@ -313,3 +313,19 @@ void decor_arcade(mesh *m, float x, float z, int face, float s0, float s1, float
         decor_arch_frame(m, x, z, face, c, spring, spring, hw + 0.006f, 0.018f, 0.008f, color_scale(wall, 1.05f));
     }
 }
+
+void decor_potted_plant(mesh *m, float x, float z, float y, float s, unsigned int seed)
+{
+    float pr[] = { 0.4f * s, 0.62f * s, 0.66f * s, 0.74f * s, 0.55f * s };
+    float ph[] = { 0, 0.3f * s, 0.62f * s, 0.72f * s, 0.68f * s };
+    shape_lathe(m, x, y, z, pr, ph, 5, 9, 0xd99c62, 2);
+    for (int i = 0; i < 11; i++) {
+        float a = 2.4f * i, lean = 0.35f + 0.5f * rnd(seed, i), r = s * 0.1f;
+        vec3 foot = v3(x + cosf(a) * r, y + 0.66f * s, z + sinf(a) * r);
+        vec3 tip = v3(x + cosf(a) * s * 1.3f * lean, y + (1.9f - 0.8f * lean) * s, z + sinf(a) * s * 1.3f * lean);
+        vec3 side = v3(-sinf(a) * s * 0.13f, 0, cosf(a) * s * 0.13f);
+        color_t leaf = color_scale(0x3a8a5a, 0.8f + 0.4f * rnd(seed, i + 20));
+        mesh_tri_out(m, v3_sub(foot, side), v3_add(foot, side), tip, v3(x, y, z), leaf);
+        mesh_tri_out(m, v3_sub(foot, side), v3_add(foot, side), tip, v3(foot.x * 2 - x, y + 3 * s, foot.z * 2 - z), leaf);
+    }
+}

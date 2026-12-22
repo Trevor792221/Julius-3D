@@ -141,6 +141,8 @@ void models_flames(mesh *m, float x, float y, float z, float r, float h, float t
 
 /** Which of the game's four fountains this is (0 to 3) */
 int models_fountain_kind(const building *b);
+/** Whether a bath house is the grander one that the game puts in good neighbourhoods */
+int models_fancy_bathhouse(const building *b);
 
 /** Quarter turns that line up a passage building (gatehouse, arch) with its road */
 int models_passage_turns(const building *b);
@@ -178,6 +180,8 @@ void decor_arcade(mesh *m, float x, float z, int face, float s0, float s1, float
 void decor_scroll(mesh *m, float x, float y, float z, float w, float h, color_t gold);
 /** Dish of a sundial that leans back to the sky, on a marble foot */
 void decor_sundial(mesh *m, float x, float z, float y, float r, color_t marble);
+/** Clay pot with a spiky green plant, s about the radius of the pot */
+void decor_potted_plant(mesh *m, float x, float z, float y, float s, unsigned int seed);
 /** Square-section beam from a to b, w half its width */
 void decor_beam(mesh *m, vec3 a, vec3 b, float w, color_t c);
 

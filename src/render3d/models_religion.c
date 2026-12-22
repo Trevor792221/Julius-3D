@@ -1553,23 +1553,6 @@ static void lunette(mesh *m, float x, float z, int face, float y, float w, float
     wall_box(m, x, z, face, -a - 0.03f, a + 0.03f, y - 0.03f, y, 0, 0.035f, color_scale(frame, 0.86f), frame);
 }
 
-/** Clay pot with a spiky green plant */
-static void potted_agave(mesh *m, float x, float z, float y, float s, unsigned int seed)
-{
-    float pr[] = { 0.4f * s, 0.62f * s, 0.66f * s, 0.74f * s, 0.55f * s };
-    float ph[] = { 0, 0.3f * s, 0.62f * s, 0.72f * s, 0.68f * s };
-    shape_lathe(m, x, y, z, pr, ph, 5, 9, 0xd99c62, 2);
-    for (int i = 0; i < 11; i++) {
-        float a = 2.4f * i, lean = 0.35f + 0.5f * rnd(seed, i), r = s * 0.1f;
-        vec3 foot = v3(x + cosf(a) * r, y + 0.66f * s, z + sinf(a) * r);
-        vec3 tip = v3(x + cosf(a) * s * 1.3f * lean, y + (1.9f - 0.8f * lean) * s, z + sinf(a) * s * 1.3f * lean);
-        vec3 side = v3(-sinf(a) * s * 0.13f, 0, cosf(a) * s * 0.13f);
-        color_t leaf = color_scale(0x3a8a5a, 0.8f + 0.4f * rnd(seed, i + 20));
-        mesh_tri_out(m, v3_sub(foot, side), v3_add(foot, side), tip, v3(x, y, z), leaf);
-        mesh_tri_out(m, v3_sub(foot, side), v3_add(foot, side), tip, v3(foot.x * 2 - x, y + 3 * s, foot.z * 2 - z), leaf);
-    }
-}
-
 /**
  * Governor's palace as the game draws it: a great white house with its gable to the court, a round porch of
  * columns on a flight of round steps, a planted balcony over it under a curved moulding and a lunette of leaded glass; a lower wing to
@@ -1724,8 +1707,8 @@ static void governors_palace(mesh *m, unsigned int seed)
         shape_sector_block(m, px, pz, 0.58f, 0.605f, a - 0.05f, a + 0.05f, cap + 0.09f, cap + 0.2f, shade, white);
     }
     mesh_set_detail(m, old);
-    potted_agave(m, px - 0.25f, pz + 0.2f, cap + 0.09f, 0.1f, seed + 6);
-    potted_agave(m, px + 0.22f, pz + 0.25f, cap + 0.09f, 0.1f, seed + 7);
+    decor_potted_plant(m, px - 0.25f, pz + 0.2f, cap + 0.09f, 0.1f, seed + 6);
+    decor_potted_plant(m, px + 0.22f, pz + 0.25f, cap + 0.09f, 0.1f, seed + 7);
 
     // the east wing: an arched hall with a curtain, a lunette over it
     const float ex1 = 4.78f, ez0 = 0.6f, top = 1.3f, em = (x1 + ex1) / 2;
@@ -1815,10 +1798,10 @@ static void governors_palace(mesh *m, unsigned int seed)
         shape_lathe(m, 4.8f, g, z, vr, vh, 4, 8, white, 2);
         shrub(m, 4.8f, z, g + 0.04f, 0.045f, 0, seed + 40 + (unsigned int) i);
     }
-    potted_agave(m, 1.27f, 4.62f, g, 0.1f, seed + 50);
-    potted_agave(m, 1.78f, 4.62f, g, 0.1f, seed + 51);
-    potted_agave(m, 1.76f, 3.45f, g, 0.09f, seed + 52);
-    potted_agave(m, 0.98f, 4.28f, 0.03f, 0.09f, seed + 53);
+    decor_potted_plant(m, 1.27f, 4.62f, g, 0.1f, seed + 50);
+    decor_potted_plant(m, 1.78f, 4.62f, g, 0.1f, seed + 51);
+    decor_potted_plant(m, 1.76f, 3.45f, g, 0.09f, seed + 52);
+    decor_potted_plant(m, 0.98f, 4.28f, 0.03f, 0.09f, seed + 53);
     shrub(m, 0.8f, 0.55f, g, 0.13f, ROSE, seed + 54);
     shrub(m, 1.2f, 0.5f, g, 0.1f, 0xf0e060, seed + 55);
     garden_pine(m, 0.5f, 0.5f, g, 0.8f, seed + 56);

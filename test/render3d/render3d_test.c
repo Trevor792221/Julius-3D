@@ -306,6 +306,22 @@ static void put_to_work(building *b)
     }
 }
 
+/** RENDER3D_BATHS=<0..3>: all bath houses plain or fancy (+2), with water or dry (+1), for looking at */
+static void choose_baths(void)
+{
+    const char *choice = getenv("RENDER3D_BATHS");
+    static const int GROUPS[4] = { GROUP_BUILDING_BATHHOUSE_WATER, GROUP_BUILDING_BATHHOUSE_NO_WATER,
+        GROUP_BUILDING_BATHHOUSE_FANCY_WATER, GROUP_BUILDING_BATHHOUSE_FANCY_NO_WATER };
+    for (int i = 1; choice && i <= building_get_highest_id(); i++) {
+        building *b = building_get(i);
+        if (b->state == BUILDING_STATE_IN_USE && b->type == BUILDING_BATHHOUSE) {
+            map_image_set(b->grid_offset, image_group(GROUPS[atoi(choice) & 3]));
+            b->has_water_access = !(atoi(choice) & 1);
+            b->num_workers = 10;
+        }
+    }
+}
+
 /** Every kind of building, idle and at work: its moving parts stay near it, repeat, and are not too many */
 static void check_moving_parts(void)
 {
@@ -852,6 +868,9 @@ static void test_save(const char *file, const char *dir, int width, int height)
         printf("  ruins at %d,%d\n", px, py);
     }
     if (getenv("RENDER3D_LOOK")) {
+        choose_baths();
+        scene3d_invalidate();
+        scene3d_update();
         // one picture from <x>,<y>,<yaw in degrees>,<distance>,<pitch in degrees>: for looking at
         float at[5] = { cx, cz, -135, 8, 35 };
         sscanf(getenv("RENDER3D_LOOK"), "%f,%f,%f,%f,%f", &at[0], &at[1], &at[2], &at[3], &at[4]);
@@ -1370,6 +1389,7 @@ static int compare_buildings(const char *file, const char *dir, const char *list
         city_view_reset_orientation();
         map_orientation_update_buildings();
     }
+    choose_baths();
     scene3d_invalidate();
     scene3d_update();
     dump_images(dir);

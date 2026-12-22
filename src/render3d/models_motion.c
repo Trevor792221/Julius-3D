@@ -93,6 +93,13 @@ int models_fountain_kind(const building *b)
     return 0;
 }
 
+int models_fancy_bathhouse(const building *b)
+{
+    int image = map_image_at(b->grid_offset);
+    return image == image_group(GROUP_BUILDING_BATHHOUSE_FANCY_WATER) ||
+        image == image_group(GROUP_BUILDING_BATHHOUSE_FANCY_NO_WATER);
+}
+
 /** A round of `frames` pictures of the game, each shown for speed * 20 milliseconds */
 static void play(model_motion *o, int frames, int speed)
 {
@@ -195,8 +202,9 @@ int model_building_motion(const building *b, model_motion *o)
             if (o->state & MODEL_WORKING) play(o, 7, 8);
             return 1;
         case BUILDING_BATHHOUSE:
-            o->state = b->has_water_access ? MODEL_WORKING : 0;
-            if (o->state && staffed) play(o, 10, 9);
+            // like the 2D picture: without bathers' attendants the pool is dry too
+            o->state = (staffed && b->has_water_access ? MODEL_WORKING : 0) | models_fancy_bathhouse(b) << 1;
+            if (o->state & MODEL_WORKING) play(o, 10, 9);
             return 1;
         case BUILDING_ORACLE:
             play(o, 6, 7);

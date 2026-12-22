@@ -632,50 +632,370 @@ static void hospital(mesh *m, unsigned int seed)
     mesh_rotate(m, first, turn, c, c);
 }
 
+// The two bath houses: the plain one, and the one the game puts in good neighbourhoods. Their pools are sunk into
+// the ground (model_has_own_ground); the water in them is a moving part, so a dry pool shows its white steps.
+#define BATH_FLOOR 0.05f
+#define BATH_X0 0.36f
+#define BATH_X1 1.65f
+#define BATH_Z0 0.42f
+#define BATH_Z1 1.68f
+#define BATH_WATER (-0.05f)
+#define FANCY_X0 0.42f
+#define FANCY_X1 1.62f
+#define FANCY_Z0 0.42f
+#define FANCY_Z1 1.68f
+#define FANCY_CX 0.94f
+#define FANCY_CZ 0.42f
+
+/** Pool with white steps down on all sides, its rim at height y */
+static void stepped_pool(mesh *m, float x0, float z0, float x1, float z1, float y, color_t white, color_t line)
+{
+    enum { STEPS = 4 };
+    const float drop = 0.07f, run = 0.065f;
+    for (int i = 0; i < STEPS; i++) {
+        float a = run * i, b = run * (i + 1), top = y - drop * i, foot = top - drop;
+        vec3 mid = v3((x0 + x1) / 2, foot, (z0 + z1) / 2);
+        // the face of the step, seen from inside the pool, and the next tread with a dark line at its edge
+        for (int side = 0; side < 4; side++) {
+            vec3 p = side < 2 ? v3(x0 + a, 0, side ? z1 - a : z0 + a) : v3(side == 2 ? x0 + a : x1 - a, 0, z0 + a);
+            vec3 q = side < 2 ? v3(x1 - a, 0, p.z) : v3(p.x, 0, z1 - a);
+            vec3 r = side < 2 ? v3(x1 - b, 0, side ? z1 - b : z0 + b) : v3(side == 2 ? x0 + b : x1 - b, 0, z1 - b);
+            vec3 s = side < 2 ? v3(x0 + b, 0, r.z) : v3(r.x, 0, z0 + b);
+            vec3 away = v3(2 * p.x - mid.x, foot, 2 * p.z - mid.z);
+            if (side < 2) {
+                away.x = mid.x;
+            } else {
+                away.z = mid.z;
+            }
+            mesh_quad_out(m, v3(p.x, top, p.z), v3(q.x, top, q.z), v3(q.x, foot, q.z), v3(p.x, foot, p.z), away, color_scale(white, 0.8f));
+            if (i < STEPS - 1) {
+                vec3 e = v3_lerp(p, s, 0.2f), f = v3_lerp(q, r, 0.2f);
+                mesh_quad_out(m, v3(p.x, foot, p.z), v3(q.x, foot, q.z), v3(f.x, foot, f.z), v3(e.x, foot, e.z), v3(mid.x, foot - 1, mid.z), line);
+                mesh_quad_out(m, v3(e.x, foot, e.z), v3(f.x, foot, f.z), v3(r.x, foot, r.z), v3(s.x, foot, s.z), v3(mid.x, foot - 1, mid.z), white);
+            }
+        }
+    }
+    float in = run * (STEPS - 1);
+    // small squares: from far away shadows are looked up at the corners only
+    for (int i = 0; i < 6; i++) {
+        for (int k = 0; k < 6; k++) {
+            float w = (x1 - x0 - 2 * in) / 6, d = (z1 - z0 - 2 * in) / 6;
+            mesh_flat(m, x0 + in + w * i, z0 + in + d * k, x0 + in + w * (i + 1), z0 + in + d * (k + 1), y - drop * STEPS, white);
+        }
+    }
+}
+
+/** Ground of a bath house round its pool, and the outside of the terrace it stands on */
+static void bath_ground(mesh *m, float x0, float z0, float x1, float z1, float y, float edge, color_t floor, color_t side)
+{
+    const float e = 2 - edge;
+    mesh_flat(m, edge, edge, e, z0, y, floor);
+    mesh_flat(m, edge, z1, e, e, y, floor);
+    mesh_flat(m, edge, z0, x0, z1, y, floor);
+    mesh_flat(m, x1, z0, e, z1, y, floor);
+    box_faces(m, edge, -0.01f, edge, e, y, e, side, side, FACES_ALL);
+}
+
+/** The strip of ground from the plot's edge to the terrace: the land has a hole where a bath house stands */
+static void bath_edge(mesh *m, float edge, color_t c)
+{
+    const float in = edge + 0.005f;
+    mesh_flat(m, 0, 0, 2, in, 0, c);
+    mesh_flat(m, 0, 2 - in, 2, 2, 0, c);
+    mesh_flat(m, 0, in, in, 2 - in, 0, c);
+    mesh_flat(m, 2 - in, in, 2, 2 - in, 0, c);
+}
+
+/** Square pier with a white base and capital, as the plain bath house has them */
+static void bath_pier(mesh *m, float x, float z, float y0, float y1, color_t stone, color_t white)
+{
+    color_t shade = color_scale(white, 0.86f);
+    mesh_box_c(m, x, z, 0.085f, 0.085f, y0, y0 + 0.045f, shade, white);
+    mesh_box_c(m, x, z, 0.066f, 0.066f, y0 + 0.045f, y0 + 0.07f, shade, white);
+    float pr[] = { 0.056f, 0.05f, 0.046f, 0.05f }, ph[] = { 0, 0.03f, y1 - y0 - 0.16f, y1 - y0 - 0.12f };
+    shape_lathe(m, x, y0 + 0.07f, z, pr, ph, 4, 8, stone, 0);
+    mesh_box_c(m, x, z, 0.062f, 0.062f, y1 - 0.055f, y1 - 0.03f, shade, white);
+    mesh_box_c(m, x, z, 0.08f, 0.08f, y1 - 0.03f, y1, shade, white);
+}
+
+/** Beam over piers from (x0, z0) to (x1, z1): white edges, a band of red tiles on top */
+static void bath_beam(mesh *m, float x0, float z0, float x1, float z1, float y, color_t white, color_t red)
+{
+    color_t shade = color_scale(white, 0.86f);
+    mesh_box(m, x0, y, z0, x1, y + 0.05f, z1, shade, white);
+    mesh_box(m, x0 + 0.022f, y + 0.045f, z0 + 0.022f, x1 - 0.022f, y + 0.066f, z1 - 0.022f, color_scale(red, 0.8f), red);
+}
+
 /**
- * Bathhouse as the game draws it: an open-air pool with a statue fountain in the middle, ringed by
- * columns under a red-brown beam, a small tiled bath building in the back corner, shrubs.
+ * Bath house as the game draws it: a sunken pool with white steps, a statue on a round pedestal in the middle of it; round it
+ * thick stone piers under a beam with red tiles, plants and flowers between them; in the north-east corner the
+ * changing house under a tiled lean-to roof, a small portico before its door.
  */
 static void bathhouse(mesh *m, unsigned int seed)
 {
-    color_t stone = color_vary(0xe2d8bc, seed, 0.03f);
-    color_t beam_c = color_vary(0xa85a3a, seed + 1, 0.05f);
-    color_t roof = color_vary(0xc0603e, seed + 2, 0.05f);
-    const float y0 = 0.05f, cy = 0.32f;
-    box_faces(m, 0.04f, 0, 0.04f, 1.96f, y0, 1.96f, color_scale(stone, 0.85f), stone, FACES_ALL | TOP_FACE);
-    // the pool: a white rim round blue water
-    box_faces(m, 0.26f, y0, 0.3f, 1.62f, y0 + 0.05f, 1.72f, stone, 0xf0ece0, FACES_ALL | TOP_FACE);
-    box_faces(m, 0.33f, y0 + 0.05f, 0.37f, 1.55f, y0 + 0.052f, 1.65f, 0x9a968c, 0xaaa69a, TOP_FACE);
-    float pr[] = { 0.12f, 0.12f, 0.05f, 0.05f, 0.09f };
-    float ph[] = { 0, 0.06f, 0.08f, 0.22f, 0.25f };
-    shape_lathe(m, 0.94f, y0 + 0.05f, 1.0f, pr, ph, 5, 10, 0xe8e4d8, 2);
-    statue_figure(m, 0.94f, 1.0f, y0 + 0.3f, 0.9f, 0xe8e4d8);
-    // columns on three sides under a beam
-    for (int i = 0; i < 7; i++) {
-        float t = 0.14f + 1.68f * i / 6;
-        col(m, t, 1.86f, y0, y0 + cy, 0.03f, stone);
-        col(m, 0.14f, t, y0, y0 + cy, 0.03f, stone);
-        if (t < 1.25f) {
-            col(m, t, 0.14f, y0, y0 + cy, 0.03f, stone);
+    color_t white = color_vary(0xf6f1e2, seed, 0.02f);
+    color_t shade = color_scale(white, 0.86f);
+    color_t stone = PATTERN_COLOR(PATTERN_ROCK, color_vary(0xa59d86, seed + 1, 0.04f));
+    color_t red = PATTERN_COLOR(PATTERN_BRICK, color_vary(0xb4552c, seed + 2, 0.04f));
+    color_t roof = PATTERN_COLOR(PATTERN_ROOF_TILES, color_vary(0xe07c50, seed + 3, 0.04f));
+    color_t floor = PATTERN_COLOR(PATTERN_PAVING, color_vary(0xe3d6a4, seed + 4, 0.03f));
+    color_t line = 0x4c4a46;
+    const float y0 = BATH_FLOOR, beam_y = 0.41f;
+    bath_edge(m, 0.015f, shade);
+    bath_ground(m, BATH_X0, BATH_Z0, BATH_X1, BATH_Z1, y0, 0.015f, floor, shade);
+    stepped_pool(m, BATH_X0, BATH_Z0, BATH_X1, BATH_Z1, y0, white, line);
+    // a white rim with a yellow border round the pool
+    static const float RIM[4][4] = { { BATH_X0 - 0.06f, BATH_Z0 - 0.06f, BATH_X1 + 0.06f, BATH_Z0 }, { BATH_X0 - 0.06f, BATH_Z1, BATH_X1 + 0.06f, BATH_Z1 + 0.06f },
+        { BATH_X0 - 0.06f, BATH_Z0, BATH_X0, BATH_Z1 }, { BATH_X1, BATH_Z0, BATH_X1 + 0.06f, BATH_Z1 } };
+    for (int i = 0; i < 4; i++) {
+        mesh_box(m, RIM[i][0], y0, RIM[i][1], RIM[i][2], y0 + 0.018f, RIM[i][3], shade, white);
+        mesh_flat(m, RIM[i][0] - 0.03f, RIM[i][1] - 0.03f, RIM[i][2] + 0.03f, RIM[i][3] + 0.03f, y0 + 0.004f, color_vary(0xd9b752, seed + 5, 0.04f));
+    }
+    // the statue in the pool
+    float pr[] = { 0.15f, 0.15f, 0.12f, 0.09f, 0.085f, 0.09f, 0.125f, 0.13f, 0.1f, 0 };
+    float ph[] = { 0, 0.21f, 0.23f, 0.25f, 0.28f, 0.36f, 0.38f, 0.41f, 0.42f, 0.42f };
+    shape_lathe(m, 1.06f, y0 - 0.28f, 1.1f, pr, ph, 10, 14, white, 0);
+    statue_figure(m, 1.06f, 1.1f, y0 + 0.14f, 0.86f, color_scale(white, 0.94f));
+
+    // piers on all sides, the beam over them
+    static const float AT[5] = { 0.12f, 0.555f, 0.99f, 1.425f, 1.86f };
+    for (int i = 0; i < 5; i++) {
+        bath_pier(m, AT[i], 1.88f, y0, beam_y, stone, white);
+        if (i < 4) {
+            bath_pier(m, 0.12f, AT[i], y0, beam_y, stone, white);
         }
-        if (t > 0.85f) {
-            col(m, 1.86f, t, y0, y0 + cy, 0.03f, stone);
+        if (i > 0 && i < 4) {
+            bath_pier(m, 1.88f, AT[i], y0, beam_y, stone, white);
+        }
+        if (i == 1) {
+            bath_pier(m, AT[i], 0.12f, y0, beam_y, stone, white);
         }
     }
-    box_faces(m, 0.1f, y0 + cy, 1.82f, 1.9f, y0 + cy + 0.07f, 1.9f, beam_c, beam_c, FACES_ALL | TOP_FACE);
-    box_faces(m, 0.1f, y0 + cy, 0.1f, 0.18f, y0 + cy + 0.07f, 1.82f, beam_c, beam_c, FACES_ALL | TOP_FACE);
-    box_faces(m, 0.18f, y0 + cy, 0.1f, 1.3f, y0 + cy + 0.07f, 0.18f, beam_c, beam_c, FACES_ALL | TOP_FACE);
-    box_faces(m, 1.82f, y0 + cy, 0.8f, 1.9f, y0 + cy + 0.07f, 1.82f, beam_c, beam_c, FACES_ALL | TOP_FACE);
-    // the bath building in the north-east corner
-    walls(m, 1.4f, 0.12f, 1.88f, 0.7f, y0, 0.4f, stone, color_scale(stone, 0.85f));
-    door(m, 1.64f, 0.7f, y0, 0.16f, 0.3f, FACE_SOUTH, 1, color_scale(stone, 1.05f), OPENING);
-    shape_roof(m, 1.37f, 0.09f, 1.91f, 0.73f, y0 + 0.4f, 0.2f, SHAPE_ROOF_GABLE_Z, 0.03f, roof, stone);
-    // shrubs in the corners
+    bath_beam(m, 0.04f, 1.81f, 1.96f, 1.95f, beam_y, white, red);
+    bath_beam(m, 0.05f, 0.05f, 0.19f, 1.83f, beam_y, white, red);
+    bath_beam(m, 0.17f, 0.05f, 0.78f, 0.19f, beam_y, white, red);
+    bath_beam(m, 1.81f, 0.4f, 1.95f, 1.83f, beam_y, white, red);
+
+    // the changing house
+    const float hx0 = 0.75f, hx1 = 1.93f, hz0 = 0.07f, hz1 = 0.36f, low = 0.4f, high = 0.5f;
+    color_t plaster = PATTERN_COLOR(PATTERN_PLASTER, white);
+    box_faces(m, hx0, y0, hz0, hx1, low, hz1, plaster, plaster, FACES_ALL);
+    box_faces(m, hx0 - 0.012f, y0, hz0 - 0.012f, hx1 + 0.012f, y0 + 0.05f, hz1 + 0.012f, shade, white, FACES_ALL | TOP_FACE);
+    box_faces(m, hx0, low, hz0, hx1, high - 0.01f, hz0 + 0.02f, plaster, plaster, FACES_NORTH);
+    for (int side = 0; side < 2; side++) {
+        float x = side ? hx1 : hx0;
+        mesh_tri_out(m, v3(x, low, hz0), v3(x, low, hz1), v3(x, high - 0.01f, hz0), v3(side ? x - 1 : x + 1, low, hz0), plaster);
+    }
+    shed_roof(m, hx0 - 0.035f, hz0 - 0.035f, hx1 + 0.035f, hz1 + 0.06f, high + 0.01f, low - 0.005f, FACE_NORTH, roof);
+    beam(m, v3(hx0 - 0.035f, high + 0.012f, hz0 - 0.03f), v3(hx1 + 0.035f, high + 0.012f, hz0 - 0.03f), 0.014f, roof);
+    for (int i = 0; i < 4; i++) {
+        win(m, 0.92f + 0.28f * i, hz0, 0.24f, 0.08f, 0.1f, FACE_NORTH, 1, white, 0);
+    }
+    win(m, hx1, 0.21f, 0.24f, 0.08f, 0.1f, FACE_EAST, 1, white, 0);
+    win(m, 0.92f, hz1, 0.22f, 0.09f, 0.11f, FACE_SOUTH, 1, white, 0);
+    win(m, 1.76f, hz1, 0.22f, 0.09f, 0.11f, FACE_SOUTH, 1, white, 0);
+    // its portico: pilasters of red stone, a dark arched door, a gable; the steps go down into the pool
+    const float px0 = 1.12f, px1 = 1.6f, pz = 0.62f, pm = (px0 + px1) / 2;
+    color_t pilaster = PATTERN_COLOR(PATTERN_ROCK, 0xc98a5e);
+    box_faces(m, px0, -0.24f, hz1, px1, y0, pz, shade, white, FACES_ALL | TOP_FACE);
+    box_faces(m, pm - 0.15f, -0.24f, pz, pm + 0.15f, y0 - 0.06f, pz + 0.07f, shade, white, FACES_ALL | TOP_FACE);
+    box_faces(m, pm - 0.15f, -0.24f, pz + 0.07f, pm + 0.15f, y0 - 0.12f, pz + 0.14f, shade, white, FACES_ALL | TOP_FACE);
+    box_faces(m, px0 + 0.02f, y0, hz1, px1 - 0.02f, low, pz - 0.03f, plaster, plaster, FACES_ALL);
+    door(m, pm, pz - 0.03f, y0, 0.19f, 0.31f, FACE_SOUTH, 1, white, OPENING);
+    for (int side = -1; side <= 1; side += 2) {
+        wbox(m, pm, pz - 0.03f, FACE_SOUTH, side * 0.18f - 0.045f, side * 0.18f + 0.045f, y0, low - 0.03f, 0, 0.035f, pilaster, pilaster);
+        wbox(m, pm, pz - 0.03f, FACE_SOUTH, side * 0.18f - 0.055f, side * 0.18f + 0.055f, low - 0.05f, low - 0.02f, 0, 0.045f, shade, white);
+    }
+    box_faces(m, px0 - 0.01f, low - 0.02f, hz1, px1 + 0.01f, low + 0.015f, pz + 0.02f, shade, white, FACES_ALL);
+    shape_roof(m, px0, hz1 - 0.24f, px1, pz + 0.01f, low + 0.015f, 0.18f, SHAPE_ROOF_GABLE_Z, 0.04f, color_scale(roof, 0.8f), white);
+
+    // pots and flowers between the piers
+    static const float POT[7][3] = { { 0.34f, 0.2f, 0.1f }, { 0.33f, 1.88f, 0.1f }, { 1.88f, 1.65f, 0.09f }, { 1.88f, 0.78f, 0.09f },
+        { 0.12f, 0.77f, 0.07f }, { 0.12f, 1.2f, 0.07f }, { 0.12f, 1.64f, 0.07f } };
+    for (int i = 0; i < 7; i++) {
+        decor_potted_plant(m, POT[i][0], POT[i][1], y0, POT[i][2], seed + 10 + (unsigned int) i);
+    }
+    for (int i = 0; i < 3; i++) {
+        // low white troughs with yellow flowers on the street side
+        float x = AT[i + 1] + 0.217f;
+        mesh_box_c(m, x, 1.89f, 0.1f, 0.045f, y0, y0 + 0.045f, shade, white);
+        for (int k = 0; k < 9; k++) {
+            float fx = x - 0.08f + 0.02f * k, fz = 1.89f + 0.03f * (rnd(seed + 30, i * 9 + k) - 0.5f);
+            mesh_blob(m, fx, y0 + 0.055f + 0.015f * rnd(seed + 31, i * 9 + k), fz, 0.018f, 0.016f, 0.018f, k % 3 == 0 ? 0x4f8a34 : (k % 3 == 1 ? 0xf0dc62 : 0xfaf4d8));
+        }
+    }
+}
+
+/** A side of the fancy bath house: blue granite columns on stone bases, white arches, a parapet with a coping of tiles */
+static void bath_arcade(mesh *m, float x, float z, int face, float half, int bays, color_t white, color_t blue, color_t stone)
+{
+    const float y0 = 0.07f, spring = 0.43f, top = 0.62f, parapet = 0.87f, d = 0.026f;
+    color_t shade = color_scale(white, 0.86f), tile = PATTERN_COLOR(PATTERN_BRICK, 0xb8664a);
+    float bay = half * 2 / bays, r = bay / 2 - 0.05f;
+    for (int i = 0; i <= bays; i++) {
+        vec3 p = wpt(x, z, face, -half + bay * i, 0, 0);
+        mesh_box_c(m, p.x, p.z, 0.085f, 0.085f, y0, y0 + 0.06f, stone, stone);
+        mesh_box_c(m, p.x, p.z, 0.068f, 0.068f, y0 + 0.06f, y0 + 0.1f, shade, white);
+        float pr[] = { 0.055f, 0.047f, 0.041f, 0.047f }, ph[] = { 0, 0.02f, top - y0 - 0.15f, top - y0 - 0.13f };
+        shape_lathe(m, p.x, y0 + 0.1f, p.z, pr, ph, 4, 10, blue, 0);
+        mesh_box_c(m, p.x, p.z, 0.06f, 0.06f, top - 0.03f, top, shade, white);
+        mesh_box_c(m, p.x, p.z, 0.066f, 0.066f, top, parapet + 0.02f, stone, stone);
+    }
+    for (int i = 0; i < bays; i++) {
+        // the arch: both faces and its soffit
+        enum { ARC = 8 };
+        float c = -half + bay * (i + 0.5f), x0 = c - bay / 2, x1 = c + bay / 2;
+        for (int side = -1; side <= 1; side += 2) {
+            vec3 in = wpt(x, z, face, c, top, -side);
+            float o = side * d;
+            mesh_quad_out(m, wpt(x, z, face, x0, spring, o), wpt(x, z, face, c - r, spring, o), wpt(x, z, face, c - r, top, o), wpt(x, z, face, x0, top, o), in, white);
+            mesh_quad_out(m, wpt(x, z, face, x1, spring, o), wpt(x, z, face, c + r, spring, o), wpt(x, z, face, c + r, top, o), wpt(x, z, face, x1, top, o), in, white);
+            for (int k = 0; k < ARC; k++) {
+                float a0 = PI_F * k / ARC, a1 = PI_F * (k + 1) / ARC, h = top - spring - 0.025f;
+                float sa = c + r * cosf(a0), sb = c + r * cosf(a1), ya = spring + h * sinf(a0), yb = spring + h * sinf(a1);
+                mesh_quad_out(m, wpt(x, z, face, sa, ya, o), wpt(x, z, face, sb, yb, o), wpt(x, z, face, sb, top, o), wpt(x, z, face, sa, top, o), in, white);
+                if (side > 0) {
+                    mesh_quad_out(m, wpt(x, z, face, sa, ya, -d), wpt(x, z, face, sb, yb, -d), wpt(x, z, face, sb, yb, d), wpt(x, z, face, sa, ya, d),
+                        wpt(x, z, face, c, 5, 0), shade);
+                }
+            }
+        }
+    }
+    // string course, parapet with sunken panels, coping
+    vec3 a = wpt(x, z, face, -half, 0, 0), b = wpt(x, z, face, half, 0, 0);
+    float lx = fminf(a.x, b.x), ux = fmaxf(a.x, b.x), lz = fminf(a.z, b.z), uz = fmaxf(a.z, b.z);
+    int along_x = ux - lx > uz - lz;
+#define COURSE(w, ya, yb, cs, ct) mesh_box(m, lx - (along_x ? 0 : (w)), ya, lz - (along_x ? (w) : 0), ux + (along_x ? 0 : (w)), yb, uz + (along_x ? (w) : 0), cs, ct)
+    COURSE(0.065f, top, top + 0.035f, shade, white);
+    COURSE(0.045f, top + 0.035f, parapet, stone, stone);
+    COURSE(0.06f, parapet - 0.02f, parapet, shade, white);
+    COURSE(0.045f, parapet, parapet + 0.014f, tile, tile);
+#undef COURSE
     int old = mesh_set_detail(m, 1);
-    shrub(m, 0.2f, 0.2f, y0, 0.07f, 0.14f, LEAF);
-    shrub(m, 1.22f, 0.22f, y0, 0.07f, 0.16f, LEAF_DARK);
-    shrub(m, 0.2f, 1.8f, y0, 0.06f, 0.12f, LEAF);
+    for (int i = 0; i < bays; i++) {
+        float c = -half + bay * (i + 0.5f), w = bay / 2 - 0.09f;
+        for (int side = 0; side < 2; side++) {
+            wbox(m, x, z, side ? (face + 2) & 3 : face, (side ? -c : c) - w, (side ? -c : c) + w, top + 0.06f, parapet - 0.045f, 0.045f, 0.052f, white, white);
+        }
+    }
+    int tiles = (int) (half * 2 / 0.075f);
+    for (int i = 0; i <= tiles; i++) {
+        vec3 p = wpt(x, z, face, -half + half * 2 * i / tiles, 0, 0);
+        mesh_box_c(m, p.x, p.z, along_x ? 0.026f : 0.05f, along_x ? 0.05f : 0.026f, parapet + 0.01f, parapet + 0.032f, tile, tile);
+    }
     mesh_set_detail(m, old);
+}
+
+/**
+ * The bath house of good neighbourhoods as the game draws it: arcades of blue granite columns under a stone parapet
+ * on three sides, a low wall and white steps on the fourth, a pool; out of it at the back rises a round tower with
+ * columns about it, stone lions at its foot, flowers along its rim and a statue in the basin on top.
+ */
+static void fancy_bathhouse(mesh *m, unsigned int seed)
+{
+    color_t white = color_vary(0xf6f2e8, seed, 0.02f);
+    color_t shade = color_scale(white, 0.86f);
+    color_t stone = PATTERN_COLOR(PATTERN_ROCK, color_vary(0xc9bfa8, seed + 1, 0.03f));
+    color_t blue = PATTERN_COLOR(PATTERN_MARBLE, color_vary(0x3f6276, seed + 2, 0.04f));
+    color_t line = 0x4c4a46;
+    const float y0 = 0.07f, n = 0.13f;
+    // two white steps, a floor of yellow and blue mosaic
+    static const float HOLE[4] = { FANCY_X0, FANCY_Z0, FANCY_X1, FANCY_Z1 };
+    bath_edge(m, 0.01f, shade);
+    bath_ground(m, HOLE[0], HOLE[1], HOLE[2], HOLE[3], 0.025f, 0.01f, white, shade);
+    bath_ground(m, HOLE[0], HOLE[1], HOLE[2], HOLE[3], 0.048f, 0.045f, white, line);
+    bath_ground(m, HOLE[0], HOLE[1], HOLE[2], HOLE[3], y0, 0.08f, color_vary(0xe9ddb0, seed + 3, 0.03f), shade);
+    int old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 30; i++) {
+        for (int k = 0; k < 30; k++) {
+            float x = 0.1f + 0.06f * i, z = 0.1f + 0.06f * k;
+            if ((x + 0.06f > HOLE[0] - 0.03f && x < HOLE[2] + 0.03f && z + 0.06f > HOLE[1] - 0.03f && z < HOLE[3] + 0.03f) || (i + k) % 2) {
+                continue;
+            }
+            static const color_t TILE[4] = { 0xd9b04a, 0x5a82b0, 0xe6cf8a, 0xc98a52 };
+            mesh_flat(m, x + 0.006f, z + 0.006f, x + 0.054f, z + 0.054f, y0 + 0.003f, TILE[hash(seed + (unsigned int) (i / 2 * 7 + k / 2 * 13)) & 3]);
+        }
+    }
+    mesh_set_detail(m, old);
+    stepped_pool(m, HOLE[0], HOLE[1], HOLE[2], HOLE[3], y0, white, line);
+    for (int i = 0; i < 4; i++) {
+        float ax = i == 3 ? HOLE[2] : HOLE[0] - 0.05f, bx = i == 2 ? HOLE[0] : HOLE[2] + 0.05f;
+        float az = i == 0 ? HOLE[1] - 0.05f : (i == 1 ? HOLE[3] : HOLE[1]), bz = i == 0 ? HOLE[1] : (i == 1 ? HOLE[3] + 0.05f : HOLE[3]);
+        mesh_box(m, ax, y0, az, bx, y0 + 0.018f, bz, shade, white);
+    }
+
+    // arcades in the south, west and north; a low wall with pots in the east
+    bath_arcade(m, (0.17f + 1.75f) / 2, 1.87f, FACE_SOUTH, 0.79f, 4, white, blue, stone);
+    bath_arcade(m, 0.17f, (n + 1.87f) / 2, FACE_WEST, (1.87f - n) / 2, 4, white, blue, stone);
+    bath_arcade(m, (0.17f + 1.75f) / 2, n, FACE_NORTH, 0.79f, 4, white, blue, stone);
+    mesh_box(m, 1.71f, y0, n + 0.08f, 1.79f, y0 + 0.11f, 1.79f, stone, stone);
+    mesh_box(m, 1.695f, y0 + 0.11f, n + 0.08f, 1.805f, y0 + 0.135f, 1.79f, 0xb8664a, PATTERN_COLOR(PATTERN_BRICK, 0xc47a5c));
+    for (int i = 1; i < 4; i++) {
+        mesh_box_c(m, 1.75f, 0.13f + 0.435f * i, 0.055f, 0.055f, y0, y0 + 0.17f, shade, white);
+    }
+
+    // the tower: a drum with columns round it on a broad foot, a disc with flowers, a golden basin with a statue
+    const float cx = FANCY_CX, cz = FANCY_CZ, disc_y = 0.64f;
+    float fr[] = { 0.4f, 0.4f, 0.36f, 0.36f, 0.3f, 0.27f, 0.27f }, fh[] = { -0.24f, 0.09f, 0.1f, 0.14f, 0.15f, 0.18f, disc_y };
+    shape_lathe(m, cx, 0, cz, fr, fh, 7, 24, PATTERN_COLOR(PATTERN_STONE, color_scale(white, 0.9f)), 0);
+    for (int i = 0; i < 12; i++) {
+        float a = 2 * PI_F * i / 12;
+        shape_column(m, cx + 0.29f * cosf(a), cz + 0.29f * sinf(a), 0.15f, disc_y, 0.036f, COLUMN_DORIC, white);
+        if (i & 1) {
+            // niches between them
+            float b = a + PI_F / 12;
+            int first = m->count;
+            wquad(m, cx, cz + 0.272f, FACE_SOUTH, -0.03f, 0.03f, 0.24f, 0.45f, 0.002f, OPENING);
+            whalf_disc(m, cx, cz + 0.272f, FACE_SOUTH, 0, 0.45f, 0.03f, 0.002f, 5, OPENING);
+            mesh_rotate(m, first, PI_F / 2 - b, cx, cz);
+        }
+    }
+    float dr[] = { 0.29f, 0.34f, 0.375f, 0.375f, 0.35f, 0.24f, 0.24f, 0.2f, 0.2f, 0 };
+    float dh[] = { 0, 0.02f, 0.045f, 0.09f, 0.1f, 0.1f, 0.14f, 0.14f, 0.11f, 0.11f };
+    shape_lathe(m, cx, disc_y, cz, dr, dh, 10, 28, white, 0);
+    // the basin: rings of gold and blue mosaic
+    static const color_t RING[4] = { 0xc7a540, 0x5f86a8, 0xd8c060, 0x7f9a4a };
+    for (int i = 0; i < 4; i++) {
+        for (int k = 0; k < 20; k++) {
+            shape_sector_block(m, cx, cz, 0.05f * i, 0.05f * (i + 1), 2 * PI_F * k / 20, 2 * PI_F * (k + 1) / 20, disc_y + 0.1f, disc_y + 0.118f,
+                0x6a5a30, color_vary(RING[i], seed + (unsigned int) (i * 20 + k), 0.12f));
+        }
+    }
+    old = mesh_set_detail(m, 1);
+    for (int i = 0; i < 14; i++) {
+        float a = 2 * PI_F * i / 14, fx = cx + 0.295f * cosf(a), fz = cz + 0.295f * sinf(a);
+        mesh_blob(m, fx, disc_y + 0.115f, fz, 0.034f, 0.024f, 0.034f, 0x3f7a34);
+        mesh_blob(m, fx, disc_y + 0.135f, fz, 0.027f, 0.022f, 0.027f, i % 3 ? 0xb23a2c : 0xd8604a);
+    }
+    mesh_set_detail(m, old);
+    mesh_box_c(m, cx, cz, 0.06f, 0.06f, disc_y + 0.1f, disc_y + 0.17f, shade, white);
+    statue_figure(m, cx, cz, disc_y + 0.17f, 1.15f, color_scale(white, 0.95f));
+    // stone lions at its foot, facing the pool
+    for (int i = 0; i < 5; i++) {
+        float a = PI_F * (0.1f + 0.2f * i), dx = cosf(a), dz = sinf(a), lx = cx + dx * 0.43f, lz = cz + dz * 0.43f;
+        vec3 side = v3(-dz, 0, dx);
+        color_t mane = color_scale(white, 0.84f);
+        mesh_box_c(m, lx, lz, 0.065f, 0.065f, -0.22f, 0.07f, shade, white);
+        mesh_box_c(m, lx, lz, 0.074f, 0.074f, 0.05f, 0.075f, shade, white);
+        // sitting: haunches, a raised chest, forelegs, a maned head with ears and a muzzle
+        mesh_blob(m, lx - dx * 0.035f, 0.115f, lz - dz * 0.035f, 0.052f, 0.045f, 0.052f, white);
+        mesh_blob(m, lx + dx * 0.005f, 0.155f, lz + dz * 0.005f, 0.04f, 0.06f, 0.04f, white);
+        mesh_blob(m, lx + dx * 0.014f, 0.21f, lz + dz * 0.014f, 0.05f, 0.052f, 0.05f, mane);
+        mesh_blob(m, lx + dx * 0.045f, 0.212f, lz + dz * 0.045f, 0.031f, 0.033f, 0.031f, white);
+        mesh_blob(m, lx + dx * 0.075f, 0.2f, lz + dz * 0.075f, 0.018f, 0.015f, 0.018f, white);
+        for (int k = -1; k <= 1; k += 2) {
+            vec3 o = v3(lx + side.x * 0.024f * k, 0, lz + side.z * 0.024f * k);
+            beam(m, v3(o.x + dx * 0.03f, 0.16f, o.z + dz * 0.03f), v3(o.x + dx * 0.045f, 0.075f, o.z + dz * 0.045f), 0.011f, white);
+            mesh_blob(m, o.x + dx * 0.055f, 0.082f, o.z + dz * 0.055f, 0.016f, 0.01f, 0.016f, white);
+            mesh_blob(m, o.x + side.x * 0.006f * k + dx * 0.025f, 0.252f, o.z + side.z * 0.006f * k + dz * 0.025f, 0.011f, 0.014f, 0.011f, white);
+        }
+    }
+
+    static const float POT[8][3] = { { 0.33f, 0.29f, 0.1f }, { 0.76f, 1.88f, 0.08f }, { 1.17f, 1.88f, 0.08f }, { 1.6f, 0.25f, 0.08f },
+        { 1.88f, 1.02f, 0.09f }, { 1.88f, 1.55f, 0.07f }, { 1.67f, 1.45f, 0.06f }, { 1.67f, 0.95f, 0.06f } };
+    for (int i = 0; i < 8; i++) {
+        decor_potted_plant(m, POT[i][0], POT[i][1], POT[i][0] > 1.8f ? 0.07f : y0, POT[i][2], seed + 10 + (unsigned int) i);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1951,7 +2271,13 @@ int models_services(mesh *out, const building *b)
     switch (b->type) {
         case BUILDING_DOCTOR: doctor(out, seed); return MODEL_FIXED;
         case BUILDING_HOSPITAL: hospital(out, seed); return MODEL_FIXED;
-        case BUILDING_BATHHOUSE: bathhouse(out, seed); return MODEL_FIXED;
+        case BUILDING_BATHHOUSE:
+            if (models_fancy_bathhouse(b)) {
+                fancy_bathhouse(out, seed);
+            } else {
+                bathhouse(out, seed);
+            }
+            return MODEL_FIXED;
         case BUILDING_BARBER: barber(out, seed); return MODEL_FIXED;
         case BUILDING_SCHOOL: school(out, seed); return MODEL_FIXED;
         case BUILDING_ACADEMY: academy(out, seed); return MODEL_FIXED;
@@ -2105,6 +2431,41 @@ static void fountain_moving(mesh *m, int kind, float t)
     }
 }
 
+/** Water of a pool from (x0, z0) to (x1, z1): small waves that go round, over one moment of the movement */
+static void bath_water(mesh *m, float x0, float z0, float x1, float z1, float y, float t)
+{
+    const int n = 14;
+    for (int i = 0; i < n; i++) {
+        for (int k = 0; k < n; k++) {
+            float x = x0 + (x1 - x0) * i / n, z = z0 + (z1 - z0) * k / n;
+            float d = sqrtf((x - 0.98f) * (x - 0.98f) + (z - 1.0f) * (z - 1.0f));
+            float w = sinf(2 * PI_F * (d * 4.0f - t)) + 0.8f * sinf(2 * PI_F * t + i * 2.3f + k * 1.7f);
+            // deeper towards the middle
+            int edge = i < 2 || k < 2 || i > n - 3 || k > n - 3;
+            color_t c = w > 1.1f ? 0x7cc6fc : (w > 0 ? 0x62b2f6 : 0x5aa8f0);
+            mesh_flat(m, x, z, x + (x1 - x0) / n, z + (z1 - z0) / n, y, edge ? color_scale(c, 0.9f) : c);
+        }
+    }
+}
+
+/** The water of a bath house; in the fancy one jets from the lions' mouths too */
+static void bathhouse_moving(mesh *m, int fancy, float t)
+{
+    const float in = 0.115f;
+    if (!fancy) {
+        bath_water(m, BATH_X0 + in - 0.05f, BATH_Z0 + in - 0.05f, BATH_X1 - in + 0.05f, BATH_Z1 - in + 0.05f, BATH_WATER, t);
+        return;
+    }
+    const float y = -0.03f;
+    bath_water(m, FANCY_X0 + in - 0.05f, FANCY_Z0 + in - 0.05f, FANCY_X1 - in + 0.05f, FANCY_Z1 - in + 0.05f, y, t);
+    for (int i = 0; i < 5; i++) {
+        float a = PI_F * (0.1f + 0.2f * i), dx = cosf(a), dz = sinf(a);
+        float ax = FANCY_CX + dx * 0.51f, az = FANCY_CZ + dz * 0.51f, bx = FANCY_CX + dx * 0.62f, bz = FANCY_CZ + dz * 0.62f;
+        water_arc(m, v3(ax, 0.195f, az), v3(bx, y, bz), 0.02f, 5, 0.011f, t, 91u + (unsigned int) i, 0xd8efff);
+        splash(m, bx, y, bz, 0.06f, t + 0.2f * i, 97u + (unsigned int) i);
+    }
+}
+
 void models_services_moving(mesh *out, const building *b, int state, float t)
 {
     const int working = state & MODEL_WORKING;
@@ -2130,15 +2491,7 @@ void models_services_moving(mesh *out, const building *b, int state, float t)
             break;
         case BUILDING_BATHHOUSE:
             if (working) {
-                const float x0 = 0.33f, x1 = 1.55f, z0 = 0.37f, z1 = 1.65f;
-                for (int i = 0; i < 14; i++) {
-                    for (int k = 0; k < 14; k++) {
-                        float x = x0 + (x1 - x0) * i / 14, z = z0 + (z1 - z0) * k / 14;
-                        float d = sqrtf((x - 0.9f) * (x - 0.9f) + (z - 1.0f) * (z - 1.0f));
-                        float w = sinf(2 * PI_F * (d * 4.0f - t)) + 0.8f * sinf(2 * PI_F * t + i * 2.3f + k * 1.7f);
-                        mesh_flat(out, x, z, x + (x1 - x0) / 14, z + (z1 - z0) / 14, 0.108f, w > 1.1f ? 0x7cc4fc : (w > 0 ? 0x58a8f0 : 0x4898e6));
-                    }
-                }
+                bathhouse_moving(out, (state >> 1) & 1, t);
             }
             break;
         default:
