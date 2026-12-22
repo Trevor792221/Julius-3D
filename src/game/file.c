@@ -71,6 +71,7 @@
 #include "sound/city.h"
 #include "sound/music.h"
 
+#include <stdio.h>
 #include <string.h>
 
 static const char MISSION_PACK_FILE[] = "mission1.pak";
@@ -308,6 +309,71 @@ static int start_scenario(const uint8_t *scenario_name, const char *scenario_fil
     return 1;
 }
 
+// a name of this many bytes leaves room for the suffix and the extension
+#define GAME_NAME_MAX 200
+
+static struct {
+    char name[GAME_NAME_MAX]; // of the city being played: its saved game or its map, in UTF-8
+    int is_suggestion;        // whether to suggest it for saving
+} current_game;
+
+static const char SHARED_AUTOSAVE_NAME[] = "autosave"; // which all cities shared in older versions
+
+static void set_current_game(const char *filename, int is_suggestion)
+{
+    char *name = current_game.name;
+    for (const char *c = filename; *c; c++) {
+        if (*c == '/' || *c == '\\') {
+            filename = c + 1; // the name only, not the folder
+        }
+    }
+    snprintf(name, GAME_NAME_MAX, "%s", filename);
+    size_t length = strlen(name);
+    if (length == GAME_NAME_MAX - 1) {
+        // cut off: not in the middle of a character
+        while (length > 0 && (name[length - 1] & 0xc0) == 0x80) {
+            length--;
+        }
+        if (length > 0 && (name[length - 1] & 0x80)) {
+            length--;
+        }
+        name[length] = 0;
+    }
+    if (length > 4 && name[length - 4] == '.' && (file_has_extension(&name[length - 4], "sav") ||
+        file_has_extension(&name[length - 4], "map"))) {
+        length -= 4;
+        name[length] = 0;
+    }
+    const size_t suffix = strlen(GAME_FILE_AUTOSAVE_SUFFIX);
+    if (length > suffix && strcmp(&name[length - suffix], GAME_FILE_AUTOSAVE_SUFFIX) == 0) {
+        name[length - suffix] = 0;
+    }
+    for (char *c = name; *c; c++) {
+        // not in the name of a file; and what comes after the first dot is taken for the extension
+        if (strchr("./\\:*?\"<>|", *c)) {
+            *c = '_';
+        }
+    }
+    current_game.is_suggestion = is_suggestion && strcmp(name, SHARED_AUTOSAVE_NAME) != 0;
+}
+
+static const char *get_rank_filename(void)
+{
+    static char localized_filename[FILE_NAME_MAX];
+    int rank = scenario_campaign_rank();
+    if (rank < 0) {
+        rank = 0;
+    } else if (rank > 11) {
+        rank = 11;
+    }
+    if (!locale_translate_rank_autosaves()) {
+        return MISSION_SAVED_GAMES[rank];
+    }
+    encoding_to_utf8(lang_get_string(32, rank), localized_filename, FILE_NAME_MAX, encoding_system_uses_decomposed());
+    strcat(localized_filename, ".sav");
+    return localized_filename;
+}
+
 static const char *get_scenario_filename(const uint8_t *scenario_name, int decomposed)
 {
     static char filename[FILE_NAME_MAX];
@@ -318,13 +384,26 @@ static const char *get_scenario_filename(const uint8_t *scenario_name, int decom
     return filename;
 }
 
+/** A new city is called after its map, or in the campaign after the rank, as is the game's own save at its start */
+static void set_name_of_new_game(const char *scenario_file)
+{
+    if (scenario_is_custom()) {
+        set_current_game(scenario_file, 1);
+    } else {
+        set_current_game(get_rank_filename(), 0);
+    }
+}
+
 int game_file_start_scenario_by_name(const uint8_t *scenario_name)
 {
-    if (start_scenario(scenario_name, get_scenario_filename(scenario_name, 0))) {
-        return 1;
-    } else {
-        return start_scenario(scenario_name, get_scenario_filename(scenario_name, 1));
+    for (int decomposed = 0; decomposed < 2; decomposed++) {
+        const char *filename = get_scenario_filename(scenario_name, decomposed);
+        if (start_scenario(scenario_name, filename)) {
+            set_name_of_new_game(filename);
+            return 1;
+        }
     }
+    return 0;
 }
 
 int game_file_start_scenario(const char *scenario_file)
@@ -332,7 +411,11 @@ int game_file_start_scenario(const char *scenario_file)
     uint8_t scenario_name[FILE_NAME_MAX];
     encoding_from_utf8(scenario_file, scenario_name, FILE_NAME_MAX);
     file_remove_extension(scenario_name);
-    return start_scenario(scenario_name, scenario_file);
+    if (!start_scenario(scenario_name, scenario_file)) {
+        return 0;
+    }
+    set_name_of_new_game(scenario_file);
+    return 1;
 }
 
 int game_file_load_scenario_data(const char *scenario_file)
@@ -354,6 +437,7 @@ int game_file_load_saved_game(const char *filename)
     }
     initialize_saved_game();
     building_storage_reset_building_ids();
+    set_current_game(filename, 1);
 
     sound_music_update(1);
     return 1;
@@ -361,7 +445,27 @@ int game_file_load_saved_game(const char *filename)
 
 int game_file_write_saved_game(const char *filename)
 {
+    if (!game_file_io_write_saved_game(filename)) {
+        return 0;
+    }
+    set_current_game(filename, 1);
+    return 1;
+}
+
+int game_file_write_autosave(void)
+{
+    char filename[FILE_NAME_MAX];
+    if (!*current_game.name || strcmp(current_game.name, SHARED_AUTOSAVE_NAME) == 0) {
+        snprintf(filename, FILE_NAME_MAX, "%s.sav", SHARED_AUTOSAVE_NAME);
+    } else {
+        snprintf(filename, FILE_NAME_MAX, "%s%s.sav", current_game.name, GAME_FILE_AUTOSAVE_SUFFIX);
+    }
     return game_file_io_write_saved_game(filename);
+}
+
+const char *game_file_suggested_name(void)
+{
+    return current_game.is_suggestion ? current_game.name : "";
 }
 
 int game_file_delete_saved_game(const char *filename)
@@ -371,20 +475,7 @@ int game_file_delete_saved_game(const char *filename)
 
 void game_file_write_mission_saved_game(void)
 {
-    int rank = scenario_campaign_rank();
-    if (rank < 0) {
-        rank = 0;
-    } else if (rank > 11) {
-        rank = 11;
-    }
-    const char *filename = MISSION_SAVED_GAMES[rank];
-    char localized_filename[FILE_NAME_MAX];
-    if (locale_translate_rank_autosaves()) {
-        encoding_to_utf8(lang_get_string(32, rank), localized_filename, FILE_NAME_MAX,
-            encoding_system_uses_decomposed());
-        strcat(localized_filename, ".sav");
-        filename = localized_filename;
-    }
+    const char *filename = get_rank_filename();
     if (city_mission_should_save_start() && !file_exists(filename, NOT_LOCALIZED)) {
         game_file_io_write_saved_game(filename);
     }

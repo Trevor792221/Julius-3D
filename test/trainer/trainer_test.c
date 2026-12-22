@@ -9,6 +9,7 @@
 #include "city/ratings.h"
 #include "city/sentiment.h"
 #include "city/victory.h"
+#include "core/file.h"
 #include "core/time.h"
 #include "figure/figure.h"
 #include "figure/type.h"
@@ -17,10 +18,12 @@
 #include "game/resource.h"
 #include "game/settings.h"
 #include "game/tick.h"
+#include "game/time.h"
 #include "game/trainer.h"
 #include "scenario/building.h"
 
 #include <stdio.h>
+#include <string.h>
 
 static int failures;
 static int checks;
@@ -197,6 +200,97 @@ static void test_victory(void)
     CHECK(city_data.mission.victory_message_shown && city_data.mission.has_won, "win mission now");
 }
 
+/** A number that changes with the contents of a file; 0 if there is none */
+static unsigned int contents_of(const char *filename)
+{
+    FILE *fp = file_exists(filename, NOT_LOCALIZED) ? file_open(filename, "rb") : 0;
+    if (!fp) {
+        return 0;
+    }
+    unsigned int h = 2166136261u;
+    for (int c = fgetc(fp); c != EOF; c = fgetc(fp)) {
+        h = (h ^ (unsigned int) c) * 16777619u;
+    }
+    file_close(fp);
+    return h ? h : 1;
+}
+
+static void run_a_month(void)
+{
+    int month = game_time_month();
+    for (int i = 0; i < 200 && game_time_month() == month; i++) {
+        run_ticks(50);
+    }
+}
+
+static void test_autosave(void)
+{
+    static const char *files[] = { "First city.sav", "First city(autosave).sav", "Second city.sav", "Second city(autosave).sav",
+        "autosave.sav", "a_b(autosave).sav" };
+    for (int i = 0; i < 6; i++) {
+        file_remove(files[i]);
+    }
+    if (!setting_monthly_autosave()) {
+        setting_toggle_monthly_autosave();
+    }
+    // two cities, each saved by hand
+    if (!load("brugle-massilia-start.sav") || !game_file_write_saved_game(files[0]) ||
+        !load("inv0.sav") || !game_file_write_saved_game(files[2])) {
+        return;
+    }
+    unsigned int first = contents_of(files[0]), second = contents_of(files[2]);
+    load(files[0]);
+    run_a_month();
+    unsigned int first_auto = contents_of(files[1]);
+    CHECK(first_auto && first_auto != first, "the first city is autosaved under its own name");
+    load(files[2]);
+    run_a_month();
+    CHECK(contents_of(files[3]) != 0, "so is the second");
+    CHECK(contents_of(files[1]) == first_auto, "the autosave of the first city is still there");
+    CHECK(contents_of(files[0]) == first && contents_of(files[2]) == second, "what was saved by hand is as it was");
+    CHECK(!contents_of(files[4]), "there is no shared autosave");
+    // on from an autosave
+    load(files[1]);
+    CHECK(!strcmp(game_file_suggested_name(), "First city"), "after loading an autosave, the city's own name is suggested (%s)",
+        game_file_suggested_name());
+    run_a_month();
+    CHECK(contents_of(files[1]) != first_auto, "a loaded autosave goes on in the same file");
+    CHECK(contents_of(files[0]) == first, "and leaves the one saved by hand alone");
+    load(files[0]);
+    // saved under another name: goes on under that one
+    game_file_write_saved_game(files[2]);
+    CHECK(!strcmp(game_file_suggested_name(), "Second city"), "a city saved under a new name goes by that");
+    // the shared autosave of older versions
+    load("brugle-massilia-start.sav");
+    rename(files[2], files[4]);
+    load(files[4]);
+    unsigned int shared = contents_of(files[4]);
+    run_a_month();
+    CHECK(contents_of(files[4]) != shared && !*game_file_suggested_name(), "an old autosave goes on as it was");
+    // names that need care
+    load(files[0]);
+    game_file_write_saved_game("a.b.sav");
+    CHECK(game_file_write_autosave() && contents_of(files[5]), "a name with a dot in it");
+    file_remove("a.b.sav");
+    static char name[FILE_NAME_MAX];
+    for (int i = 0; i < 120; i++) {
+        memcpy(&name[i * 2], "\xc3\xa9", 3);
+    }
+    game_file_write_saved_game(strcat(name, ".sav"));
+    name[199 / 2 * 2] = 0;
+    CHECK(!strcmp(game_file_suggested_name(), name), "a very long name is cut between two characters (%d bytes)",
+        (int) strlen(game_file_suggested_name()));
+    game_file_write_autosave();
+    file_remove(strcat(name, "(autosave).sav"));
+    for (int i = 0; i < 120; i++) {
+        memcpy(&name[i * 2], "\xc3\xa9", 3);
+    }
+    file_remove(strcat(name, ".sav"));
+    for (int i = 0; i < 6; i++) {
+        file_remove(files[i]);
+    }
+}
+
 int main(void)
 {
     if (!game_pre_init() || !game_init()) {
@@ -206,6 +300,7 @@ int main(void)
     test_money_and_city();
     test_enemies();
     test_victory();
+    test_autosave();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

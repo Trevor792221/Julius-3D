@@ -55,9 +55,14 @@ it. A quick tap still shows the ghost first, and a second tap on it builds it.
 
 ## Autosave
 
-The city is saved to **autosave.sav** at the start of every game month, and on phones also when
-the app goes to the background (where the system may close it without asking). Load it like any
-other saved game. It is on by default; switch it with **Options > Monthly autosave**.
+The city is saved at the start of every game month, and on phones also when the app goes to the
+background (where the system may close it without asking). Every city has its own autosave, called
+after the saved game it was loaded from or last saved to: **Citizen** is autosaved as
+**Citizen(autosave)**. Your own save is never touched, so you can always go back to it. A new city
+that you have not saved yet is called after its map, or after your rank in the campaign.
+
+Load an autosave like any other saved game. Autosave is on by default; switch it with
+**Options > Monthly autosave**.
 
 ## Follow cam
 

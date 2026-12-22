@@ -50,4 +50,20 @@ int game_file_delete_saved_game(const char *filename);
  */
 void game_file_write_mission_saved_game(void);
 
+/**
+ * Saves the city being played next to its own saved game: one that was loaded from or saved to "Citizen.sav"
+ * goes to "Citizen(autosave).sav", a new one is called after its map or its rank in the campaign.
+ * @return Boolean true on success, false on failure
+ */
+int game_file_write_autosave(void);
+
+/** What the name of an autosave ends with, before its extension */
+#define GAME_FILE_AUTOSAVE_SUFFIX "(autosave)"
+
+/**
+ * Name to suggest for saving the city being played, without extension and never that of an autosave
+ * @return The name in UTF-8, or an empty string if it has none yet
+ */
+const char *game_file_suggested_name(void);
+
 #endif // GAME_FILE_H

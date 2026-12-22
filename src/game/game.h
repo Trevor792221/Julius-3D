@@ -18,7 +18,7 @@ void game_exit_editor(void);
 void game_exit(void);
 
 /**
- * Saves the city being played to autosave.sav, if autosave is on: for when the app goes to the
+ * Saves the city being played as its autosave, if autosave is on: for when the app goes to the
  * background, where the system may close it without asking
  */
 void game_autosave_on_leave(void);

@@ -25,6 +25,7 @@
 #include "window/city.h"
 #include "window/editor/map.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #define NUM_FILES_IN_VIEW 12
@@ -129,8 +130,17 @@ static void init(file_type type, file_dialog_type dialog_type)
     data.double_click = 0;
     data.focus_button_id = 0;
 
-    if (strlen(data.file_data->last_loaded_file) > 0) {
-        encoding_from_utf8(data.file_data->last_loaded_file, data.typed_name, FILE_NAME_MAX);
+    char suggestion[FILE_NAME_MAX];
+    snprintf(suggestion, FILE_NAME_MAX, "%s", data.file_data->last_loaded_file);
+    if (type == FILE_TYPE_SAVED_GAME && dialog_type == FILE_DIALOG_SAVE) {
+        // the city being played, not the last file that was used; and not its autosave, which is soon written over
+        snprintf(suggestion, FILE_NAME_MAX, "%s", game_file_suggested_name());
+        if (*suggestion) {
+            file_append_extension(suggestion, data.file_data->extension);
+        }
+    }
+    if (strlen(suggestion) > 0) {
+        encoding_from_utf8(suggestion, data.typed_name, FILE_NAME_MAX);
         file_remove_extension(data.typed_name);
     } else if (dialog_type == FILE_DIALOG_SAVE) {
         // Suggest default filename
@@ -145,8 +155,23 @@ static void init(file_type type, file_dialog_type dialog_type)
     scrollbar_init(&scrollbar, 0, data.file_list->num_files);
     scroll_to_typed_text();
 
-    strncpy(data.selected_file, data.file_data->last_loaded_file, FILE_NAME_MAX);
+    strncpy(data.selected_file, suggestion, FILE_NAME_MAX);
     input_box_start(&file_name_input);
+}
+
+/** Makes a name fit in the list; that of an autosave keeps its end, which tells it from the saved game */
+static void shorten_name(uint8_t *name, font_t font)
+{
+    const uint8_t *suffix = (const uint8_t *) GAME_FILE_AUTOSAVE_SUFFIX;
+    int length = string_length(name), suffix_length = string_length(suffix);
+    if (length > suffix_length && string_equals(&name[length - suffix_length], suffix) &&
+        text_get_width(name, font) > MAX_FILE_WINDOW_TEXT_WIDTH) {
+        name[length - suffix_length] = 0;
+        text_ellipsize(name, font, MAX_FILE_WINDOW_TEXT_WIDTH - text_get_width(suffix, font));
+        string_copy(suffix, &name[string_length(name)], suffix_length + 1);
+    } else {
+        text_ellipsize(name, font, MAX_FILE_WINDOW_TEXT_WIDTH);
+    }
 }
 
 static void draw_foreground(void)
@@ -177,7 +202,7 @@ static void draw_foreground(void)
         }
         encoding_from_utf8(data.file_list->files[scrollbar.scroll_position + i], file, FILE_NAME_MAX);
         file_remove_extension(file);
-        text_ellipsize(file, font, MAX_FILE_WINDOW_TEXT_WIDTH);
+        shorten_name(file, font);
         text_draw(file, 160, 130 + 16 * i, font, 0);
     }
 

@@ -202,7 +202,7 @@ void game_autosave_on_leave(void)
         return; // not playing a city: nothing to save
     }
     log_info("Saving the city before going to the background", 0, 0);
-    game_file_write_saved_game("autosave.sav");
+    game_file_write_autosave();
 }
 
 void game_exit(void)
