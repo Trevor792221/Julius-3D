@@ -296,6 +296,11 @@ int photo3d_progress(void)
     return done < 99 ? done : 99;
 }
 
+int photo3d_written(void)
+{
+    return photo.height ? (int) (100.0f * photo.y / photo.height) : 0;
+}
+
 void photo3d_stop(void)
 {
     wait_for_save();

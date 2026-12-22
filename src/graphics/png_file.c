@@ -28,7 +28,10 @@ static int write_header(png_file *png, int width, int height, int alpha)
     png_init_io(png->png_ptr, png->fp);
     // big pictures: quick to write, and still about half the size of the bare pixels
     png_set_compression_level(png->png_ptr, 3);
+#ifdef PNG_WRITE_FILTER_SUPPORTED
+    // not in the trimmed library in ext/png, which Android and Windows use: to ask for it there is an error
     png_set_filter(png->png_ptr, PNG_FILTER_TYPE_BASE, PNG_FILTER_SUB | PNG_FILTER_UP | PNG_FILTER_PAETH);
+#endif
     png_set_IHDR(png->png_ptr, png->info_ptr, width, height, 8, alpha ? PNG_COLOR_TYPE_RGB_ALPHA : PNG_COLOR_TYPE_RGB,
         PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
     png_write_info(png->png_ptr, png->info_ptr);

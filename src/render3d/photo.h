@@ -54,6 +54,9 @@ photo3d_state photo3d_step(void);
 /** Percentage of the photo that is done */
 int photo3d_progress(void);
 
+/** How far it had got, in percent, also after it failed */
+int photo3d_written(void);
+
 /** Ends the photo, finished or not, and frees its memory */
 void photo3d_stop(void);
 

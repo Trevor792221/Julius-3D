@@ -114,6 +114,19 @@ add_executable(zoomtest
     ${EDITOR_FILES}
 )
 
+# with the PNG library of the Android and Windows builds, whatever this build uses
+set(TRIMMED_PNG_FILES "")
+foreach(f ${PNG_FILES} ${ZLIB_FILES})
+    list(APPEND TRIMMED_PNG_FILES ${PROJECT_SOURCE_DIR}/${f})
+endforeach(f)
+set_source_files_properties(${TRIMMED_PNG_FILES} PROPERTIES COMPILE_FLAGS -w)
+add_executable(pngtest
+    png/png_test.c
+    ${PROJECT_SOURCE_DIR}/src/graphics/png_file.c
+    ${TRIMMED_PNG_FILES}
+)
+target_include_directories(pngtest BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/ext/png)
+
 add_executable(render3dtest
     render3d/render3d_test.c
     stub/image.c
@@ -278,6 +291,7 @@ add_test(NAME trainer COMMAND trainertest)
 
 # Map zoom
 add_test(NAME zoom COMMAND zoomtest)
+add_test(NAME png COMMAND pngtest)
 
 # 3D view
 add_test(NAME render3d COMMAND render3dtest)

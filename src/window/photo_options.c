@@ -93,6 +93,7 @@ static struct {
     stage stage;
     char filename[FILE_NAME_MAX];
     int width, height;
+    const char *problem; // why the last picture failed
     FILE *fp;
     png_file *png;
 } data;
@@ -145,11 +146,14 @@ static void start_photo(int photo)
     photo3d_request request;
     describe(photo, &request);
     photo3d_size(&request, &data.width, &data.height);
+    data.problem = "The picture's file could not be made";
     data.fp = gallery_create(data.filename);
     if (data.fp) {
+        data.problem = "The picture's file could not be started";
         data.png = png_file_begin(data.fp, data.width, data.height, request.map_only && request.transparent);
     }
     if (data.png) {
+        data.problem = "There is not enough free memory for this picture";
         widget_city_3d_prepare_photo();
         if (photo3d_start(&request, write_rows, 0)) {
             data.stage = TAKING;
@@ -158,18 +162,23 @@ static void start_photo(int photo)
         widget_city_3d_finish_photo();
     }
     close_files(0);
-    log_error("Unable to start screenshot", data.filename, 0);
+    log_error(data.problem, data.filename, 0);
     data.stage = FAILED;
 }
 
 static void end_photo(int complete)
 {
+    static char stopped[80];
+    snprintf(stopped, sizeof(stopped), "Writing stopped at %d%%: is the storage full?", photo3d_written());
     int ok = close_files(complete);
+    data.problem = complete ? "The finished picture could not be added to the gallery" : stopped;
     widget_city_3d_finish_photo();
     data.stage = ok ? SAVED : FAILED;
     if (ok) {
         log_info("Saved screenshot:", data.filename, 0);
         sound_effect_play(SOUND_EFFECT_ICON);
+    } else {
+        log_error(data.problem, data.filename, 0);
     }
     window_invalidate();
 }
@@ -266,7 +275,7 @@ static void draw_foreground(void)
             break;
         case FAILED:
             draw_line("The picture could not be saved", PANEL_Y + 104, FONT_NORMAL_BLACK);
-            draw_line("Is there enough free space on the device?", PANEL_Y + 132, FONT_NORMAL_BLACK);
+            draw_line(data.problem, PANEL_Y + 132, FONT_NORMAL_BLACK);
             draw_button(&single_button[0], "OK", data.focus_button_id == 1);
             break;
     }
