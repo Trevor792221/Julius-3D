@@ -87,8 +87,7 @@ static struct {
     int force_rebuild;
     mesh scratch;
     mesh model;
-    int border_width;
-    int border_height;
+    unsigned int border_hash;
     int use_art;      // the player's choice: game art or plain models
     int art;          // game art is used now
     int orientation;  // 2D map orientation the art was drawn for
@@ -563,6 +562,10 @@ static void emit_surface(chunk *c, vec3 a, vec3 b, vec3 d, const color_t *colors
             out[k].light = art_light;
         } else {
             pattern_uv(p[k], n, 0, &out[k].u, &out[k].v);
+            if (pattern == PATTERN_SEA) {
+                out[k].u *= 0.5f;
+                out[k].v *= 0.5f;
+            }
             out[k].light = 1;
         }
     }
@@ -744,14 +747,21 @@ static int water_has_land_near(int x, int y)
     return 0;
 }
 
+/** Whether a tile of water has a bank: next to land, without a building of the harbour on it */
+static int is_shore(int x, int y)
+{
+    int grid_offset = offset_of(x, y);
+    return map_terrain_is(grid_offset, TERRAIN_WATER) && !map_terrain_is(grid_offset, TERRAIN_BUILDING) &&
+        water_has_land_near(x, y);
+}
+
 static color_t terrain_color(int x, int y, int grid_offset)
 {
     int terrain = map_terrain_get(grid_offset);
     unsigned int seed = tile_hash(x, y);
     color_t c;
     if (terrain & TERRAIN_WATER) {
-        c = water_has_land_near(x, y) ? 0x4f88b4 : 0x3a6f9e;
-        return color_vary(c, seed, 0.03f);
+        return model_water_color(scene.climate);
     }
     if (terrain & TERRAIN_ROAD) {
         if (map_property_is_plaza_or_earthquake(grid_offset)) {
@@ -794,7 +804,7 @@ static color_t terrain_color(int x, int y, int grid_offset)
 static color_t skirt_color(int x, int y, int grid_offset)
 {
     if (map_terrain_is(grid_offset, TERRAIN_WATER)) {
-        return 0x4f88b4;
+        return color_scale(model_water_color(scene.climate), 0.8f);
     }
     (void) x;
     (void) y;
@@ -815,7 +825,7 @@ static int terrain_pattern(int grid_offset)
 {
     int terrain = map_terrain_get(grid_offset);
     if (terrain & TERRAIN_WATER) {
-        return PATTERN_WATER;
+        return PATTERN_SEA;
     }
     if (terrain & TERRAIN_ROAD) {
         return map_property_is_plaza_or_earthquake(grid_offset) ? PATTERN_PAVING :
@@ -884,6 +894,60 @@ static int ground_in_model(int grid_offset)
     return 1;
 }
 
+static shore_tile shore_at(int x, int y)
+{
+    static const int DX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, DY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+    shore_tile s;
+    memset(&s, 0, sizeof(s));
+    for (int i = 0; i < 8; i++) {
+        int nx = x + DX[i], ny = y + DY[i];
+        if (inside(nx, ny)) {
+            if (!map_terrain_is(offset_of(nx, ny), TERRAIN_WATER)) {
+                s.land |= 1 << i;
+            } else if (!(i & 1) && map_terrain_is(offset_of(nx, ny), TERRAIN_BUILDING)) {
+                s.ends |= 1 << (i / 2);
+            }
+        } else if (!(i & 1)) {
+            s.ends |= 1 << (i / 2);
+        }
+    }
+    int image = map_image_at(offset_of(x, y));
+    int walled = image - image_group(GROUP_TERRAIN_WATER_SHORE);
+    s.picture = walled >= 8 && walled < 20 ? MODEL_QUAY + walled : image - image_group(GROUP_TERRAIN_WATER);
+    s.climate = scene.climate;
+    s.x = (float) x;
+    s.z = (float) y;
+    s.depth = WATER_DEPTH;
+    s.ground_pattern = scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS;
+    s.ground = grass_color();
+    return s;
+}
+
+/** Water with a bank: grass from the game's own pictures down to the stones and the sand */
+static void add_shore(chunk *c, int x, int y)
+{
+    shore_tile s = shore_at(x, y);
+    mesh *m = &scene.scratch;
+    mesh_clear(m);
+    model_shore(m, &s);
+    art_projection art;
+    int grass = image_group(GROUP_TERRAIN_GRASS_1) + (map_random_get(offset_of(x, y)) & 7);
+    int has_art = scene.art && artmap_setup(&art, grass, x, y, 1, 0);
+    art.vertical = 0;
+    float base = tile_at(x, y)->corner[0];
+    for (int i = 0; i + 2 < m->count; i += 3) {
+        vec3 p[3];
+        color_t colors[3];
+        for (int k = 0; k < 3; k++) {
+            p[k] = v3(x + m->v[i + k].x, base + m->v[i + k].y, y + m->v[i + k].z);
+            colors[k] = m->v[i + k].color & 0xffffff;
+        }
+        int pattern = (int) (m->v[i].color >> 24) - 1;
+        int is_ground = pattern == s.ground_pattern && colors[0] == s.ground;
+        emit_surface(c, p[0], p[1], p[2], colors, is_ground && has_art ? &art : 0, pattern);
+    }
+}
+
 static void add_terrain_tile(chunk *c, int x, int y)
 {
     int grid_offset = offset_of(x, y);
@@ -900,6 +964,7 @@ static void add_terrain_tile(chunk *c, int x, int y)
     int has_art = 0;
     int house = map_terrain_is(grid_offset, TERRAIN_BUILDING) && is_house_tile(grid_offset);
     color_t tint = overlay_tile_color(grid_offset);
+    int shore = !tint && is_shore(x, y);
     if (tint) {
         // overlay colours (water coverage, desirability...): plain and even, like the 2D tiles
         color = tint;
@@ -907,7 +972,7 @@ static void add_terrain_tile(chunk *c, int x, int y)
             corner[i] = tint;
         }
         pattern = PATTERN_SAND;
-    } else if (scene.art && (house || !map_terrain_is(grid_offset, TERRAIN_BUILDING))) {
+    } else if (scene.art && !map_terrain_is(grid_offset, TERRAIN_WATER) && (house || !map_terrain_is(grid_offset, TERRAIN_BUILDING))) {
         if (!ART_ON_MODELS && (house || map_terrain_is(grid_offset, TERRAIN_TREE | TERRAIN_ROCK |
             TERRAIN_SHRUB | TERRAIN_GARDEN))) {
             // the picture of a tree or a rock laid flat would smudge the ground under its 3D
@@ -941,6 +1006,8 @@ static void add_terrain_tile(chunk *c, int x, int y)
     // counter-clockwise seen from above: p0, p3, p2, p1
     if (own_ground) {
         // nothing: the building's model has the ground with its pit
+    } else if (shore) {
+        add_shore(c, x, y);
     } else if (t->corner[0] == t->corner[2]) {
         const color_t first[3] = { corner[0], corner[3], corner[2] }, second[3] = { corner[0], corner[2], corner[1] };
         emit_surface(c, p0, p3, p2, first, top_art, pattern);
@@ -972,6 +1039,11 @@ static void add_terrain_tile(chunk *c, int x, int y)
             tile_info *n = tile_at(nx, ny);
             la = n->corner[NEIGHBOUR_A[side]];
             lb = n->corner[NEIGHBOUR_B[side]];
+            if (!tint && !map_terrain_is(grid_offset, TERRAIN_WATER) && is_shore(nx, ny)) {
+                // the bank begins at the height of the land
+                la += WATER_DEPTH;
+                lb += WATER_DEPTH;
+            }
         } else {
             la = lb = -0.3f;
         }
@@ -990,7 +1062,7 @@ static void add_terrain_tile(chunk *c, int x, int y)
         mesh_quad_out(m, v3(ax, la, az), v3(bx, lb, bz), v3(bx, hb, bz), v3(ax, ha, az), inside_point,
             skirt_color(x, y, grid_offset));
     }
-    int skirt_pattern = map_terrain_is(grid_offset, TERRAIN_WATER) ? PATTERN_WATER : PATTERN_ROCK;
+    int skirt_pattern = map_terrain_is(grid_offset, TERRAIN_WATER) ? PATTERN_SEA : PATTERN_ROCK;
     for (int i = 0; i + 2 < m->count; i += 3) {
         const color_t colors[3] = { m->v[i].color, m->v[i].color, m->v[i].color };
         emit_surface(c, v3(m->v[i].x, m->v[i].y, m->v[i].z), v3(m->v[i + 1].x, m->v[i + 1].y, m->v[i + 1].z),
@@ -1162,6 +1234,11 @@ static void add_tile_features(chunk *c, int x, int y)
     }
     // how the art may be fitted: 0 = do not use the art, else the allowed turns
     int fit = 0x1;
+    if (is_shore(x, y) && !overlay_tile_color(grid_offset)) {
+        shore_tile s = shore_at(x, y);
+        model_shore_growth(m, &s, seed);
+        fit = 0;
+    }
     if (map_is_bridge(grid_offset)) {
         bridge_shape shape = bridge_shape_at(x, y);
         model_bridge(m, &shape);
@@ -1844,6 +1921,82 @@ static int border_lines(float *lines, float size, float far)
     return count;
 }
 
+/** A tile at the edge of the map that is water without a bank to the outside: a side (north, east, south, west) and a place */
+static int edge_is_water(int side, int at)
+{
+    int x = side == 1 ? scene.width - 1 : (side == 3 ? 0 : at), y = side == 2 ? scene.height - 1 : (side == 0 ? 0 : at);
+    return map_terrain_is(offset_of(x, y), TERRAIN_WATER) != 0;
+}
+
+/** What the border depends on: the water at the edges of the map */
+static unsigned int compute_border_hash(void)
+{
+    unsigned int h = hash_combine((unsigned int) scene.width, (unsigned int) scene.height);
+    h = hash_combine(h, (unsigned int) (scene.climate * 2 + scene.art));
+    for (int side = 0; side < 4; side++) {
+        for (int i = 0; i < (side & 1 ? scene.height : scene.width); i++) {
+            h = hash_combine(h, (unsigned int) edge_is_water(side, i));
+        }
+    }
+    return h;
+}
+
+static void border_water(float x0, float z0, float x1, float z1)
+{
+    const float y = -WATER_DEPTH;
+    color_t c = model_water_color(scene.climate);
+    const color_t colors[3] = { c, c, c };
+    vec3 a = v3(x0, y, z0), b = v3(x1, y, z0), d = v3(x1, y, z1), e = v3(x0, y, z1);
+    emit_surface(&border_chunk, a, e, d, colors, 0, PATTERN_SEA);
+    emit_surface(&border_chunk, a, d, b, colors, 0, PATTERN_SEA);
+}
+
+/** The sea and the rivers go on where the map ends */
+static void build_border_water(void)
+{
+    enum { REACHES = 9 };
+    static const float REACH[REACHES] = { 0, 3, 8, 16, 30, 55, 100, 180, 300 };
+    const float w = (float) scene.width, h = (float) scene.height;
+    for (int side = 0; side < 4; side++) {
+        const int length = side & 1 ? scene.height : scene.width;
+        for (int from = 0, to; from < length; from = to) {
+            to = from + 1;
+            if (!edge_is_water(side, from)) {
+                continue;
+            }
+            while (to < length && to < from + 8 && edge_is_water(side, to)) {
+                to++;
+            }
+            for (int i = 0; i + 1 < REACHES; i++) {
+                float a = REACH[i], b = REACH[i + 1], p = (float) from, q = (float) to;
+                if (side == 0) {
+                    border_water(p, -b, q, -a);
+                } else if (side == 1) {
+                    border_water(w + a, p, w + b, q);
+                } else if (side == 2) {
+                    border_water(p, h + a, q, h + b);
+                } else {
+                    border_water(-b, p, -a, q);
+                }
+            }
+        }
+    }
+    // the corners, where both sides are water
+    for (int corner = 0; corner < 4; corner++) {
+        int east = corner & 1, south = corner >> 1;
+        if (!edge_is_water(south ? 2 : 0, east ? scene.width - 1 : 0)) {
+            continue;
+        }
+        for (int j = 0; j + 1 < REACHES; j++) {
+            for (int i = 0; i + 1 < REACHES; i++) {
+                float x0 = east ? w + REACH[i] : -REACH[i + 1], x1 = east ? w + REACH[i + 1] : -REACH[i];
+                float z0 = south ? h + REACH[j] : -REACH[j + 1], z1 = south ? h + REACH[j + 1] : -REACH[j];
+                border_water(x0, z0, x1, z1);
+            }
+        }
+    }
+}
+
 static void build_border(void)
 {
     clear_batches(&border_chunk);
@@ -1869,8 +2022,7 @@ static void build_border(void)
             emit_surface(&border_chunk, a, d, b, colors, 0, pattern);
         }
     }
-    scene.border_width = scene.width;
-    scene.border_height = scene.height;
+    build_border_water();
 }
 
 static void free_moving_parts(void);
@@ -1923,8 +2075,9 @@ void scene3d_update(void)
         shadows.valid = 0;
         scene.force_rebuild = 0;
     }
-    if (scene.border_width != scene.width || scene.border_height != scene.height || resized ||
-        !border_chunk.batch_count) {
+    unsigned int border_hash = compute_border_hash();
+    if (scene.border_hash != border_hash || resized || !border_chunk.batch_count) {
+        scene.border_hash = border_hash;
         build_border();
     }
     int any_dirty = 0;
@@ -2530,6 +2683,7 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
     }
     qsort(order, count, sizeof(chunk_order), compare_chunk_order);
     int phase = (int) (time_get_millis() / 60);
+    texture3d_move_water((unsigned int) time_get_millis());
     poses.frame++;
     r3d_set_shadow_map(shadows.valid ? shadows.map : 0, shadows.width, shadows.depth, (float) SHADOW_CELLS,
         shadows.tile_max);
@@ -2564,8 +2718,15 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
                 if (glow) {
                     r3d_set_emissive(glow);
                 }
+                int is_water = tb->key == (TEXTURE3D_PATTERN | PATTERN_WATER) || tb->key == (TEXTURE3D_PATTERN | PATTERN_SEA);
+                if (is_water) {
+                    r3d_set_reflection(1);
+                }
                 r3d_draw_textured(tb->v, tb->count, texture3d_get(tb->key), R3D_TEXTURE_FALLBACK, 0, 0, 0, 0,
                     tb->double_sided);
+                if (is_water) {
+                    r3d_set_reflection(0);
+                }
                 if (glow) {
                     r3d_set_emissive(0);
                 }
@@ -2580,7 +2741,9 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
     }
     for (int b = 0; b < border_chunk.batch_count && !(photo & SCENE3D_PHOTO_MAP_ONLY); b++) {
         const batch *tb = &border_chunk.batches[b];
+        r3d_set_reflection(tb->key == (TEXTURE3D_PATTERN | PATTERN_SEA));
         r3d_draw_textured(tb->v, tb->count, texture3d_get(tb->key), R3D_TEXTURE_FALLBACK, 0, 0, 0, 0, 0);
+        r3d_set_reflection(0);
     }
 }
 
@@ -2891,7 +3054,7 @@ void scene3d_free(void)
     }
     figure_cache.count = 0;
     scene.width = scene.height = 0;
-    scene.border_width = scene.border_height = 0;
+    scene.border_hash = 0;
     reset_fit_cache();
     free_batches(&preview_chunk);
     free(shadows.height);

@@ -76,8 +76,7 @@ static void placed(int size, float across, float foot, float *x, float *z)
     *z = (towards - side) / 2;
 }
 
-/** Broken boulder with a flat foot: faces of different slopes, taller on one side */
-static void crag(mesh *m, float x, float y, float z, float rx, float rz, float h, color_t color, unsigned int seed)
+void rock_crag(mesh *m, float x, float y, float z, float rx, float rz, float h, color_t color, unsigned int seed)
 {
     enum { SIDES = 7, RINGS = 3 };
     static const float WIDE[RINGS] = { 1, 0.9f, 0.56f }, TALL[RINGS] = { 0, 0.52f, 0.9f };
@@ -103,7 +102,7 @@ static void crag(mesh *m, float x, float y, float z, float rx, float rz, float h
     }
 }
 
-static float smooth_noise(float x, float z, unsigned int seed)
+float rock_noise(float x, float z, unsigned int seed)
 {
     int ix = (int) floorf(x), iz = (int) floorf(z);
     float fx = x - ix, fz = z - iz;
@@ -167,9 +166,9 @@ static void hill(mesh *m, int size, const mark *peak, int peaks, float height, f
                 }
             }
             up = up * 0.92f + sum * 0.08f;
-            float edge = fminf(fminf(x, size - x), fminf(z, size - z)) / (size * (0.1f + 0.16f * smooth_noise(x * 2.7f, z * 2.7f, seed + 41)));
+            float edge = fminf(fminf(x, size - x), fminf(z, size - z)) / (size * (0.1f + 0.16f * rock_noise(x * 2.7f, z * 2.7f, seed + 41)));
             edge = edge > 1 ? 1 : edge;
-            up *= 1 + 0.45f * (smooth_noise(x * 4.3f, z * 4.3f, seed) - 0.5f) + 0.2f * (smooth_noise(x * 9, z * 9, seed + 5) - 0.5f);
+            up *= 1 + 0.45f * (rock_noise(x * 4.3f, z * 4.3f, seed) - 0.5f) + 0.2f * (rock_noise(x * 9, z * 9, seed + 5) - 0.5f);
             ground.h[j][i] = rim ? 0.002f : 0.004f + up * edge;
             at[j][i] = v3(x, ground.h[j][i], z);
         }
@@ -194,17 +193,17 @@ static void hill(mesh *m, int size, const mark *peak, int peaks, float height, f
                     continue; // the ground of the map does
                 }
                 float mx = (a.x + b.x + c.x) / 3, mz = (a.z + b.z + c.z) / 3;
-                float rocky = (1 - n.y) * 0.75f + smooth_noise(mx * 3.1f, mz * 3.1f, seed + 9) * 0.8f;
+                float rocky = (1 - n.y) * 0.75f + rock_noise(mx * 3.1f, mz * 3.1f, seed + 9) * 0.8f;
                 int id = (j * cells + i) * 2 + t;
                 if (rocky > 1.3f - bare && up > 0.05f) {
                     mesh_tri(m, a, b, c, CRAG(color_scale(stone, 0.82f + 0.36f * rnd(seed, id + 900))));
                 } else {
                     float s = fminf(up / 0.35f, 1);
                     // streaked down the slope, darker where it is steep
-                    color_t own = color_scale(color_mix(low_flank, flank, s), (0.62f + 0.42f * n.y) * (0.84f + 0.32f * smooth_noise(mx * 7, mz * 7, seed + 21)));
+                    color_t own = color_scale(color_mix(low_flank, flank, s), (0.62f + 0.42f * n.y) * (0.84f + 0.32f * rock_noise(mx * 7, mz * 7, seed + 21)));
                     if (flank_pattern == PATTERN_GRASS && flank != low_flank && roundness > 1.9f) {
                         // moss and dry grass in turn
-                        own = color_mix(own, color_scale(0x3c6a1c, 0.5f + 0.5f * n.y), smooth_noise(mx * 5, mz * 5, seed + 31) > 0.5f ? 0.8f : 0.1f);
+                        own = color_mix(own, color_scale(0x3c6a1c, 0.5f + 0.5f * n.y), rock_noise(mx * 5, mz * 5, seed + 31) > 0.5f ? 0.8f : 0.1f);
                     }
                     mesh_tri_smooth(m, a, b, c, soft[ia], soft[ib], soft[ic], PATTERN_COLOR(flank_pattern, own));
                     if (flank_pattern == PATTERN_GRASS && id % 3 == 0) {
@@ -233,7 +232,7 @@ static void overgrown(mesh *m, int size, unsigned int seed)
         int old = mesh_set_detail(m, i % 3 == 2 || i & 1);
         if (i % 3 == 0) {
             r *= 0.9f + 0.25f * size;
-            crag(m, x, y - r * 0.5f, z, r, r, r * 1.5f, color_vary(PALE[i / 3 % 3], own, 0.08f), own);
+            rock_crag(m, x, y - r * 0.5f, z, r, r, r * 1.5f, color_vary(PALE[i / 3 % 3], own, 0.08f), own);
         } else if (i % 3 == 1) {
             plant_crown(m, CROWN_DOME, x, y - 0.03f, z, r * 1.4f, r * 1.4f, r * 1.2f + 0.03f, color_vary(MOSS[i / 3 & 3], own, 0.1f), own);
         } else {
@@ -289,7 +288,7 @@ void model_rock(mesh *out, int climate, int on_hill, int picture, unsigned int s
                 float a = i * 2.4f + rnd(seed, 20), d = size * 0.45f * sqrtf((i + 0.5f) / blocks), r = (0.12f + 0.12f * rnd(seed, 30 + i)) * (size == 1 ? 1 : 1.25f);
                 float x = fminf(fmaxf(size * 0.5f + d * cosf(a), 0.14f), size - 0.14f), z = fminf(fmaxf(size * 0.5f + d * sinf(a), 0.14f), size - 0.14f);
                 color_t c = rnd(seed, 80 + i) < 0.3f ? color_mix(HILL_STONE[climate], 0xe0d2c0, 0.5f) : (rnd(seed, 80 + i) > 0.75f ? color_scale(HILL_STONE[climate], 0.62f) : HILL_STONE[climate]);
-                crag(out, x, ground_height(x, z) - r * 0.8f, z, r * (0.9f + 0.4f * rnd(seed, 130 + i)), r, r * (1.3f + 0.4f * rnd(seed, 180 + i)), color_vary(c, seed + (unsigned int) i, 0.08f), seed + (unsigned int) i * 3);
+                rock_crag(out, x, ground_height(x, z) - r * 0.8f, z, r * (0.9f + 0.4f * rnd(seed, 130 + i)), r, r * (1.3f + 0.4f * rnd(seed, 180 + i)), color_vary(c, seed + (unsigned int) i, 0.08f), seed + (unsigned int) i * 3);
             }
         }
         if (climate != CLIMATE_CENTRAL && (!on_hill || picture & 1)) {
@@ -305,7 +304,7 @@ void model_rock(mesh *out, int climate, int on_hill, int picture, unsigned int s
             const mark *s = &STONES[picture][i];
             float x, z, r = s->half * ACROSS * 1.05f, h = (s->top - s->foot) * UPWARD * (0.95f + 0.15f * rnd(seed, i));
             placed(1, s->x, s->foot, &x, &z);
-            crag(out, x, -0.015f, z, r, r * 0.85f, h + 0.015f, color_vary(s->color, seed + (unsigned int) i, 0.05f), hash((unsigned int) (picture * 16 + i)));
+            rock_crag(out, x, -0.015f, z, r, r * 0.85f, h + 0.015f, color_vary(s->color, seed + (unsigned int) i, 0.05f), hash((unsigned int) (picture * 16 + i)));
         }
         int old = mesh_set_detail(out, 1);
         for (int i = 0; i < 5; i++) {
@@ -350,7 +349,7 @@ void model_rock(mesh *out, int climate, int on_hill, int picture, unsigned int s
             x = fminf(fmaxf(x, 0.1f), size - 0.1f);
             z = fminf(fmaxf(z, 0.1f), size - 0.1f);
             float r = wide * ACROSS;
-            crag(out, x, y - 0.35f * r, z, r * 1.1f, r * 1.1f, high * UPWARD + 0.35f * r, color_vary(b->color, own + (unsigned int) id, 0.09f), own + (unsigned int) id);
+            rock_crag(out, x, y - 0.35f * r, z, r * 1.1f, r * 1.1f, high * UPWARD + 0.35f * r, color_vary(b->color, own + (unsigned int) id, 0.09f), own + (unsigned int) id);
         }
     }
     if (climate == CLIMATE_NORTHERN) {

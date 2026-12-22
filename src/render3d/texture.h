@@ -46,6 +46,7 @@ typedef enum {
     PATTERN_BUSH,       // the same leaves with the dark inside of the bush between them (the same)
     PATTERN_BLADES,     // blades of grass and reeds growing from the ground, with gaps (the same)
     PATTERN_CRAG,       // broken rock: tilted faces, light edges and dark cracks (the same)
+    PATTERN_SEA,        // open water, over 4 x 4 tiles
     PATTERN_COUNT
 } texture3d_pattern;
 
@@ -78,6 +79,9 @@ texture3d_pattern texture3d_pattern_for(color_t color, int is_vertical, int is_r
 
 /** Fine grain for pictures seen from very near: 128 x 128 brightness values, 128 = unchanged */
 const unsigned char *texture3d_detail_map(void);
+
+/** Makes the pattern of water anew for this moment: its ripples go around every 12 seconds */
+void texture3d_move_water(unsigned int millis);
 
 /** Drops all game-art textures, e.g. when the climate changes. Generated ones are kept. */
 void texture3d_flush(void);

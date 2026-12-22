@@ -33,4 +33,10 @@ void plant_reeds(mesh *m, float x, float y, float z, float r, float h, int count
 void plant_rosette(mesh *m, float x, float y, float z, float r, float h, int count, float width, color_t leaf,
     color_t tip, unsigned int seed);
 
+/** Broken boulder with a flat foot: faces of different slopes, taller on one side */
+void rock_crag(mesh *m, float x, float y, float z, float rx, float rz, float h, color_t color, unsigned int seed);
+
+/** Even noise from 0 to 1 that changes over about one tile */
+float rock_noise(float x, float z, unsigned int seed);
+
 #endif // RENDER3D_MODELS_PLANTS_H

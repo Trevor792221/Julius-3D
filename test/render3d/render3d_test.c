@@ -30,7 +30,9 @@
 #include "render3d/view3d.h"
 #include "core/image.h"
 #include "map/image.h"
+#include "map/image_context.h"
 #include "map/terrain.h"
+#include "map/tiles.h"
 #include "map/property.h"
 #include "map/building_tiles.h"
 #include "map/tiles.h"
@@ -1548,7 +1550,7 @@ static void change_climate(void)
 
 /**
  * RENDER3D_NATURE=<letter>[:<first>:<count>:<columns>]: pictures of the land on cleared ground, a tile apart, compared
- * as nature.ppm, or the one in the middle seen from RENDER3D_LOOK_HOUSE. T trees, S scrub, R rocks, E rocks on hills
+ * as nature.ppm, or the one in the middle seen from RENDER3D_LOOK_HOUSE. T trees, S scrub, R rocks, E rocks on hills, W water
  */
 static void compare_nature(const char *dir, const char *what)
 {
@@ -1557,6 +1559,8 @@ static void compare_nature(const char *dir, const char *what)
         int group, count, columns, gap, terrain;
     } KINDS[] = {
         { 'T', GROUP_TERRAIN_TREE, 32, 8, 1, TERRAIN_TREE }, { 'S', GROUP_TERRAIN_SHRUB, 8, 4, 1, TERRAIN_SHRUB },
+        // W: a lake with an island, a bay, ponds and a stream (`first` = 1: with a wall along the shore)
+        { 'W', GROUP_TERRAIN_WATER, 0, 1, 1, TERRAIN_WATER },
         { 'R', GROUP_TERRAIN_ROCK, 14, 4, 1, TERRAIN_ROCK }, { 'E', GROUP_TERRAIN_ELEVATION_ROCK, 14, 4, 1, TERRAIN_ROCK },
     };
     const int kinds = (int) (sizeof(KINDS) / sizeof(KINDS[0]));
@@ -1576,6 +1580,14 @@ static void compare_nature(const char *dir, const char *what)
             right = 1;
             tall = 0;
         }
+    }
+    static const char *const LAKE[12] = {
+        "..............", ".~~~~~....~...", ".~~~~~~..~~~..", ".~~~~~~~..~...", ".~~..~~~~.....", ".~~..~~~~~~~~~",
+        ".~~~~~~~~~....", "..~~~~~~~..~~.", "...~~~~....~~.", "....~~..~..~..", ".~...~.....~~.", ".....~........"
+    };
+    if (what[0] == 'W') {
+        ACROSS = 14;
+        DOWN = 12;
     }
     int px = 1, py = 1, best = 1 << 30;
     for (int y = 1; y < map_grid_height() - DOWN - 1; y++) {
@@ -1605,6 +1617,22 @@ static void compare_nature(const char *dir, const char *what)
     }
     int x = px + 1, y = py + 1, row = 0, column = 0, mx = x, my = y;
     const int start = map_grid_offset(px, py);
+    for (int i = 0; i < ACROSS * DOWN && what[0] == 'W'; i++) {
+        if (LAKE[i / ACROSS][i % ACROSS] == '~') {
+            map_terrain_set(map_grid_offset(px + i % ACROSS, py + i / ACROSS), TERRAIN_WATER);
+        } else if (first && LAKE[i / ACROSS][i % ACROSS] == '.' && (i % ACROSS == 0 || i % ACROSS == 8 || i / ACROSS == 0)) {
+            map_terrain_set(map_grid_offset(px + i % ACROSS, py + i / ACROSS), TERRAIN_BUILDING);
+        }
+        mx = px + 5;
+        my = py + 4;
+    }
+    if (what[0] == 'W') {
+        map_image_context_reset_water();
+        map_tiles_update_region_water(px, py, px + ACROSS - 1, py + DOWN - 1);
+        for (int i = 0; i < ACROSS * DOWN; i++) {
+            map_terrain_remove(map_grid_offset(px + i % ACROSS, py + i / ACROSS), TERRAIN_BUILDING);
+        }
+    }
     for (int i = first; i < first + count; i++) {
         int image_id = image_group(KINDS[k].group) + i, size = (image_get(image_id)->width + 2) / 60;
         size = size < 1 ? 1 : size;

@@ -121,6 +121,29 @@ void model_figure_set_detail(int detailed);
 /** A key that is equal for figures that look the same in the given pose (for caching) */
 unsigned int model_figure_key(const figure *f, int pose);
 
+#define MODEL_QUAY 1000
+
+/** A tile of water with land around it */
+typedef struct {
+    int land;               // which of the 8 tiles around it are land, clockwise from the north (z - 1)
+    int ends;               // sides (north, east, south, west) where the bank stops at something else in the water
+    int climate;
+    int picture;            // number of its picture among those of the water, MODEL_QUAY or more for walled shores
+    float x, z;             // place on the map: the bank goes on evenly from tile to tile
+    float depth;            // of the water under the land
+    int ground_pattern;     // of the land behind the bank
+    color_t ground;
+} shore_tile;
+
+/** Bank and water of a tile, from (0, 0) to (1, 1) with the water at height 0 */
+void model_shore(mesh *m, const shore_tile *shore);
+
+/** Stones and plants on the bank */
+void model_shore_growth(mesh *m, const shore_tile *shore, unsigned int seed);
+
+/** The open water of a climate */
+color_t model_water_color(int climate);
+
 /** An overlay column standing at the origin: height 0-10, red for risks or blue for coverage */
 void model_overlay_column(mesh *out, int height, int is_risk);
 

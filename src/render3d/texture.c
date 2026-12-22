@@ -427,6 +427,7 @@ static float pattern_value(texture3d_pattern pattern, int x, int y)
             float strata = smooth_noise((float) x * 0.5f, (float) y * 2 + f * 16, 16, 71);
             return 0.7f + f * 0.45f + (strata - 0.5f) * 0.2f + (n - 0.5f) * 0.14f;
         }
+        case PATTERN_SEA: // see make_waves
         case PATTERN_WATER: {
             float wave = smooth_noise((float) x, (float) y * 3, 32, 21);
             float ripple = smooth_noise((float) x * 2, (float) y * 6, 16, 23);
@@ -575,32 +576,89 @@ static color_t pattern_level(float v)
     return (color_t) (k < 0 ? 0 : (k > 255 ? 255 : k));
 }
 
+#define SEA_SIZE 256
+
 static void make_patterns(void)
 {
     if (data.patterns_made) {
         return;
     }
     for (int p = 0; p < PATTERN_COUNT; p++) {
-        color_t *pixels = malloc(PATTERN_SIZE * PATTERN_SIZE * sizeof(color_t));
+        const int size = p == PATTERN_SEA ? SEA_SIZE : PATTERN_SIZE;
+        color_t *pixels = malloc(size * size * sizeof(color_t));
         if (!pixels) {
             continue;
         }
-        for (int y = 0; y < PATTERN_SIZE; y++) {
-            for (int x = 0; x < PATTERN_SIZE; x++) {
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
                 float v = pattern_value((texture3d_pattern) p, x, y);
                 float warm = pattern_warmth((texture3d_pattern) p, x, y);
-                pixels[y * PATTERN_SIZE + x] = pattern_alpha((texture3d_pattern) p, x, y) |
+                pixels[y * size + x] = pattern_alpha((texture3d_pattern) p, x, y) |
                     (pattern_level(v * (1 + warm * 0.05f)) << 16) |
                     (pattern_level(v) << 8) | pattern_level(v * (1 - warm * 0.2f));
             }
         }
         data.patterns[p].pixels = pixels;
-        data.patterns[p].width = PATTERN_SIZE;
-        data.patterns[p].height = PATTERN_SIZE;
+        data.patterns[p].width = size;
+        data.patterns[p].height = size;
         data.patterns[p].gaps = pattern_has_gaps((texture3d_pattern) p);
         data.patterns[p].tint = pattern_has_hues((texture3d_pattern) p) ? 2 : 1;
     }
     data.patterns_made = 1;
+}
+
+/** Waves over a square of the given size: they fit together at its sides and come back after a cycle */
+static void make_waves(color_t *pixels, int size, const signed char (*wave)[4], int waves, int millis, int cycle)
+{
+    enum { TURN = 256 };
+    static signed char wave_at[TURN]; // one period of a sine
+    static unsigned char level_at[256];
+    static int made;
+    if (!made) {
+        made = 1;
+        for (int i = 0; i < TURN; i++) {
+            wave_at[i] = (signed char) (sinf(i * 6.2831853f / TURN) * 120);
+        }
+        for (int i = 0; i < 256; i++) {
+            float h = (i - 128) / 100.0f;
+            // broad troughs and narrow bright crests
+            level_at[i] = (unsigned char) pattern_level(0.94f + 0.085f * h + (h > 0.4f ? (h - 0.4f) * 0.4f : 0));
+        }
+    }
+    for (int y = 0; y < size; y++) {
+        for (int x = 0; x < size; x++) {
+            int h = 0;
+            for (int w = 0; w < waves; w++) {
+                int at = (wave[w][0] * x + wave[w][1] * y) * (TURN / size) + millis * TURN / cycle * wave[w][2] + w * 77;
+                h += wave_at[at & (TURN - 1)] * wave[w][3];
+            }
+            h = h / 100 + 128;
+            unsigned int v = level_at[h < 0 ? 0 : (h > 255 ? 255 : h)];
+            pixels[y * size + x] = 0xff000000u | (v << 16) | (v << 8) | v;
+        }
+    }
+}
+
+void texture3d_move_water(unsigned int millis)
+{
+    enum { CYCLE = 12000, STEP = 60 };
+    // waves across the square in x and y, how often each passes in a cycle, and its height in percent
+    static const signed char BASIN[6][4] = {
+        { -2, 3, -4, 20 }, { 3, 5, 5, 20 }, { -4, 7, 6, 18 }, { 6, 8, -7, 14 }, { -9, 11, 9, 11 }, { 8, 15, 11, 8 }
+    };
+    static const signed char SEA[9][4] = {
+        { 3, 11, 3, 15 }, { -9, 12, -4, 15 }, { 15, 8, 5, 15 }, { -17, 13, 5, 13 }, { 19, 21, -6, 13 }, { -27, 7, 7, 12 },
+        { 5, 33, 8, 11 }, { 34, 23, 9, 9 }, { -36, 31, -11, 8 }
+    };
+    static int made = -1;
+    int now = (int) (millis % CYCLE) / STEP * STEP;
+    make_patterns();
+    if (now == made || !data.patterns[PATTERN_WATER].pixels || !data.patterns[PATTERN_SEA].pixels) {
+        return;
+    }
+    made = now;
+    make_waves((color_t *) data.patterns[PATTERN_WATER].pixels, PATTERN_SIZE, BASIN, 6, now, CYCLE);
+    make_waves((color_t *) data.patterns[PATTERN_SEA].pixels, SEA_SIZE, SEA, 9, now, CYCLE);
 }
 
 const unsigned char *texture3d_detail_map(void)

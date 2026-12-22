@@ -987,6 +987,22 @@ void r3d_draw_tinted(const r3d_vertex *vertices, int vertex_count, float dx, flo
     }
 }
 
+static int reflection;
+
+void r3d_set_reflection(int on)
+{
+    reflection = on;
+}
+
+/** Share of the sky in the colour of water at a point */
+static float sky_share(float x, float y, float z)
+{
+    float dx = x - r3d.eye.x, dy = r3d.eye.y - y, dz = z - r3d.eye.z;
+    float down = dy > 0 ? dy / sqrtf(dx * dx + dy * dy + dz * dz + 0.0001f) : 0;
+    float f = 1 - down;
+    return f * f * f * f * 0.62f;
+}
+
 void r3d_draw_textured(const r3d_tvertex *vertices, int vertex_count, const r3d_texture *texture,
     r3d_texture_mode mode, float dx, float dy, float dz, float yaw, int double_sided)
 {
@@ -1029,6 +1045,12 @@ void r3d_draw_textured(const r3d_tvertex *vertices, int vertex_count, const r3d_
             tri[k].v = v->v;
             tri[k].l = v->light;
             tri[k].f = fog_amount(&tri[k]);
+            if (reflection) {
+                float share = sky_share(v->x + dx, v->y + dy, v->z + dz);
+                tri[k].r += (r3d.fog.r - tri[k].r) * share;
+                tri[k].g += (r3d.fog.g - tri[k].g) * share;
+                tri[k].b += (r3d.fog.b - tri[k].b) * share;
+            }
             if (vertex_light) {
                 float lit = vertex_light[i + k] * (1.0f / 255.0f);
                 float lit_blue = lit + (1 - lit) * 0.125f;
