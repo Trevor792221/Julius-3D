@@ -92,7 +92,6 @@ static struct {
     int force_rebuild;
     mesh scratch;
     mesh model;
-    unsigned int border_hash;
     int use_art;      // the player's choice: game art or plain models
     int art;          // game art is used now
     int orientation;  // 2D map orientation the art was drawn for
@@ -2103,28 +2102,6 @@ static void reset_chunks(void)
 // the land around the map
 static chunk border_chunk;
 
-/** Lines across the border: from -far to 0, along the map, and on to size + far */
-static int border_lines(float *lines, float size, float far)
-{
-    const float step = 30;
-    int count = 0;
-    int outside = (int) ceilf(far / step);
-    for (int i = 0; i < outside; i++) {
-        lines[count++] = -far + i * far / outside;
-    }
-    int inside = (int) ceilf(size / step);
-    if (inside < 1) {
-        inside = 1;
-    }
-    for (int i = 0; i < inside; i++) {
-        lines[count++] = i * size / inside;
-    }
-    for (int i = 0; i <= outside; i++) {
-        lines[count++] = size + i * far / outside;
-    }
-    return count;
-}
-
 /** A tile at the edge of the map that is water without a bank to the outside: a side (north, east, south, west) and a place */
 static int edge_is_water(int side, int at)
 {
@@ -2132,93 +2109,42 @@ static int edge_is_water(int side, int at)
     return map_terrain_is(offset_of(x, y), TERRAIN_WATER) != 0;
 }
 
-/** What the border depends on: the water at the edges of the map */
-static unsigned int compute_border_hash(void)
+#define BORDER_FAR 300.0f // texel coordinates must stay below 32768 (64 texels a unit)
+#define BORDER_LINES 64
+#define BORDER_TUCK 0.05f // it reaches this far under the map, so no gap shows between the two
+#define BORDER_SINK 0.003f // and lies this much lower
+
+/**
+ * Lines from `from` to `to`, close together near the eye, so the fog and the light change smoothly across the ground.
+ * They are on the edges of tiles: the squares next to the map are shaded just like its tiles
+ */
+static int border_lines(float *lines, float from, float to, float eye)
 {
-    unsigned int h = hash_combine((unsigned int) scene.width, (unsigned int) scene.height);
-    h = hash_combine(h, (unsigned int) (scene.climate * 2 + scene.art));
-    for (int side = 0; side < 4; side++) {
-        for (int i = 0; i < (side & 1 ? scene.height : scene.width); i++) {
-            h = hash_combine(h, (unsigned int) edge_is_water(side, i));
+    enum { STEPS = 20 };
+    static const float STEP[STEPS] = { 1, 2, 3, 4, 5, 6, 7, 8, 10, 13, 17, 23, 32, 44, 62, 90, 130, 190, 290, 440 };
+    const float middle = floorf(eye);
+    int count = 0;
+    lines[count++] = from;
+    for (int i = -STEPS; i <= STEPS; i++) {
+        float at = i < 0 ? middle - STEP[-i - 1] : (i > 0 ? middle + STEP[i - 1] : middle);
+        if (at > from && at < to) {
+            lines[count++] = at;
         }
     }
-    return h;
+    lines[count++] = to;
+    return count;
 }
 
-static void border_water(float x0, float z0, float x1, float z1)
+/** Land or water outside the map, in squares */
+static void border_ground(float x0, float z0, float x1, float z1, vec3 eye, int water)
 {
-    const float y = -WATER_DEPTH;
-    color_t c = model_water_color(scene.climate);
-    const color_t colors[3] = { c, c, c };
-    vec3 a = v3(x0, y, z0), b = v3(x1, y, z0), d = v3(x1, y, z1), e = v3(x0, y, z1);
-    emit_surface(&border_chunk, a, e, d, colors, 0, PATTERN_SEA);
-    emit_surface(&border_chunk, a, d, b, colors, 0, PATTERN_SEA);
-}
-
-/** The sea and the rivers go on where the map ends */
-static void build_border_water(void)
-{
-    enum { REACHES = 9 };
-    static const float REACH[REACHES] = { 0, 3, 8, 16, 30, 55, 100, 180, 300 };
-    const float w = (float) scene.width, h = (float) scene.height;
-    for (int side = 0; side < 4; side++) {
-        const int length = side & 1 ? scene.height : scene.width;
-        for (int from = 0, to; from < length; from = to) {
-            to = from + 1;
-            if (!edge_is_water(side, from)) {
-                continue;
-            }
-            while (to < length && to < from + 8 && edge_is_water(side, to)) {
-                to++;
-            }
-            for (int i = 0; i + 1 < REACHES; i++) {
-                float a = REACH[i], b = REACH[i + 1], p = (float) from, q = (float) to;
-                if (side == 0) {
-                    border_water(p, -b, q, -a);
-                } else if (side == 1) {
-                    border_water(w + a, p, w + b, q);
-                } else if (side == 2) {
-                    border_water(p, h + a, q, h + b);
-                } else {
-                    border_water(-b, p, -a, q);
-                }
-            }
-        }
-    }
-    // the corners, where both sides are water
-    for (int corner = 0; corner < 4; corner++) {
-        int east = corner & 1, south = corner >> 1;
-        if (!edge_is_water(south ? 2 : 0, east ? scene.width - 1 : 0)) {
-            continue;
-        }
-        for (int j = 0; j + 1 < REACHES; j++) {
-            for (int i = 0; i + 1 < REACHES; i++) {
-                float x0 = east ? w + REACH[i] : -REACH[i + 1], x1 = east ? w + REACH[i + 1] : -REACH[i];
-                float z0 = south ? h + REACH[j] : -REACH[j + 1], z1 = south ? h + REACH[j + 1] : -REACH[j];
-                border_water(x0, z0, x1, z1);
-            }
-        }
-    }
-}
-
-static void build_border(void)
-{
-    clear_batches(&border_chunk);
-    float w = (float) scene.width, h = (float) scene.height;
-    // texel coordinates must stay below 32768 (64 texels a unit)
-    const float far = 300;
-    const float y = -0.3f;
-    color_t c = color_scale(grass_color(), 0.82f);
-    int pattern = scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS;
-    const color_t colors[3] = { c, c, c };
-    // small squares, so the fog and the light change smoothly across the ground
-    float xs[64], zs[64];
-    int nx = border_lines(xs, w, far), nz = border_lines(zs, h, far);
+    float xs[BORDER_LINES], zs[BORDER_LINES];
+    const float y = (water ? -WATER_DEPTH : 0) - BORDER_SINK;
+    const color_t c = water ? model_water_color(scene.climate) : color_scale(grass_color(), 0.82f), colors[3] = { c, c, c };
+    const int pattern = water ? PATTERN_SEA : (scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS);
+    int nx = border_lines(xs, x0, x1, eye.x), nz = border_lines(zs, z0, z1, eye.z);
     for (int j = 0; j + 1 < nz; j++) {
         for (int i = 0; i + 1 < nx; i++) {
-            if (xs[i] >= 0 && xs[i + 1] <= w && zs[j] >= 0 && zs[j + 1] <= h) {
-                continue;
-            }
             vec3 a = v3(xs[i], y, zs[j]), b = v3(xs[i + 1], y, zs[j]);
             vec3 d = v3(xs[i + 1], y, zs[j + 1]), e = v3(xs[i], y, zs[j + 1]);
             // counter-clockwise seen from above
@@ -2226,7 +2152,63 @@ static void build_border(void)
             emit_surface(&border_chunk, a, d, b, colors, 0, pattern);
         }
     }
-    build_border_water();
+}
+
+/** The bank between land and water: at `at` along a side, the water after it or before it */
+static void border_bank(int side, float at, int water_after, vec3 eye)
+{
+    float lines[BORDER_LINES];
+    const color_t c = color_scale(grass_color(), 0.55f), colors[3] = { c, c, c };
+    const float size = side == 1 ? (float) scene.width : (float) scene.height;
+    const int across = side & 1; // the outside lies to the east or west, not to the north or south
+    int n = side == 0 || side == 3 ? border_lines(lines, -BORDER_FAR, BORDER_TUCK, across ? eye.x : eye.z) :
+        border_lines(lines, size - BORDER_TUCK, size + BORDER_FAR, across ? eye.x : eye.z);
+    for (int i = 0; i + 1 < n; i++) {
+        float p = lines[i], q = lines[i + 1];
+        vec3 a = across ? v3(p, -BORDER_SINK, at) : v3(at, -BORDER_SINK, p), b = across ? v3(q, -BORDER_SINK, at) : v3(at, -BORDER_SINK, q);
+        vec3 d = b, e = a;
+        d.y = e.y = -WATER_DEPTH - BORDER_SINK;
+        if (across == water_after) {
+            emit_surface(&border_chunk, a, e, d, colors, 0, PATTERN_ROCK);
+            emit_surface(&border_chunk, a, d, b, colors, 0, PATTERN_ROCK);
+        } else {
+            emit_surface(&border_chunk, a, d, e, colors, 0, PATTERN_ROCK);
+            emit_surface(&border_chunk, a, b, d, colors, 0, PATTERN_ROCK);
+        }
+    }
+}
+
+/** The land around the map as seen from the eye; the sea and the rivers go on where the map ends */
+static void build_border(vec3 eye)
+{
+    clear_batches(&border_chunk);
+    const float w = (float) scene.width, h = (float) scene.height, far = BORDER_FAR, tuck = BORDER_TUCK;
+    for (int side = 0; side < 4; side++) {
+        const int length = side & 1 ? scene.height : scene.width;
+        for (int from = 0, to; from < length; from = to) {
+            const int water = edge_is_water(side, from);
+            for (to = from + 1; to < length && edge_is_water(side, to) == water; to++) {
+            }
+            const float p = (float) from, q = (float) to;
+            if (side == 0) {
+                border_ground(p, -far, q, tuck, eye, water);
+            } else if (side == 1) {
+                border_ground(w - tuck, p, w + far, q, eye, water);
+            } else if (side == 2) {
+                border_ground(p, h - tuck, q, h + far, eye, water);
+            } else {
+                border_ground(-far, p, tuck, q, eye, water);
+            }
+            if (to < length) {
+                border_bank(side, q, !water, eye);
+            }
+        }
+    }
+    for (int corner = 0; corner < 4; corner++) {
+        const int east = corner & 1, south = corner >> 1;
+        const float x0 = east ? w - tuck : -far, z0 = south ? h - tuck : -far;
+        border_ground(x0, z0, x0 + far + tuck, z0 + far + tuck, eye, edge_is_water(south ? 2 : 0, east ? scene.width - 1 : 0));
+    }
 }
 
 static void free_moving_parts(void);
@@ -2278,11 +2260,6 @@ void scene3d_update(void)
         reset_chunks();
         shadows.valid = 0;
         scene.force_rebuild = 0;
-    }
-    unsigned int border_hash = compute_border_hash();
-    if (scene.border_hash != border_hash || resized || !border_chunk.batch_count) {
-        scene.border_hash = border_hash;
-        build_border();
     }
     int any_dirty = 0;
     for (int cy = 0; cy < scene.chunks_y; cy++) {
@@ -3209,6 +3186,9 @@ void scene3d_draw(vec3 eye, float max_distance, int draw_figures)
         // walkers far away are too small to see
         draw_chunk_dynamic(cx, cy, draw_figures && !solo_building && order[i].distance < 70, phase, eye);
     }
+    if (!(photo & SCENE3D_PHOTO_MAP_ONLY)) {
+        build_border(eye);
+    }
     for (int b = 0; b < border_chunk.batch_count && !(photo & SCENE3D_PHOTO_MAP_ONLY); b++) {
         const batch *tb = &border_chunk.batches[b];
         r3d_set_reflection(tb->key == (TEXTURE3D_PATTERN | PATTERN_SEA));
@@ -3528,7 +3508,6 @@ void scene3d_free(void)
         free_figure(i);
     }
     scene.width = scene.height = 0;
-    scene.border_hash = 0;
     reset_fit_cache();
     free_batches(&preview_chunk);
     free(shadows.height);

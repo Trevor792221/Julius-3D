@@ -817,12 +817,11 @@ static inline void lerp_clip(const clip_vertex *a, const clip_vertex *b, float t
 
 #define NEAR_W 0.001f
 
+/** Which side of the near plane a corner is on: one plane only, or cuts through long edges end up in the wrong place */
 static inline float near_distance(const clip_vertex *v)
 {
-    // inside when z >= -w and w > NEAR_W
-    float d1 = v->z + v->w;
-    float d2 = v->w - NEAR_W;
-    return d1 < d2 ? d1 : d2;
+    // the plane lies before the eye, so every point beyond it has w above zero
+    return v->z + v->w;
 }
 
 /**

@@ -103,8 +103,8 @@ static color_t *get_zoom_buffer(int width, int height)
 // FOLLOW CAM
 
 #define FOLLOW_MIN_SCALE 200
-#define FOLLOW_BANNER_WIDTH 360
-#define FOLLOW_BANNER_HEIGHT 32
+#define FOLLOW_BANNER_MARGIN 12
+#define FOLLOW_BANNER_FONT FONT_NORMAL_GREEN // the font of the game's stone buttons
 
 static struct {
     int figure_id;
@@ -194,19 +194,40 @@ static void update_follow_camera(void)
     }
 }
 
-static void get_follow_banner_rect(int *x, int *y, int *width, int *height)
+typedef struct {
+    int x;
+    int y;
+    int width_blocks;
+    int height;
+    int text_width;
+    const uint8_t *prefix;
+    const uint8_t *suffix;
+} follow_banner;
+
+/** The banner is a stone button of the game, as wide as its text needs; shorter texts where the screen is narrow */
+static void get_follow_banner(const figure *f, follow_banner *banner)
 {
+    static const char *const TEXTS[][2] = {
+        { "Following: ", "  (tap here to stop)" }, { "Following: ", "  (tap to stop)" }, { "", "  (tap to stop)" }, { "", "" }
+    };
     int view_x, view_y, view_width, view_height;
     city_view_get_viewport(&view_x, &view_y, &view_width, &view_height);
-    *width = FOLLOW_BANNER_WIDTH;
-    *height = FOLLOW_BANNER_HEIGHT;
-    *x = view_x + (view_width - FOLLOW_BANNER_WIDTH) / 2;
-    *y = view_y + view_height - FOLLOW_BANNER_HEIGHT - 16;
-    int controls = widget_city_3d_bottom_controls_height();
-    if (controls) {
-        // stay clear of the 3D view's buttons
-        *y = view_y + view_height - controls - FOLLOW_BANNER_HEIGHT - 6;
+    for (int i = 0; i < 4; i++) {
+        banner->prefix = string_from_ascii(TEXTS[i][0]);
+        banner->suffix = string_from_ascii(TEXTS[i][1]);
+        banner->text_width = text_get_width(banner->prefix, FOLLOW_BANNER_FONT) +
+            lang_text_get_width(64, f->type, FONT_NORMAL_RED) + text_get_width(banner->suffix, FOLLOW_BANNER_FONT);
+        banner->width_blocks = (banner->text_width + 2 * FOLLOW_BANNER_MARGIN + BLOCK_SIZE - 1) / BLOCK_SIZE;
+        if (banner->width_blocks * BLOCK_SIZE <= view_width - 8) {
+            break;
+        }
     }
+    const image *stone = image_get(image_group(GROUP_PANEL_BUTTON));
+    banner->height = stone && stone->height > 0 ? stone->height : 24;
+    banner->x = view_x + (view_width - banner->width_blocks * BLOCK_SIZE) / 2;
+    // stay clear of the 3D view's buttons
+    int controls = widget_city_3d_bottom_controls_height();
+    banner->y = view_y + view_height - banner->height - (controls ? controls + 6 : 16);
 }
 
 static int is_follow_banner(int x, int y)
@@ -214,9 +235,10 @@ static int is_follow_banner(int x, int y)
     if (!follow.figure_id) {
         return 0;
     }
-    int bx, by, bw, bh;
-    get_follow_banner_rect(&bx, &by, &bw, &bh);
-    return x >= bx && x < bx + bw && y >= by && y < by + bh;
+    follow_banner banner;
+    get_follow_banner(figure_get(follow.figure_id), &banner);
+    return x >= banner.x && x < banner.x + banner.width_blocks * BLOCK_SIZE &&
+        y >= banner.y && y < banner.y + banner.height;
 }
 
 void widget_city_draw_follow_banner(void)
@@ -225,20 +247,17 @@ void widget_city_draw_follow_banner(void)
     if (!f) {
         return;
     }
-    int x, y, width, height;
-    get_follow_banner_rect(&x, &y, &width, &height);
-    graphics_fill_rect(x, y, width, height, COLOR_BLACK);
-    graphics_draw_rect(x, y, width, height, COLOR_FONT_YELLOW);
-    const uint8_t *prefix = string_from_ascii("Following: ");
-    const uint8_t *suffix = string_from_ascii("  (tap here to stop)");
-    int total_width = text_get_width(prefix, FONT_NORMAL_PLAIN) +
-        lang_text_get_width(64, f->type, FONT_NORMAL_PLAIN) +
-        text_get_width(suffix, FONT_NORMAL_PLAIN);
-    int text_x = x + (width - total_width) / 2;
-    int text_y = y + 10;
-    text_x += text_draw(prefix, text_x, text_y, FONT_NORMAL_PLAIN, COLOR_WHITE);
-    text_x += lang_text_draw_colored(64, f->type, text_x, text_y, FONT_NORMAL_PLAIN, COLOR_FONT_YELLOW);
-    text_draw(suffix, text_x, text_y, FONT_NORMAL_PLAIN, COLOR_FONT_LIGHT_GRAY);
+    follow_banner banner;
+    get_follow_banner(f, &banner);
+    const touch *t = touch_get_earliest();
+    int pressed = t->in_use && is_follow_banner(t->start_point.x, t->start_point.y) &&
+        is_follow_banner(t->current_point.x, t->current_point.y);
+    large_label_draw(banner.x, banner.y, banner.width_blocks, pressed);
+    int x = banner.x + (banner.width_blocks * BLOCK_SIZE - banner.text_width) / 2;
+    int y = banner.y + (banner.height - 12) / 2 + 1;
+    x += text_draw(banner.prefix, x, y, FOLLOW_BANNER_FONT, 0);
+    x += lang_text_draw(64, f->type, x, y, FONT_NORMAL_RED);
+    text_draw(banner.suffix, x, y, FOLLOW_BANNER_FONT, 0);
 }
 
 /**

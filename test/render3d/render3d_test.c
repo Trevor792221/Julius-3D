@@ -125,6 +125,30 @@ static void render(const char *dir, const char *name, const camera3d *camera, co
 }
 
 
+/** Someone at the edge of the map sees ground everywhere below the horizon, whichever way they look */
+static void check_map_edge(int map_width, int map_height)
+{
+    enum { W = 160, H = 200, PLACES = 8, DIRECTIONS = 12 };
+    static color_t pixels[W * H];
+    const float w = (float) map_width, h = (float) map_height;
+    const float at[PLACES][2] = { { 0.2f, h / 3 }, { w - 0.2f, h / 2 }, { w / 2, 0.2f }, { w / 3, h - 0.2f },
+        { 0.2f, 0.2f }, { w - 0.2f, h - 0.2f }, { w - 0.2f, 0.2f }, { 0.2f, h - 0.2f } };
+    int holes = 0;
+    for (int i = 0; i < PLACES * DIRECTIONS; i++) {
+        camera3d camera;
+        const float *place = at[i / DIRECTIONS];
+        camera3d_init(&camera, place[0], place[1], (float) (2 * M_PI * (i % DIRECTIONS) / DIRECTIONS + 0.1));
+        camera.mode = CAMERA3D_STREET;
+        camera.street_pitch = -0.3f;
+        view3d_render(pixels, W, 0, 0, W, H, &camera, 0);
+        const float *depth = r3d_depth_buffer();
+        for (int k = W * H / 2; k < W * H; k++) {
+            holes += depth[k] <= 0;
+        }
+    }
+    CHECK(!holes, "the land goes on at the edge of the map (%d holes)", holes);
+}
+
 #ifdef RENDER3D_ART
 /** Checks that the game's pictures became textures, and writes the generated patterns */
 static void check_art(const char *dir)
@@ -773,6 +797,9 @@ static void test_save(const char *file, const char *dir, int width, int height)
 #endif
     int triangles = scene3d_static_triangle_count();
     CHECK(triangles > map_width * map_height, "static scene has %d triangles", triangles);
+    if (!getenv("RENDER3D_LOOK") && !getenv("RENDER3D_COMPARE")) {
+        check_map_edge(map_width, map_height);
+    }
 
     // camera on the most built-up place: the average position of the buildings
     double sx = 0, sy = 0;
@@ -929,12 +956,16 @@ static void test_save(const char *file, const char *dir, int width, int height)
         dry_out();
         scene3d_invalidate();
         scene3d_update();
-        // one picture from <x>,<y>,<yaw in degrees>,<distance>,<pitch in degrees>: for looking at
+        // one picture from <x>,<y>,<yaw in degrees>,<distance, 0 to stand there>,<pitch in degrees>: for looking at
         float at[5] = { cx, cz, -135, 8, 35 };
         sscanf(getenv("RENDER3D_LOOK"), "%f,%f,%f,%f,%f", &at[0], &at[1], &at[2], &at[3], &at[4]);
         camera3d_init(&camera, at[0], at[1], at[2] * (float) M_PI / 180);
         camera.distance = at[3];
         camera.orbit_pitch = at[4] * (float) M_PI / 180;
+        if (at[3] <= 0) {
+            camera.mode = CAMERA3D_STREET;
+            camera.street_pitch = -camera.orbit_pitch;
+        }
         camera3d_clamp(&camera, map_width, map_height);
         snprintf(name, sizeof(name), "%s-look", stem);
         render(dir, name, &camera, pixels, width, height, &fraction);

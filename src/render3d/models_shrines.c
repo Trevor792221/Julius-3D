@@ -4,6 +4,8 @@
 #include "models_person.h"
 #include "models_sacred.h"
 
+#include <string.h>
+
 #define PI ((float) M_PI)
 #define MARBLED(c) PATTERN_COLOR(PATTERN_MARBLE, c)
 #define PALE(c) color_scale(c, 1.05f)
@@ -332,24 +334,57 @@ static void round_shrine(mesh *m, const look *l, unsigned int seed)
         ionic(m, 0, 0, y0, y1, 0.036f, stone);
         settle(m, first, PI / 2 - a, r * 1.06f * cosf(a), 0, zc + r * 1.06f * sinf(a));
     }
-    // the beam over the columns: straight in front, round behind, then the broad rim
+    // the beam over the columns: straight round the porch, then the broad rim round the back only
     mesh_box(m, -hw - 0.02f, y1, -0.05f, hw + 0.02f, y1 + 0.06f, 0.045f, SHADED(stone), stone);
-    mesh_box(m, -hw - 0.05f, y1 + 0.06f, zc, hw + 0.05f, ye, 0.075f, stone, PALE(stone));
-    const float RIM[] = { r - 0.02f, r + 0.075f, r + 0.075f, r + 0.11f, r + 0.125f, r + 0.11f, r + 0.02f, r }, LIFT[] = { y1, y1, y1 + 0.05f, y1 + 0.06f, y1 + 0.1f, y1 + 0.135f, y1 + 0.14f, y1 + 0.12f };
-    shape_lathe(m, 0, 0, zc, RIM, LIFT, 8, 28, PALE(stone), 0);
-    static const float BOWL[] = { 1.0f, 0.93f, 0.78f, 0.56f, 0.3f, 0.02f }, CROWN[] = { 0, 0.3f, 0.6f, 0.83f, 0.96f, 1.0f };
-    for (int i = 0; i < N; i++) {
-        // half a dome, lobe by lobe
-        float a0 = PI + PI * i / N, a1 = PI + PI * (i + 1) / N;
-        for (int k = 0; k < 5; k++) {
-            float r0 = (r + 0.01f) * BOWL[k], r1 = (r + 0.01f) * BOWL[k + 1], h0 = ye + 0.02f + (top - ye - 0.02f) * CROWN[k], h1 = ye + 0.02f + (top - ye - 0.02f) * CROWN[k + 1];
-            mesh_quad_out(m, v3(r0 * cosf(a0), h0, zc + r0 * sinf(a0)), v3(r0 * cosf(a1), h0, zc + r0 * sinf(a1)), v3(r1 * cosf(a1), h1, zc + r1 * sinf(a1)), v3(r1 * cosf(a0), h1, zc + r1 * sinf(a0)), v3(0, ye - 0.3f, zc), l->roof);
-            old = mesh_set_detail(m, 1);
-            decor_beam(m, v3(r0 * cosf(a0), h0 + 0.004f, zc + r0 * sinf(a0)), v3(r1 * cosf(a0), h1 + 0.004f, zc + r1 * sinf(a0)), 0.013f, color_scale(l->roof, i & 1 ? 1.12f : 0.85f));
-            mesh_set_detail(m, old);
-        }
+    for (int s = -1; s <= 1; s += 2) {
+        mesh_box(m, s > 0 ? hw - 0.09f : -hw - 0.02f, y1, zc, s > 0 ? hw + 0.02f : 0.09f - hw, y1 + 0.06f, -0.05f, SHADED(stone), stone);
     }
-    gable_roof(m, hw + 0.08f, zc - 0.02f, 0.09f, ye, top - ye, 0, l);
+    mesh_box(m, -hw - 0.05f, y1 + 0.06f, zc, hw + 0.05f, ye, 0.075f, stone, PALE(stone));
+    enum { RINGS = 8, ROWS = 6 };
+    const float RIM[RINGS] = { r - 0.02f, r + 0.075f, r + 0.075f, r + 0.11f, r + 0.125f, r + 0.11f, r + 0.02f, r - 0.02f }, LIFT[RINGS] = { y1, y1, y1 + 0.05f, y1 + 0.06f, y1 + 0.1f, y1 + 0.135f, y1 + 0.14f, y1 + 0.12f };
+    static const float BOWL[ROWS] = { 1.0f, 0.93f, 0.78f, 0.56f, 0.3f, 0.02f }, CROWN[ROWS] = { 0, 0.3f, 0.6f, 0.83f, 0.96f, 1.0f };
+    const float half = hw + 0.08f, rise = top - ye, rd = r + 0.01f;
+    vec3 last[ROWS];
+    for (int i = 0; i <= N; i++) {
+        // half a dome, lobe by lobe; next to the porch it takes on the slopes of the porch's roof
+        const float a = PI + PI * i / N, c = cosf(a), s = sinf(a), before = a - PI / N, c0 = cosf(before), s0 = sinf(before);
+        const float t = fminf(1, -s * 1.5f), round = t * t * (3 - 2 * t);
+        vec3 row[ROWS];
+        for (int k = 0; k < ROWS; k++) {
+            const float q = rd * BOWL[k], slope = ye + rise * (1 - q / half), dome = ye + 0.02f + (rise - 0.02f) * CROWN[k];
+            row[k] = v3(q * c, slope + (dome - slope) * round, zc + q * s);
+        }
+        if (i > 0) {
+            const vec3 middle = v3(0, ye - 0.3f, zc);
+            for (int k = 0; k + 1 < RINGS; k++) {
+                mesh_quad_out(m, v3(RIM[k] * c0, LIFT[k], zc + RIM[k] * s0), v3(RIM[k] * c, LIFT[k], zc + RIM[k] * s), v3(RIM[k + 1] * c, LIFT[k + 1], zc + RIM[k + 1] * s), v3(RIM[k + 1] * c0, LIFT[k + 1], zc + RIM[k + 1] * s0),
+                    v3((r + 0.05f) * (c + c0) / 2, y1 + 0.07f, zc + (r + 0.05f) * (s + s0) / 2), PALE(stone));
+            }
+            // the ceiling between the wall and the rim, and the foot of the tiles
+            mesh_quad_out(m, v3((cr - 0.02f) * c0, y1 + 0.004f, zc + (cr - 0.02f) * s0), v3((cr - 0.02f) * c, y1 + 0.004f, zc + (cr - 0.02f) * s), v3(r * c, y1 + 0.004f, zc + r * s), v3(r * c0, y1 + 0.004f, zc + r * s0), v3(0, top, zc), SHADED(stone));
+            mesh_quad_out(m, v3(last[0].x, y1 + 0.12f, last[0].z), v3(row[0].x, y1 + 0.12f, row[0].z), row[0], last[0], middle, l->roof);
+            for (int k = 0; k + 1 < ROWS; k++) {
+                mesh_quad_out(m, last[k], row[k], row[k + 1], last[k + 1], middle, l->roof);
+            }
+        }
+        old = mesh_set_detail(m, 1);
+        for (int k = 0; k + 1 < ROWS && i > 0 && i < N; k++) {
+            vec3 p = row[k], q = row[k + 1];
+            p.y += 0.004f, q.y += 0.004f;
+            decor_beam(m, p, q, 0.013f, color_scale(l->roof, i & 1 ? 1.12f : 0.85f));
+        }
+        mesh_set_detail(m, old);
+        memcpy(last, row, sizeof(last));
+    }
+    for (int s = -1; s <= 1; s += 2) {
+        for (int k = 1; k + 2 < RINGS; k++) {
+            // the ends of the rim
+            mesh_tri_out(m, v3(s * RIM[0], LIFT[0], zc), v3(s * RIM[k], LIFT[k], zc), v3(s * RIM[k + 1], LIFT[k + 1], zc), v3(s * r, y1, zc - 1), PALE(stone));
+        }
+        // the end of the porch's roof behind its eaves, where the dome is narrower
+        mesh_tri_out(m, v3(s * half, ye - 0.01f, zc), v3(s * (rd - 0.01f), ye - 0.01f, zc), v3(s * (rd - 0.01f), ye + rise * (1 - (rd - 0.01f) / half), zc), v3(s * rd, ye, 0), PALE(stone));
+    }
+    gable_roof(m, half, zc, 0.09f, ye, rise, 0, l);
     (void) seed;
 }
 

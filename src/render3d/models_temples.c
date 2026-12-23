@@ -139,13 +139,27 @@ static void temple(mesh *m, float zf, const look *l)
             mesh_quad_out(m, AT(o, eave - 0.03f, c0, s0), AT(o, eave - 0.03f, c1, s1), AT(o, up, c1, s1), AT(o, up, c0, s0),
                 v3(0, y1, zb), stone);
             mesh_quad_out(m, AT(o, up, c0, s0), AT(o, up, c1, s1), AT(k, up, c1, s1), AT(k, up, c0, s0), v3(0, 0, zb), edge);
-            const float q = k * 0.6f, mid = eave + (ridge - eave) * 0.66f;
-            mesh_quad_out(m, AT(k, up, c0, s0), AT(k, up, c1, s1), AT(q, mid, c1, s1), AT(q, mid, c0, s0), v3(0, 0, zb), l->roof);
-            mesh_tri_out(m, AT(q, mid, c0, s0), AT(q, mid, c1, s1), v3(0, ridge, zb), v3(0, 0, zb), l->roof);
+            // next to the gable roof the dome takes on its slopes, so the two meet without a gap
+            enum { ROWS = 6 };
+            static const float BOWL[ROWS] = { 1, 0.87f, 0.68f, 0.46f, 0.23f, 0 }, CROWN[ROWS] = { 0, 0.36f, 0.64f, 0.84f, 0.96f, 1 };
+            const float t0 = fminf(1, -s0 * 1.5f), t1 = fminf(1, -s1 * 1.5f), w0 = t0 * t0 * (3 - 2 * t0), w1 = t1 * t1 * (3 - 2 * t1);
+            float h0[ROWS], h1[ROWS];
+            for (int j = 0; j < ROWS; j++) {
+                const float slope = eave + (ridge - eave) * (1 - k * BOWL[j] / ex), dome = up + (ridge - up) * CROWN[j];
+                h0[j] = slope + (dome - slope) * w0;
+                h1[j] = slope + (dome - slope) * w1;
+            }
+            mesh_quad_out(m, AT(k, up, c0, s0), AT(k, up, c1, s1), AT(k, h1[0], c1, s1), AT(k, h0[0], c0, s0), v3(0, up, zb), l->roof);
+            for (int j = 0; j + 1 < ROWS; j++) {
+                const float q = k * BOWL[j], r = k * BOWL[j + 1];
+                mesh_quad_out(m, AT(q, h0[j], c0, s0), AT(q, h1[j], c1, s1), AT(r, h1[j + 1], c1, s1), AT(r, h0[j + 1], c0, s0), v3(0, 0, zb), l->roof);
+            }
 #undef AT
         }
         for (int s = -1; s <= 1; s += 2) {
-            // the rim ends where the gable roof begins
+            // the end of the gable roof beside the dome; the rim ends where it begins
+            const float k = hw - 0.06f;
+            mesh_tri_out(m, v3(s * ex, eave, zb), v3(s * k, eave, zb), v3(s * k, eave + (ridge - eave) * (1 - k / ex), zb), v3(0, eave, zb + 1), edge);
             float x0 = s < 0 ? -hw - 0.08f : hw + 0.03f, x1 = s < 0 ? -hw - 0.03f : hw + 0.08f;
             mesh_box(m, x0, eave - 0.03f, zb - 0.002f, x1, eave + 0.03f, zb + 0.12f, stone, edge);
         }
