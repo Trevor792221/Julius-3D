@@ -8,7 +8,6 @@
 #define PI_F 3.14159265f
 
 #define LEAVES(c) PATTERN_COLOR(PATTERN_LEAVES, c)
-#define BLADES(c) PATTERN_COLOR(PATTERN_BLADES, c)
 #define INNER(c) PATTERN_COLOR(PATTERN_BUSH, c)
 #define BARK(c) PATTERN_COLOR(PATTERN_WOOD, c)
 
@@ -321,22 +320,34 @@ void plant_crown(mesh *m, plant_crown_shape shape, float x, float y, float z, fl
     }
 }
 
+/** A blade of grass: pointed, bent over at its tip, darker at its foot */
+static void grass_blade(mesh *m, vec3 foot, float yaw, float wide, float high, float over, color_t low, color_t mid, color_t tip)
+{
+    vec3 side = v3(cosf(yaw) * wide, 0, sinf(yaw) * wide), out = v3(-sinf(yaw), 0, cosf(yaw));
+    vec3 bend = v3_add(v3_add(foot, v3_scale(out, over * 0.28f)), v3(0, high * 0.62f, 0)), end = v3_add(v3_add(foot, v3_scale(out, over)), v3(0, high, 0));
+    vec3 a = v3_sub(foot, side), b = v3_add(foot, side), c = v3_add(bend, v3_scale(side, 0.7f)), d = v3_sub(bend, v3_scale(side, 0.7f));
+    vec3 n = v3_normalize(v3(out.x * 0.5f, 1, out.z * 0.5f));
+    if (high < 0.17f) {
+        leaf_card(m, a, b, end, n, low, low, tip); // so small that its bend does not show
+        return;
+    }
+    leaf_card(m, a, b, c, n, low, low, mid);
+    leaf_card(m, a, c, d, n, low, mid, mid);
+    leaf_card(m, d, c, end, n, mid, mid, tip);
+}
+
 void plant_reeds(mesh *m, float x, float y, float z, float r, float h, int count, color_t color, unsigned int seed)
 {
-    for (int i = 0; i < count; i++) {
-        float a = 2 * PI_F * (i * 0.618f + 0.1f * rnd(seed, i)), d = r * sqrtf((i + 0.5f) / count) * 0.86f;
-        float w = 0.09f + 0.05f * rnd(seed, i + 20);
-        float yaw = i * 1.1f + rnd(seed, i + 40);
-        // the pattern counts from the foot of the model, its highest blades are three quarters of a tile
-        float top = h * (0.75f + 0.3f * rnd(seed, i + 60));
-        vec3 c = v3(x + cosf(a) * d, y, z + sinf(a) * d);
-        vec3 s = v3(cosf(yaw) * w, 0, sinf(yaw) * w), lean = v3(srnd(seed, i + 80) * 0.05f, top, srnd(seed, i + 90) * 0.05f);
-        vec3 p0 = v3_sub(c, s), p1 = v3_add(c, s), p2 = v3_add(v3_add(c, v3_scale(s, 0.8f)), lean), p3 = v3_add(v3_sub(c, v3_scale(s, 0.8f)), lean);
-        color_t low = BLADES(color_scale(color, 0.62f)), high = BLADES(color_scale(color, 1.1f + 0.25f * rnd(seed, i + 100)));
-        vec3 n = v3_normalize(v3(cosf(a) * 0.5f, 1, sinf(a) * 0.5f));
-        int old = i * 3 >= count ? mesh_set_detail(m, 1) : -1; // a third of them stay when far away
-        leaf_card(m, p0, p1, p2, n, low, low, high);
-        leaf_card(m, p0, p2, p3, n, low, high, high);
+    const int blades = count * 2 + (count < 4 ? 1 : 0);
+    for (int i = 0; i < blades; i++) {
+        float a = 2 * PI_F * (i * 0.618f + 0.1f * rnd(seed, i)), d = r * sqrtf((i + 0.5f) / blades) * 0.86f;
+        float high = h * (0.6f + 0.5f * rnd(seed, i + 60)), wide = 0.004f + 0.022f * h * (0.8f + 0.5f * rnd(seed, i + 20));
+        // they lean away from the middle of the tuft
+        float yaw = a - PI_F / 2 + srnd(seed, i + 40) * 0.8f, over = high * (0.16f + 0.5f * rnd(seed, i + 80));
+        float bright = 0.85f + 0.3f * rnd(seed, i + 100);
+        color_t own = PATTERN_COLOR(PATTERN_PLASTER, rnd(seed, i + 120) < 0.2f ? color_mix(color, 0xb8a860, 0.45f) : color);
+        int old = i * 2 >= blades ? mesh_set_detail(m, 1) : -1; // half of them stay when far away
+        grass_blade(m, v3(x + cosf(a) * d, y, z + sinf(a) * d), yaw, wide, high, over, color_scale(own, 0.55f * bright), color_scale(own, bright), color_scale(own, 1.3f * bright));
         if (old >= 0) {
             mesh_set_detail(m, old);
         }

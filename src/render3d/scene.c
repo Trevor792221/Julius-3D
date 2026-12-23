@@ -638,10 +638,6 @@ static void emit_surface(chunk *c, vec3 a, vec3 b, vec3 d, const color_t *colors
             out[k].light = art_light;
         } else {
             pattern_uv(p[k], n, 0, &out[k].u, &out[k].v);
-            if (pattern == PATTERN_SEA) {
-                out[k].u *= 0.5f;
-                out[k].v *= 0.5f;
-            }
             out[k].light = 1;
         }
     }
@@ -798,10 +794,16 @@ static int tile_art(int x, int y, float base, art_projection *art)
 static color_t grass_color(void)
 {
     switch (scene.climate) {
-        case CLIMATE_NORTHERN: return 0x648c48;
-        case CLIMATE_DESERT: return 0xc8b47c;
-        default: return 0x739c46;
+        case CLIMATE_NORTHERN: return 0x5f8440;
+        case CLIMATE_DESERT: return 0xc4b48a;
+        default: return 0x779040;
     }
+}
+
+/** What the open land is covered with */
+static int ground_pattern(void)
+{
+    return scene.climate == CLIMATE_DESERT ? PATTERN_DESERT : PATTERN_MEADOW;
 }
 
 static int is_house_tile(int grid_offset)
@@ -909,7 +911,7 @@ static int terrain_pattern(int grid_offset)
     }
     if (terrain & TERRAIN_BUILDING) {
         // houses stand in their own yards on the grass; other buildings on paving
-        return is_house_tile(grid_offset) ? (scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS) :
+        return is_house_tile(grid_offset) ? ground_pattern() :
             PATTERN_PAVING;
     }
     if (terrain & TERRAIN_ELEVATION) {
@@ -918,7 +920,7 @@ static int terrain_pattern(int grid_offset)
     if (terrain & (TERRAIN_ACCESS_RAMP | TERRAIN_RUBBLE)) {
         return PATTERN_SAND;
     }
-    return scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS;
+    return ground_pattern();
 }
 
 /** Colour at a tile corner: blended with the tiles around it that look alike, for smooth ground */
@@ -994,7 +996,7 @@ static shore_tile shore_at(int x, int y)
     s.x = (float) x;
     s.z = (float) y;
     s.depth = WATER_DEPTH;
-    s.ground_pattern = scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS;
+    s.ground_pattern = ground_pattern();
     s.ground = grass_color();
     return s;
 }
@@ -1043,7 +1045,7 @@ static cliff_tile cliff_at(int x, int y)
     c.climate = scene.climate;
     c.x = (float) x;
     c.z = (float) y;
-    c.ground_pattern = scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS;
+    c.ground_pattern = ground_pattern();
     c.ground = grass_color();
     return c;
 }
@@ -1075,7 +1077,7 @@ static road_kind road_at(int x, int y)
 static path_tile path_of(int x, int y)
 {
     static const int DX[4] = { 0, 1, 0, -1 }, DY[4] = { -1, 0, 1, 0 };
-    path_tile p = { x, y, 0, scene.climate, scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS, grass_color() };
+    path_tile p = { x, y, 0, scene.climate, ground_pattern(), grass_color() };
     for (int i = 0; i < 4; i++) {
         if (inside(x + DX[i], y + DY[i]) && map_terrain_is(offset_of(x + DX[i], y + DY[i]), TERRAIN_ROAD | TERRAIN_ACCESS_RAMP)) {
             p.towards |= 1 << i;
@@ -1103,7 +1105,7 @@ static void add_land(chunk *c, int x, int y)
     int grass = image_group(GROUP_TERRAIN_GRASS_1) + (map_random_get(offset_of(x, y)) & 7);
     int has_art = scene.art && artmap_setup(&art, grass, x, y, 1, 0);
     art.vertical = 0;
-    const int ground_pattern = scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS;
+    const int own_pattern = ground_pattern();
     const color_t ground = grass_color();
     float base = lowest_corner(tile_at(x, y));
     for (int i = 0; i + 2 < m->count; i += 3) {
@@ -1114,7 +1116,7 @@ static void add_land(chunk *c, int x, int y)
             colors[k] = m->v[i + k].color & 0xffffff;
         }
         int pattern = (int) (m->v[i].color >> 24) - 1;
-        int is_ground = pattern == ground_pattern && colors[0] == ground;
+        int is_ground = pattern == own_pattern && colors[0] == ground;
         emit_surface(c, p[0], p[1], p[2], colors, is_ground && has_art ? &art : 0, pattern);
     }
 }
@@ -2109,7 +2111,7 @@ static int edge_is_water(int side, int at)
     return map_terrain_is(offset_of(x, y), TERRAIN_WATER) != 0;
 }
 
-#define BORDER_FAR 300.0f // texel coordinates must stay below 32768 (64 texels a unit)
+#define BORDER_FAR 300.0f
 #define BORDER_LINES 64
 #define BORDER_TUCK 0.05f // it reaches this far under the map, so no gap shows between the two
 #define BORDER_SINK 0.003f // and lies this much lower
@@ -2141,7 +2143,7 @@ static void border_ground(float x0, float z0, float x1, float z1, vec3 eye, int 
     float xs[BORDER_LINES], zs[BORDER_LINES];
     const float y = (water ? -WATER_DEPTH : 0) - BORDER_SINK;
     const color_t c = water ? model_water_color(scene.climate) : color_scale(grass_color(), 0.82f), colors[3] = { c, c, c };
-    const int pattern = water ? PATTERN_SEA : (scene.climate == CLIMATE_DESERT ? PATTERN_SAND : PATTERN_GRASS);
+    const int pattern = water ? PATTERN_SEA : ground_pattern();
     int nx = border_lines(xs, x0, x1, eye.x), nz = border_lines(zs, z0, z1, eye.z);
     for (int j = 0; j + 1 < nz; j++) {
         for (int i = 0; i + 1 < nx; i++) {

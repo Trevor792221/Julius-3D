@@ -496,6 +496,18 @@ static inline int in_gap(const color_t *texels, int tw, int umask, int vmask, in
     return top * (256 - fv) + bottom * fv < (128u << 16);
 }
 
+/** How far to go to the smaller versions of a pattern for steps of `along` and `down` pixels (squared): 16 to a version */
+static inline int smaller_level(float along, float down)
+{
+    union {
+        float f;
+        int i;
+    } bits;
+    // between the short and the long side of a pixel's place on the ground: neither blurred nor full of noise
+    bits.f = (along > down ? along * along * down : down * down * along) + 1e-20f;
+    return (int) ((float) (bits.i - 0x3f800000) * (16.0f / 6 / (1 << 23)));
+}
+
 static void raster_triangle_textured(const screen_vertex *v0, const screen_vertex *v1, const screen_vertex *v2)
 {
     const r3d_texture *tex = current.texture;
@@ -592,6 +604,20 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
     int alpha_test = current.alpha_test;
     int drawn = 0;
     const unsigned char *detail = wrap ? 0 : detail_map;
+    const r3d_texture *cover = tex->cover;
+    // smaller versions of a pattern: from one to the next by scattered pixels, so that no line shows between them
+    static const unsigned char SCATTER[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+    enum { MOST_SMALLER = 12 };
+    const int smaller = tex->smaller < MOST_SMALLER ? tex->smaller : MOST_SMALLER - 1;
+    const int most_fine = tex->ripples ? 400 : 192;
+    const color_t *versions[MOST_SMALLER];
+    if (smaller) {
+        const color_t *version = texels;
+        for (int k = 0; k <= smaller; k++) {
+            versions[k] = version;
+            version += (tw >> k) * (th >> k);
+        }
+    }
 
     for (int y = y_start; y < y_end; y++) {
         float py = y + 0.5f;
@@ -646,7 +672,25 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
             float iw1 = iw0 + dzdx * n;
             float uw1 = uw + dudx * n, vw1 = vw + dvdx * n;
             float u1 = uw1 / iw1, v1 = vw1 / iw1;
-            int u = (int) (u0 * 65536.0f), v = (int) (v0 * 65536.0f);
+            int far_level = 0, fine = 0;
+            float back_u = 0, back_v = 0;
+            const unsigned char *scatter = 0;
+            if (smaller) {
+                float w = 1.0f / iw0, per_pixel = 1.0f / n;
+                float ax = (u1 - u0) * per_pixel, ay = (v1 - v0) * per_pixel;
+                float bx = (dudy - u0 * dzdy) * w, by = (dvdy - v0 * dzdy) * w;
+                far_level = smaller_level(ax * ax + ay * ay, bx * bx + by * by);
+                if (far_level > 0) {
+                    scatter = SCATTER[y & 3];
+                }
+                // it repeats: near 0 the coordinates fit
+                back_u = floorf(u0 / tw) * tw;
+                back_v = floorf(v0 / th) * th;
+                // seen from very near it shows itself once more, four times as fine
+                fine = far_level < -6 ? (-6 - far_level) * 10 : 0;
+                fine = fine > most_fine ? most_fine : fine;
+            }
+            int u = (int) ((u0 - back_u) * 65536.0f), v = (int) ((v0 - back_v) * 65536.0f);
             int du = (int) ((u1 - u0) * 65536.0f) / n;
             int dv = (int) ((v1 - v0) * 65536.0f) / n;
             // magnified textures (less than a texel a pixel): blend the four nearest texels
@@ -656,6 +700,9 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
             if (detail && smooth) {
                 int mag = (du < 0 ? -du : du) > (dv < 0 ? -dv : dv) ? (du < 0 ? -du : du) : (dv < 0 ? -dv : dv);
                 grain = mag <= 0x1000 ? 256 : (mag < 0x2000 ? (0x2000 - mag) >> 4 : 0);
+                if (cover) {
+                    grain = mag <= 0x3000 ? 256 : (mag < 0x7000 ? (0x7000 - mag) >> 6 : 0);
+                }
             }
             float sx1 = 0, sy1 = 0, sz1 = 0;
             if (shadows) {
@@ -715,10 +762,33 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
                     if (gaps && in_gap(texels, tw, umask, vmask, smooth, u, v)) {
                         goto next;
                     }
-                    if (hd) {
+                    if (scatter) {
+                        int k = (far_level + scatter[(xs + i) & 3]) >> 4;
+                        k = k > smaller ? smaller : k;
+                        texel = versions[k][(((v >> 16) & vmask) >> k) * (tw >> k) + (((u >> 16) & umask) >> k)];
+                    } else if (hd) {
                         texel = bilinear_texel(hd, hw, hh, 0, 0, 0, 0, u * hs, v * hs);
                     } else if (smooth) {
                         texel = bilinear_texel(texels, tw, th, umask, vmask, wrap, !wrap, u, v);
+                        if (fine) {
+                            // turned a quarter, so that the two do not line up
+                            unsigned int fu = (unsigned int) v * 4u + 0x350000u, fv = 0u - (unsigned int) u * 4u;
+                            color_t t = bilinear_texel(texels, tw, th, umask, vmask, 2, 0, (int) fu, (int) fv);
+                            int tr = (int) ((texel >> 16) & 0xff), tg = (int) ((texel >> 8) & 0xff), tb = (int) (texel & 0xff);
+                            if (tex->ripples) {
+                                const int calm = fine < 192 ? fine : 192;
+                                // small waves on the back of the large ones, which grow calmer
+                                tr += (((int) ((t >> 16) & 0xff) - 128) * fine - (tr - 128) * calm) >> 8;
+                                tg += (((int) ((t >> 8) & 0xff) - 128) * fine - (tg - 128) * calm) >> 8;
+                                tb += (((int) (t & 0xff) - 128) * fine - (tb - 128) * calm) >> 8;
+                            } else {
+                                int by = (int) ((t >> 8) & 0xff) - 128, k = 256 + ((by > 56 ? 56 : by) * fine >> 7);
+                                tr = tr * k >> 8;
+                                tg = tg * k >> 8;
+                                tb = tb * k >> 8;
+                            }
+                            texel = ((color_t) clamp_color(tr) << 16) | ((color_t) clamp_color(tg) << 8) | (color_t) clamp_color(tb);
+                        }
                     } else {
                         int tu = u >> 16, tv = v >> 16;
                         if (wrap) {
@@ -742,7 +812,11 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
                         cb = ((bb >> 8) * k2) >> 7;
                     } else if (texel & 0xff000000) {
                         int lk = ll >> 8; // 256 = unchanged
-                        if (grain) {
+                        if (grain && cover) {
+                            // blades of grass, that the small picture does not have: it is half as high as wide
+                            color_t t = bilinear_texel(cover->pixels, cover->width, cover->height, cover->width - 1, cover->height - 1, 2, 0, u * 4, v * 8);
+                            lk += (lk * (((int) ((t >> 8) & 0xff) - 128) * grain >> 8)) >> 7;
+                        } else if (grain) {
                             int dk = detail[((v >> 6) & 0x3f80) | ((u >> 13) & 0x7f)] - 128;
                             lk += (lk * ((dk * grain) >> 8)) >> 7;
                         }
@@ -1026,7 +1100,7 @@ void r3d_draw_textured(const r3d_tvertex *vertices, int vertex_count, const r3d_
     current.alpha_test = mode == R3D_TEXTURE_ALPHA_TEST;
     current.shadows = shadow.use && shadow.map && !rotate && model_scale == 1 && dx == 0 && dy == 0 && dz == 0;
     const mat4 *m = &r3d.view_projection;
-    const float scale = model_scale;
+    const float scale = model_scale, zoom = texture->zoom > 0 ? texture->zoom : 1;
     clip_vertex tri[3];
     for (int i = 0; i + 2 < vertex_count; i += 3) {
         for (int k = 0; k < 3; k++) {
@@ -1049,8 +1123,8 @@ void r3d_draw_textured(const r3d_tvertex *vertices, int vertex_count, const r3d_
             tri[k].r = (float) ((v->color >> 16) & 0xff);
             tri[k].g = (float) ((v->color >> 8) & 0xff);
             tri[k].b = (float) (v->color & 0xff);
-            tri[k].u = v->u;
-            tri[k].v = v->v;
+            tri[k].u = v->u * zoom;
+            tri[k].v = v->v * zoom;
             tri[k].l = v->light;
             tri[k].f = fog_amount(&tri[k]);
             if (reflection) {

@@ -166,6 +166,26 @@ static void check_art(const char *dir)
         }
     }
     CHECK(tried > 0 && made == tried, "map pictures became textures (%d of %d)", made, tried);
+    static const int PAINTED[] = { PATTERN_MEADOW, PATTERN_GRASS, PATTERN_DESERT, PATTERN_SEA };
+    int kept = 0;
+    for (int i = 0; i < 4; i++) {
+        const r3d_texture *t = texture3d_get(TEXTURE3D_PATTERN | PAINTED[i]);
+        const color_t *pixels = t ? t->pixels : 0;
+        int size = t ? t->width : 0, good = t && t->smaller > 0;
+        for (int k = 0; good && k <= t->smaller; k++, size /= 2) {
+            double sum[3] = { 0, 0, 0 };
+            for (int n = 0; n < size * size; n++, pixels++) {
+                for (int c = 0; c < 3; c++) {
+                    sum[c] += (*pixels >> (c * 8)) & 0xff;
+                }
+            }
+            for (int c = 0; c < 3; c++) {
+                good = good && fabs(sum[c] / (size * size) - 128) < 5;
+            }
+        }
+        kept += good;
+    }
+    CHECK(kept == 4, "grass, sand and water keep the colour of the land, near and far (%d of 4)", kept);
     printf("  textures use %d pixels, HD versions %d\n", texture3d_pixels_in_use(), texture3d_hd_pixels_in_use());
     if (!dir) {
         return;
@@ -181,12 +201,21 @@ static void check_art(const char *dir)
         for (int y = 0; t && y < size && y < t->height; y++) {
             for (int x = 0; x < size && x < t->width; x++) {
                 int level = (int) (t->pixels[y * t->width + x] & 0xff);
-                sheet[y * size * PATTERN_COUNT + p * size + x] = (color_t) (level * 0x10101);
+                sheet[y * size * PATTERN_COUNT + p * size + x] = t->tint == 2 ? t->pixels[y * t->width + x] & 0xffffff : (color_t) (level * 0x10101);
             }
         }
     }
     write_ppm(dir, "patterns", sheet, size * PATTERN_COUNT, size);
     free(sheet);
+    static const int WHOLE[] = { PATTERN_MEADOW, PATTERN_GRASS, PATTERN_DESERT, PATTERN_SEA };
+    for (int i = 0; i < 4; i++) {
+        const r3d_texture *t = texture3d_get(TEXTURE3D_PATTERN | WHOLE[i]);
+        char name[32];
+        snprintf(name, sizeof(name), "pattern-%d", WHOLE[i]);
+        if (t) {
+            write_ppm(dir, name, t->pixels, t->width, t->height);
+        }
+    }
 }
 #endif
 
@@ -197,6 +226,10 @@ static void dump_images(const char *dir)
     const char *list = getenv("RENDER3D_IMAGES");
     if (!list || !dir) {
         return;
+    }
+    if (getenv("RENDER3D_CLIMATE")) {
+        image_load_climate(atoi(getenv("RENDER3D_CLIMATE")), 0, 1); // 0 central, 1 northern, 2 desert
+        texture3d_flush();
     }
     char copy[256];
     snprintf(copy, sizeof(copy), "%s", list);
@@ -757,6 +790,18 @@ static void check_rubble(void)
     CHECK(!bad, "rubble stands on its tile (%d wrong, at most %d triangles)", bad, most / 3);
 }
 
+/** RENDER3D_CLIMATE=<0 to 2>: the city in another climate (central, north, desert) */
+static void change_climate(void)
+{
+    if (getenv("RENDER3D_CLIMATE")) {
+        for (int i = 0; i < 3 && (int) scenario_property_climate() != atoi(getenv("RENDER3D_CLIMATE")); i++) {
+            scenario_editor_cycle_climate();
+        }
+        image_load_climate(scenario_property_climate(), 0, 1);
+        scene3d_update();
+    }
+}
+
 static void test_save(const char *file, const char *dir, int width, int height)
 {
     time_set_millis(0);
@@ -954,6 +999,7 @@ static void test_save(const char *file, const char *dir, int width, int height)
         choose_grandeur();
         choose_goods();
         dry_out();
+        change_climate();
         scene3d_invalidate();
         scene3d_update();
         // one picture from <x>,<y>,<yaw in degrees>,<distance, 0 to stand there>,<pitch in degrees>: for looking at
@@ -1677,18 +1723,6 @@ static void compare_fires(const char *dir)
     }
 }
 
-/** RENDER3D_CLIMATE=<0 to 2>: the city in another climate (central, north, desert) */
-static void change_climate(void)
-{
-    if (getenv("RENDER3D_CLIMATE")) {
-        for (int i = 0; i < 3 && (int) scenario_property_climate() != atoi(getenv("RENDER3D_CLIMATE")); i++) {
-            scenario_editor_cycle_climate();
-        }
-        image_load_climate(scenario_property_climate(), 0, 1);
-        scene3d_update();
-    }
-}
-
 /**
  * RENDER3D_NATURE=<letter>[:<first>:<count>:<columns>]: pictures of the land on cleared ground, a tile apart, compared
  * as nature.ppm, or the one in the middle seen from RENDER3D_LOOK_HOUSE. T trees, S scrub, R rocks, E rocks on hills, W water, H hills, C cracks, M meadows, G grass
@@ -2291,7 +2325,8 @@ int main(int argc, char **argv)
     }
     texture3d_set_art_enabled(1);
     texture3d_set_hd_enabled(!getenv("RENDER3D_NO_HD")); // HD versions from near, unless asked not to
-    scene3d_set_use_art(1); // the game's pictures on the ground: the "Art" look
+    // the game's pictures on the ground: the "Art" look. RENDER3D_PLAIN=1: the generated patterns, as at first in the game
+    scene3d_set_use_art(!getenv("RENDER3D_PLAIN"));
     argc -= 1;
     argv += 1;
     int width = argc > 3 ? atoi(argv[3]) : 480;

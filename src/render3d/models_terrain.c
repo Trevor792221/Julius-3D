@@ -715,7 +715,7 @@ void model_grass(mesh *m, int climate, int picture, unsigned int seed)
     int old = mesh_set_detail(m, 1);
     for (int i = 0; i < (climate == 2 ? (seed % 5 == 0) : 3); i++) {
         const unsigned int own = seed + 100u * (unsigned int) i;
-        plant_reeds(m, 0.08f + 0.84f * rnd(own, 1), -0.01f, 0.08f + 0.84f * rnd(own, 2), 0.07f, 0.06f + 0.05f * rnd(own, 3), 2, color_vary(BLADE[climate], own, 0.12f), own);
+        plant_reeds(m, 0.08f + 0.84f * rnd(own, 1), -0.01f, 0.08f + 0.84f * rnd(own, 2), 0.06f, 0.08f + 0.06f * rnd(own, 3), 4, color_vary(BLADE[climate], own, 0.12f), own);
     }
     if (climate == 2) {
         pebbles(m, 5, 0.02f, 0xaaa088, seed);
@@ -741,7 +741,7 @@ void model_grass(mesh *m, int climate, int picture, unsigned int seed)
         if (p[2] == 1) {
             plant_rosette(m, x, -0.005f, z, 0.13f, 0.18f, 9, 0.018f, 0x3c7a3c, 0x7aa858, own);
         } else if (p[2] == 2) {
-            plant_reeds(m, x, -0.01f, z, 0.1f, 0.1f, 5, 0x3e7a2c, own);
+            plant_reeds(m, x, -0.01f, z, 0.1f, 0.13f, 8, 0x3e7a2c, own);
         } else if (p[2] == 3) {
             plant_crown(m, CROWN_DOME, x, -0.02f, z, 0.11f, 0.11f, 0.09f, 0x3c4e1a, own);
         } else if (p[2] == 4) {

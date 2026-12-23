@@ -21,16 +21,20 @@ typedef struct {
  * two sizes and multiply the vertex colour by their brightness (128 = unchanged): they add
  * detail (bricks, roof tiles, grass...) to a surface of any colour.
  */
-typedef struct {
+typedef struct r3d_texture {
     color_t *pixels;
     int width;
     int height;
     int tint;           // 0 = picture, 1 = brightness pattern, 2 = pattern that also shifts the hue
     int gaps;           // a pattern with gaps: not drawn where its alpha is under 128
+    float zoom;         // a finer pattern: this many pixels to a texel coordinate (0 = 1)
+    int ripples;        // it is water: its small copy seen from near is laid over it, not multiplied with it
+    int smaller;        // versions that follow in pixels, each half as large, for surfaces seen from far
     // HD versions of a picture (0 if not made): hd is hd_scale times as big, hd_half twice as big
     const color_t *hd;
     const color_t *hd_half;
     int hd_scale;
+    const struct r3d_texture *cover; // for a picture of open land: the pattern whose light and dark it gets seen from near
     int hd_wanted;   // set when the picture was drawn magnified enough for an HD version to show
 } r3d_texture;
 

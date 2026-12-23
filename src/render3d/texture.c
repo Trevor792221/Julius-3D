@@ -1,10 +1,12 @@
 #include "texture.h"
 
 #include "core/image.h"
+#include "core/image_group.h"
 #include "game/system.h"
 #include "graphics/graphics.h"
 #include "graphics/image.h"
 #include "render3d/remaster.h"
+#include "render3d/texture_ground.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -240,33 +242,9 @@ static float leaf_at(int x, int y, int small, float *light)
     return inside;
 }
 
-/** The blade that lies on top at a pixel of PATTERN_BLADES; the ground is at the bottom of the pattern */
-static float blade_at(int x, int y, float *light)
-{
-    enum { STEP = 4, STEPS = PATTERN_SIZE / STEP };
-    float up = (float) (PATTERN_SIZE - 1 - y), inside = -1;
-    *light = 0.8f;
-    for (int i = -3; i <= 3; i++) {
-        int c = (x / STEP + i + STEPS) % STEPS;
-        float tall = 26 + 60 * noise_at(c, 1, 311) * noise_at(c, 2, 311) + 10 * noise_at(c, 3, 311);
-        float t = up / tall;
-        if (t > 1) {
-            continue;
-        }
-        float lean = (noise_at(c, 4, 311) - 0.5f) * 16;
-        float middle = (x / STEP + i + noise_at(c, 5, 311)) * STEP + lean * t * t;
-        float d = 1.75f * (1 - t * t * 0.85f) - fabsf(x + 0.5f - middle);
-        if (d > inside) {
-            inside = d;
-            *light = 0.62f + 0.5f * t + 0.34f * (noise_at(c, 6, 311) - 0.5f);
-        }
-    }
-    return inside;
-}
-
 static int pattern_has_gaps(texture3d_pattern pattern)
 {
-    return pattern == PATTERN_LEAVES || pattern == PATTERN_BLADES;
+    return pattern == PATTERN_LEAVES;
 }
 
 /** Alpha of a pattern with gaps: 128 at the edges of the leaves, so that they stay smooth when magnified */
@@ -276,7 +254,7 @@ static color_t pattern_alpha(texture3d_pattern pattern, int x, int y)
     if (!pattern_has_gaps(pattern)) {
         return ALPHA_OPAQUE;
     }
-    float d = pattern == PATTERN_LEAVES ? leaf_at(x, y, 1, &light) * 2.4f : blade_at(x, y, &light);
+    float d = leaf_at(x, y, 1, &light) * 2.4f;
     int alpha = (int) (128 + d * 100);
     return (color_t) (alpha < 0 ? 0 : (alpha > 255 ? 255 : alpha)) << 24;
 }
@@ -416,18 +394,10 @@ static float pattern_value(texture3d_pattern pattern, int x, int y)
             }
             return v;
         }
-        case PATTERN_GRASS: {
-            // tufts: blades as short vertical streaks, clover patches, bare spots
-            float blade = noise_at(x, y / 3, 61);
-            float tuft = smooth_noise((float) x, (float) y, 8, 63);
-            float v = 0.84f + f * 0.22f + (blade - 0.5f) * 0.22f + (tuft - 0.5f) * 0.12f;
-            return v;
-        }
         case PATTERN_ROCK: {
             float strata = smooth_noise((float) x * 0.5f, (float) y * 2 + f * 16, 16, 71);
             return 0.7f + f * 0.45f + (strata - 0.5f) * 0.2f + (n - 0.5f) * 0.14f;
         }
-        case PATTERN_SEA: // see make_waves
         case PATTERN_WATER: {
             float wave = smooth_noise((float) x, (float) y * 3, 32, 21);
             float ripple = smooth_noise((float) x * 2, (float) y * 6, 16, 23);
@@ -549,11 +519,6 @@ static float pattern_value(texture3d_pattern pattern, int x, int y)
             d = d < 0 ? 0 : (d > 0.2f ? 1 : d * 5);
             return 0.42f + (light - 0.42f) * d + (n - 0.5f) * 0.08f;
         }
-        case PATTERN_BLADES: {
-            float light;
-            blade_at(x, y, &light);
-            return light + (n - 0.5f) * 0.06f;
-        }
         case PATTERN_CRAG:
             return crag_value(x, y) + (f - 0.5f) * 0.2f + (n - 0.5f) * 0.12f;
         default:
@@ -586,7 +551,50 @@ static color_t pattern_level(float v)
     return (color_t) (k < 0 ? 0 : (k > 255 ? 255 : k));
 }
 
-#define SEA_SIZE 256
+static int is_painted(texture3d_pattern p)
+{
+    return p == PATTERN_MEADOW || p == PATTERN_GRASS || p == PATTERN_DESERT || p == PATTERN_SEA;
+}
+
+/** The patterns that are painted as a whole (see texture_ground.h), each when it is first needed. Others are left alone */
+static void paint_pattern(texture3d_pattern pattern)
+{
+    if (data.patterns[pattern].pixels) {
+        return;
+    }
+    static const struct {
+        texture3d_pattern pattern;
+        int size, tiles;
+    } PAINTED[] = {
+        { PATTERN_MEADOW, 1024, 4 }, { PATTERN_GRASS, 512, 2 }, { PATTERN_DESERT, 512, 2 }, { PATTERN_SEA, WAVES_SIZE, 4 }
+    };
+    for (unsigned int i = 0; i < sizeof(PAINTED) / sizeof(PAINTED[0]); i++) {
+        const int size = PAINTED[i].size;
+        if (PAINTED[i].pattern != pattern) {
+            continue;
+        }
+        color_t *pixels = malloc((size_t) (size * size + ground_smaller_pixels(size)) * sizeof(color_t));
+        if (!pixels) {
+            return;
+        }
+        r3d_texture *t = &data.patterns[pattern];
+        if (pattern == PATTERN_SEA) {
+            ground_paint_waves(pixels, 0);
+        } else {
+            ground_paint(pixels, size, pattern == PATTERN_MEADOW ? GROUND_MEADOW : (pattern == PATTERN_GRASS ? GROUND_LAWN : GROUND_DESERT));
+        }
+        ground_make_smaller(pixels, size, pattern != PATTERN_SEA);
+        for (int s = size / 2; s >= 8; s /= 2) {
+            t->smaller++;
+        }
+        t->pixels = pixels;
+        t->width = t->height = size;
+        t->tint = 2;
+        t->ripples = pattern == PATTERN_SEA;
+        t->zoom = size / (PAINTED[i].tiles * TEXTURE3D_PATTERN_SCALE);
+        return;
+    }
+}
 
 static void make_patterns(void)
 {
@@ -594,7 +602,10 @@ static void make_patterns(void)
         return;
     }
     for (int p = 0; p < PATTERN_COUNT; p++) {
-        const int size = p == PATTERN_SEA ? SEA_SIZE : PATTERN_SIZE;
+        const int size = PATTERN_SIZE;
+        if (is_painted((texture3d_pattern) p)) {
+            continue;
+        }
         color_t *pixels = malloc(size * size * sizeof(color_t));
         if (!pixels) {
             continue;
@@ -651,24 +662,22 @@ static void make_waves(color_t *pixels, int size, const signed char (*wave)[4], 
 
 void texture3d_move_water(unsigned int millis)
 {
-    enum { CYCLE = 12000, STEP = 60 };
+    enum { CYCLE = 12000, SEA_CYCLE = 24000, STEP = 60 };
     // waves across the square in x and y, how often each passes in a cycle, and its height in percent
     static const signed char BASIN[6][4] = {
         { -2, 3, -4, 20 }, { 3, 5, 5, 20 }, { -4, 7, 6, 18 }, { 6, 8, -7, 14 }, { -9, 11, 9, 11 }, { 8, 15, 11, 8 }
     };
-    static const signed char SEA[9][4] = {
-        { 3, 11, 3, 15 }, { -9, 12, -4, 15 }, { 15, 8, 5, 15 }, { -17, 13, 5, 13 }, { 19, 21, -6, 13 }, { -27, 7, 7, 12 },
-        { 5, 33, 8, 11 }, { 34, 23, 9, 9 }, { -36, 31, -11, 8 }
-    };
     static int made = -1;
     int now = (int) (millis % CYCLE) / STEP * STEP;
     make_patterns();
+    paint_pattern(PATTERN_SEA);
     if (now == made || !data.patterns[PATTERN_WATER].pixels || !data.patterns[PATTERN_SEA].pixels) {
         return;
     }
     made = now;
     make_waves((color_t *) data.patterns[PATTERN_WATER].pixels, PATTERN_SIZE, BASIN, 6, now, CYCLE);
-    make_waves((color_t *) data.patterns[PATTERN_SEA].pixels, SEA_SIZE, SEA, 9, now, CYCLE);
+    ground_paint_waves(data.patterns[PATTERN_SEA].pixels, (float) (millis / STEP * STEP % SEA_CYCLE) / SEA_CYCLE);
+    ground_make_smaller(data.patterns[PATTERN_SEA].pixels, WAVES_SIZE, 0);
 }
 
 const unsigned char *texture3d_detail_map(void)
@@ -838,6 +847,14 @@ static entry *get_entry(int key)
         e->key = key;
         data.entries++;
         make_image_texture(e);
+        const int grass = key - image_group(GROUP_TERRAIN_GRASS_1), wild = key - image_group(GROUP_TERRAIN_GRASS_2);
+        if (!e->failed && ((grass >= 0 && grass < 58) || (wild >= 0 && wild < 8))) {
+            // sand is more red than green
+            const color_t c = e->info.average;
+            const texture3d_pattern cover = ((c >> 16) & 0xff) > ((c >> 8) & 0xff) ? PATTERN_DESERT : PATTERN_MEADOW;
+            paint_pattern(cover);
+            e->texture.cover = data.patterns[cover].pixels ? &data.patterns[cover] : 0;
+        }
     }
     return e->failed ? 0 : e;
 }
@@ -847,6 +864,9 @@ const r3d_texture *texture3d_get(int key)
     if (key & TEXTURE3D_PATTERN) {
         make_patterns();
         int p = key & 0xff;
+        if (p < PATTERN_COUNT) {
+            paint_pattern((texture3d_pattern) p);
+        }
         return p < PATTERN_COUNT && data.patterns[p].pixels ? &data.patterns[p] : 0;
     }
     entry *e = get_entry(key);
@@ -910,6 +930,7 @@ void texture3d_free(void)
     for (int p = 0; p < PATTERN_COUNT; p++) {
         free(data.patterns[p].pixels);
         data.patterns[p].pixels = 0;
+        data.patterns[p].smaller = 0;
     }
     data.patterns_made = 0;
 }
