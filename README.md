@@ -5,8 +5,21 @@ the open-source Caesar III engine, with a **[3D view of the city](#3d-view)** an
 mod menu** added. It builds for Android (APK), Windows and Linux. Like Julius, it still needs the
 original Caesar III game files.
 
-**[Download the latest stable version](../../releases/latest)** (branch `3d-stable`), or see
-[Getting the builds](#getting-the-builds) for the betas (branch `3d-beta`).
+## Download
+
+<p align="center">
+  <a href="../../releases/download/v1.8.0.43-3d-stable/julius-3d-stable-v1.8.0.43-android.apk"><img src=".github/buttons/stable-android.svg" width="236" alt="Download the stable version for Android"></a>
+  <a href="../../releases/download/v1.8.0.43-3d-stable/julius-3d-stable-v1.8.0.43-windows-64bit.zip"><img src=".github/buttons/stable-windows.svg" width="236" alt="Download the stable version for Windows"></a>
+  <a href="../../releases/download/v1.8.0.43-3d-stable/julius-3d-stable-v1.8.0.43-linux-x64"><img src=".github/buttons/stable-linux.svg" width="236" alt="Download the stable version for Linux"></a>
+</p>
+<p align="center">
+  <a href="../../releases/download/3d-beta-latest/julius-3d-beta-android.apk"><img src=".github/buttons/beta-android.svg" width="236" alt="Download the beta for Android"></a>
+  <a href="../../releases/download/3d-beta-latest/julius-3d-beta-windows-64bit.zip"><img src=".github/buttons/beta-windows.svg" width="236" alt="Download the beta for Windows"></a>
+  <a href="../../releases/download/3d-beta-latest/julius-3d-beta-linux-x64"><img src=".github/buttons/beta-linux.svg" width="236" alt="Download the beta for Linux"></a>
+</p>
+
+**Stable** changes only now and then. **Beta** is the newest work, always the latest build
+([what is new](../../releases)). See [Getting the builds](#getting-the-builds) for how to install them.
 
 ## Opening the trainer
 
@@ -184,6 +197,8 @@ menu still says "3d-beta" after the number.
 
 **"Julius 3D beta (latest build)"** (tag `3d-beta-latest`) always holds the files of the newest beta.
 They are replaced in place, so GitHub goes on showing the date it was first published.
+It has each file twice: with the version in its name, and without it (such as `julius-3d-beta-android.apk`),
+for the download buttons at the top of this page.
 **"Julius Trainer v2"** (tag `trainer-latest`) is the last version from before the 3D view and is no
 longer updated.
 

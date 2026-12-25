@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="236" height="64" viewBox="0 0 236 64" role="img" aria-label="Download for Windows, beta version">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a2f25"/><stop offset="1" stop-color="#5f1b16"/></linearGradient><clipPath id="c"><rect x="4" y="4" width="228" height="56"/></clipPath></defs>
+<rect width="236" height="64" rx="3" fill="#2f0b08"/>
+<path d="M1.500 62.5V1.500H234.5l-3 3H4.500V59.5z" fill="#c9786a"/>
+<rect x="4" y="4" width="228" height="56" fill="url(#g)"/>
+<g clip-path="url(#c)" fill="none" stroke="#d99a86" stroke-width=".8" opacity=".35"><path d="M129 16L147 17L156 13L170 17"/><path d="M60 45L73 51L87 48L99 53"/><path d="M231 11L249 16L263 12L286 17"/><path d="M188 53L203 59L222 59L241 57"/><path d="M212 42L228 46L241 54L261 50"/><path d="M38 50L51 49L66 41L82 38"/><path d="M42 22L51 25L73 20L88 14"/><path d="M43 16L56 19L72 24L96 27"/><path d="M19 39L29 30L41 28L59 26"/></g>
+<rect x="7.500" y="7.500" width="221" height="49" fill="none" stroke="#2f0b08" stroke-opacity=".45"/>
+<g transform="translate(17 11)" fill="#fbeed2"><path d="M5 9.5l14-2v12.5H5zM21.500 7.200L37 5v15H21.500zM5 22.500h14V35l-14-2zM21.500 22.500H37v15l-15.500-2.200z"/></g>
+<g font-family="Georgia, 'Times New Roman', 'DejaVu Serif', serif" font-weight="bold"><text x="72" y="33" font-size="25" fill="#fbeed2" textLength="112" lengthAdjust="spacingAndGlyphs">Windows</text><text x="72" y="50" font-size="13" fill="#f0cfae" textLength="84" lengthAdjust="spacingAndGlyphs">Beta version</text></g>
+<path d="M209 20h8v12h6l-10 11-10-11h6z" fill="#fbeed2"/>
+</svg>
