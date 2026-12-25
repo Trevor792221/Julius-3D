@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "game/system.h"
+
 typedef struct {
     float x, y, z, w; // clip space
     float r, g, b;    // colour 0..255
@@ -43,14 +45,79 @@ static struct {
     r3d_stats stats;
 } r3d;
 
-// texture of the triangles being drawn (none for plain coloured triangles)
-static struct {
-    const r3d_texture *texture;
+// how triangles are painted
+typedef struct {
+    const r3d_texture *texture; // none for plain coloured triangles
     int alpha_test;
     int shadows;
     unsigned int glass; // 1-255: flat triangles blended over what is drawn, leaving the depth alone
     color_t alpha;      // top byte of the pixels written: marks what gives its own light at night
-} current = { 0, 0, 0, 0, ALPHA_OPAQUE };
+} surface;
+
+static surface current = { 0, 0, 0, 0, ALPHA_OPAQUE };
+
+// one call to draw triangles
+typedef struct {
+    surface look;
+    const void *vertices; // r3d_tvertex with a texture, else r3d_vertex
+    int count;
+    const unsigned char *light; // for each vertex, or 0
+    float dx, dy, dz;
+    float cos_yaw, sin_yaw;
+    int rotate;
+    int double_sided;
+    float scale;
+    color_t tint;
+    int reflection;
+} draw_call;
+
+// a triangle on the screen, ready to be painted
+typedef struct {
+    screen_vertex v[3];
+    const surface *look;
+    int flat;
+    int shadows; // looks them up for its pixels
+} screen_triangle;
+
+/*
+ * Between r3d_share_start() and r3d_share_end() the work is shared by several threads: what is to be
+ * drawn is put down first. When there is enough of it, the threads turn pieces of it into triangles
+ * on the screen, and then each paint a strip of the picture, going through the triangles in the order
+ * they were drawn in: the picture is the same as when one thread does everything.
+ */
+#define PIECE_VERTICES 768
+#define MOST_PIECES 4096
+#define MOST_WAITING 600000     // vertices
+#define COPIES_SIZE (8 << 20)
+#define LEAST_STRIP_ROWS 12
+
+typedef struct {
+    screen_triangle *triangles;
+    int count;
+    int capacity;
+} triangle_list;
+
+typedef struct {
+    int call;
+    int from, to;
+    // where its triangles are, and the rows they are on
+    int thread, first, count;
+    int top, bottom;
+    int submitted;
+} call_piece;
+
+static struct {
+    int on;
+    draw_call calls[MOST_PIECES];
+    int num_calls;
+    call_piece pieces[MOST_PIECES];
+    int num_pieces;
+    int waiting;           // vertices
+    unsigned char *copies; // of vertices that do not stay where they are
+    size_t copied;
+    int strips;
+    triangle_list lists[SYSTEM_MAX_THREADS];
+} shared;
 
 static struct {
     const float *map;
@@ -72,6 +139,7 @@ static struct {
 
 void r3d_set_shadow_map(const float *map, int width, int height, float cells_per_unit, const float *tile_max)
 {
+    r3d_share_flush();
     shadow.map = map;
     shadow.tile_max = tile_max;
     shadow.width = width;
@@ -104,6 +172,7 @@ static const unsigned char *detail_map;
 
 void r3d_set_detail_map(const unsigned char *map)
 {
+    r3d_share_flush();
     detail_map = map;
 }
 
@@ -162,6 +231,7 @@ float r3d_shadow_at(float x, float y, float z, unsigned int shade)
 
 void r3d_begin(color_t *pixels, int stride, int x, int y, int width, int height)
 {
+    r3d_share_end();
     make_sharpen();
     r3d.pixels = pixels;
     r3d.stride = stride;
@@ -188,13 +258,22 @@ void r3d_begin(color_t *pixels, int stride, int x, int y, int width, int height)
 
 void r3d_free(void)
 {
+    r3d_share_end();
     free(r3d.depth);
     r3d.depth = 0;
     r3d.depth_size = 0;
+    free(shared.copies);
+    shared.copies = 0;
+    for (int i = 0; i < SYSTEM_MAX_THREADS; i++) {
+        free(shared.lists[i].triangles);
+        shared.lists[i].triangles = 0;
+        shared.lists[i].capacity = 0;
+    }
 }
 
 void r3d_set_camera(const mat4 *view, const mat4 *projection, vec3 eye)
 {
+    r3d_share_flush();
     r3d.view_projection = m4_mul(projection, view);
     r3d.eye = eye;
 }
@@ -206,11 +285,13 @@ void r3d_set_emissive(int kind)
 
 const float *r3d_depth_buffer(void)
 {
+    r3d_share_flush();
     return r3d.depth;
 }
 
 float r3d_depth_at(float u, float v)
 {
+    r3d_share_flush();
     if (!r3d.depth || r3d.width <= 0 || r3d.height <= 0 || u < 0 || v < 0 || u >= 1 || v >= 1) {
         return 0;
     }
@@ -221,6 +302,7 @@ float r3d_depth_at(float u, float v)
 
 void r3d_set_fog(color_t fog_color, float start, float end)
 {
+    r3d_share_flush();
     r3d.fog.r = (float) ((fog_color >> 16) & 0xff);
     r3d.fog.g = (float) ((fog_color >> 8) & 0xff);
     r3d.fog.b = (float) (fog_color & 0xff);
@@ -266,9 +348,11 @@ static inline int clamp_color(int value)
     return value < 0 ? 0 : (value > 255 ? 255 : value);
 }
 
-static void raster_triangle(const screen_vertex *v0, const screen_vertex *v1, const screen_vertex *v2, int flat)
+/** Paints the rows of a triangle from y_min up to y_max */
+static void raster_triangle(const surface *look, const screen_vertex *v0, const screen_vertex *v1, const screen_vertex *v2,
+    int flat, int y_min, int y_max)
 {
-    if (current.glass) {
+    if (look->glass) {
         flat = 1; // see-through triangles take the colour of their first corner
     }
     // sort by y
@@ -300,7 +384,7 @@ static void raster_triangle(const screen_vertex *v0, const screen_vertex *v1, co
     float drdx = 0, drdy = 0, dgdx = 0, dgdy = 0, dbdx = 0, dbdy = 0;
     color_t flat_color = 0;
     if (flat) {
-        flat_color = current.alpha | ((color_t) clamp_color((int) (a->r + 0.5f)) << 16) |
+        flat_color = look->alpha | ((color_t) clamp_color((int) (a->r + 0.5f)) << 16) |
             ((color_t) clamp_color((int) (a->g + 0.5f)) << 8) | (color_t) clamp_color((int) (a->b + 0.5f));
     } else {
         drdx = GRAD_X(a->r, b->r, c->r);
@@ -313,8 +397,6 @@ static void raster_triangle(const screen_vertex *v0, const screen_vertex *v1, co
 #undef GRAD_X
 #undef GRAD_Y
 
-    int y_min = r3d.y;
-    int y_max = r3d.y + r3d.height;
     int x_min = r3d.x;
     int x_max = r3d.x + r3d.width;
 
@@ -332,7 +414,6 @@ static void raster_triangle(const screen_vertex *v0, const screen_vertex *v1, co
     float inv_upper = upper_height > 1e-6f ? 1.0f / upper_height : 0;
     float inv_lower = lower_height > 1e-6f ? 1.0f / lower_height : 0;
 
-    int drawn = 0;
     for (int y = y_start; y < y_end; y++) {
         float py = y + 0.5f;
         float x_long = a->x + (c->x - a->x) * (py - a->y) * inv_total;
@@ -355,15 +436,14 @@ static void raster_triangle(const screen_vertex *v0, const screen_vertex *v1, co
         if (xs >= xe) {
             continue;
         }
-        drawn = 1;
         float fx = xs + 0.5f - a->x;
         float fy = py - a->y;
         float z = a->iw + dzdx * fx + dzdy * fy;
         float *depth = &r3d.depth[(y - r3d.y) * r3d.width + (xs - r3d.x)];
         color_t *pixel = &r3d.pixels[y * r3d.stride + xs];
         int count = xe - xs;
-        if (flat && current.glass) {
-            unsigned int w = current.glass;
+        if (flat && look->glass) {
+            unsigned int w = look->glass;
             for (int i = 0; i < count; i++) {
                 if (z > depth[i]) {
                     color_t p = pixel[i];
@@ -392,7 +472,7 @@ static void raster_triangle(const screen_vertex *v0, const screen_vertex *v1, co
             for (int i = 0; i < count; i++) {
                 if (z > depth[i]) {
                     depth[i] = z;
-                    pixel[i] = current.alpha |
+                    pixel[i] = look->alpha |
                         ((color_t) clamp_color(r >> 16) << 16) |
                         ((color_t) clamp_color(g >> 16) << 8) |
                         (color_t) clamp_color(bl >> 16);
@@ -403,9 +483,6 @@ static void raster_triangle(const screen_vertex *v0, const screen_vertex *v1, co
                 bl += db;
             }
         }
-    }
-    if (drawn) {
-        r3d.stats.triangles_drawn++;
     }
 }
 
@@ -508,9 +585,10 @@ static inline int smaller_level(float along, float down)
     return (int) ((float) (bits.i - 0x3f800000) * (16.0f / 6 / (1 << 23)));
 }
 
-static void raster_triangle_textured(const screen_vertex *v0, const screen_vertex *v1, const screen_vertex *v2)
+static void raster_triangle_textured(const surface *look, const screen_vertex *v0, const screen_vertex *v1,
+    const screen_vertex *v2, int shadows, int y_min, int y_max)
 {
-    const r3d_texture *tex = current.texture;
+    const r3d_texture *tex = look->texture;
     const screen_vertex *a = v0, *b = v1, *c = v2, *t;
     if (b->y < a->y) {
         t = a; a = b; b = t;
@@ -524,29 +602,6 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
     float total_height = c->y - a->y;
     if (total_height < 1e-6f) {
         return;
-    }
-    int shadows = current.shadows && (a->d > 0 || b->d > 0 || c->d > 0);
-    screen_vertex shaded[3];
-    if (shadows) {
-        float min_x = fminf(a->x, fminf(b->x, c->x)), max_x = fmaxf(a->x, fmaxf(b->x, c->x));
-        if (total_height < 12 && max_x - min_x < 24) {
-            // small: shadows at the corners are enough
-            const screen_vertex *corners[3] = { a, b, c };
-            for (int k = 0; k < 3; k++) {
-                shaded[k] = *corners[k];
-                float w = 1.0f / shaded[k].iw;
-                int sf = shadow_factor(shaded[k].sxw * w, shaded[k].syw * w, shaded[k].szw * w, shaded[k].d);
-                float lit = sf * (1.0f / 256.0f);
-                shaded[k].r *= lit;
-                shaded[k].g *= lit;
-                shaded[k].b *= (sf + ((256 - sf) >> 3)) * (1.0f / 256.0f);
-                shaded[k].l *= lit;
-            }
-            a = &shaded[0];
-            b = &shaded[1];
-            c = &shaded[2];
-            shadows = 0;
-        }
     }
     float denom = (b->x - a->x) * (c->y - a->y) - (c->x - a->x) * (b->y - a->y);
     if (denom > -1e-6f && denom < 1e-6f) {
@@ -579,7 +634,6 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
 #undef GRAD_X
 #undef GRAD_Y
 
-    int y_min = r3d.y, y_max = r3d.y + r3d.height;
     int x_min = r3d.x, x_max = r3d.x + r3d.width;
     int y_start = (int) ceilf(a->y - 0.5f);
     int y_end = (int) ceilf(c->y - 0.5f);
@@ -601,8 +655,7 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
     int gaps = tex->gaps;
     int umask = tw - 1, vmask = th - 1;
     int fog_r = (int) r3d.fog.r, fog_g = (int) r3d.fog.g, fog_b = (int) r3d.fog.b;
-    int alpha_test = current.alpha_test;
-    int drawn = 0;
+    int alpha_test = look->alpha_test;
     const unsigned char *detail = wrap ? 0 : detail_map;
     const r3d_texture *cover = tex->cover;
     // smaller versions of a pattern: from one to the next by scattered pixels, so that no line shows between them
@@ -638,7 +691,6 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
         if (xs >= xe) {
             continue;
         }
-        drawn = 1;
         float fx = xs + 0.5f - a->x;
         float fy = py - a->y;
         float z = a->iw + dzdx * fx + dzdy * fy;
@@ -744,7 +796,9 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
             if (smooth && !wrap) {
                 int mag = (du < 0 ? -du : du) > (dv < 0 ? -dv : dv) ? (du < 0 ? -du : du) : (dv < 0 ? -dv : dv);
                 if (mag * 2 <= 0x18000) {
-                    ((r3d_texture *) tex)->hd_wanted = 1;
+                    if (!tex->hd_wanted) {
+                        ((r3d_texture *) tex)->hd_wanted = 1; // several threads may: all the same
+                    }
                     if (tex->hd && mag * tex->hd_scale <= 0x18000) {
                         hd = tex->hd;
                         hs = tex->hd_scale;
@@ -837,7 +891,7 @@ static void raster_triangle_textured(const screen_vertex *v0, const screen_verte
                         cb += ((fog_b - cb) * fk) >> 8;
                     }
                     depth[i] = z;
-                    pixel[i] = current.alpha | ((color_t) clamp_color(cr) << 16) |
+                    pixel[i] = look->alpha | ((color_t) clamp_color(cr) << 16) |
                         ((color_t) clamp_color(cg) << 8) | (color_t) clamp_color(cb);
                 }
 next:
@@ -864,9 +918,6 @@ next:
             sy0 = sy1;
             sz0 = sz1;
         }
-    }
-    if (drawn) {
-        r3d.stats.triangles_drawn++;
     }
 }
 
@@ -920,9 +971,75 @@ static inline int early_reject(const clip_vertex *tri, int double_sided)
     return det <= 0;
 }
 
-static void draw_clip_triangle(clip_vertex *tri, int double_sided)
+static inline float least(float a, float b, float c)
 {
-    r3d.stats.triangles_submitted++;
+    float m = a < b ? a : b;
+    return m < c ? m : c;
+}
+
+static inline float most(float a, float b, float c)
+{
+    float m = a > b ? a : b;
+    return m > c ? m : c;
+}
+
+/** Paints a triangle now, or adds it to the list */
+static void put_triangle(const surface *look, const screen_vertex *a, const screen_vertex *b, const screen_vertex *c,
+    int flat, triangle_list *list, r3d_stats *stats)
+{
+    const float top = least(a->y, b->y, c->y), bottom = most(a->y, b->y, c->y);
+    const float left = least(a->x, b->x, c->x), right = most(a->x, b->x, c->x);
+    // most triangles far away lie between the middles of the pixels
+    if (ceilf(top - 0.5f) >= ceilf(bottom - 0.5f) || ceilf(left - 0.5f) >= ceilf(right - 0.5f) ||
+        bottom <= r3d.y || top >= r3d.y + r3d.height || right <= r3d.x || left >= r3d.x + r3d.width) {
+        return;
+    }
+    stats->triangles_drawn++;
+    screen_triangle here, *t = &here;
+    if (list) {
+        if (list->count >= list->capacity) {
+            int capacity = list->capacity ? list->capacity * 2 : 4096;
+            screen_triangle *more = realloc(list->triangles, (size_t) capacity * sizeof(screen_triangle));
+            if (!more) {
+                return;
+            }
+            list->triangles = more;
+            list->capacity = capacity;
+        }
+        t = &list->triangles[list->count++];
+    }
+    t->v[0] = *a;
+    t->v[1] = *b;
+    t->v[2] = *c;
+    t->look = look;
+    t->flat = flat;
+    t->shadows = look->shadows && (a->d > 0 || b->d > 0 || c->d > 0);
+    if (t->shadows && bottom - top < 12 && right - left < 24) {
+        // small: shadows at the corners are enough
+        for (int k = 0; k < 3; k++) {
+            screen_vertex *v = &t->v[k];
+            float w = 1.0f / v->iw;
+            int sf = shadow_factor(v->sxw * w, v->syw * w, v->szw * w, v->d);
+            float lit = sf * (1.0f / 256.0f);
+            v->r *= lit;
+            v->g *= lit;
+            v->b *= (sf + ((256 - sf) >> 3)) * (1.0f / 256.0f);
+            v->l *= lit;
+        }
+        t->shadows = 0;
+    }
+    if (list) {
+        return;
+    }
+    if (look->texture) {
+        raster_triangle_textured(look, &t->v[0], &t->v[1], &t->v[2], t->shadows, r3d.y, r3d.y + r3d.height);
+    } else {
+        raster_triangle(look, &t->v[0], &t->v[1], &t->v[2], flat, r3d.y, r3d.y + r3d.height);
+    }
+}
+
+static void draw_clip_triangle(const surface *look, clip_vertex *tri, int double_sided, triangle_list *list, r3d_stats *stats)
+{
     // trivial reject against the side planes
     if ((tri[0].x > tri[0].w && tri[1].x > tri[1].w && tri[2].x > tri[2].w) ||
         (tri[0].x < -tri[0].w && tri[1].x < -tri[1].w && tri[2].x < -tri[2].w) ||
@@ -967,18 +1084,11 @@ static void draw_clip_triangle(clip_vertex *tri, int double_sided)
     if (area >= 0 && !double_sided) {
         return;
     }
-    if (current.texture) {
-        raster_triangle_textured(&s[0], &s[1], &s[2]);
-        if (count == 4) {
-            raster_triangle_textured(&s[0], &s[2], &s[3]);
-        }
-        return;
-    }
     int flat = tri[0].r == tri[1].r && tri[0].g == tri[1].g && tri[0].b == tri[1].b &&
         tri[0].r == tri[2].r && tri[0].g == tri[2].g && tri[0].b == tri[2].b;
-    raster_triangle(&s[0], &s[1], &s[2], flat);
+    put_triangle(look, &s[0], &s[1], &s[2], flat, list, stats);
     if (count == 4) {
-        raster_triangle(&s[0], &s[2], &s[3], flat);
+        put_triangle(look, &s[0], &s[2], &s[3], flat, list, stats);
     }
 }
 
@@ -1015,39 +1125,31 @@ void r3d_set_scale(float scale)
     model_scale = scale;
 }
 
-void r3d_draw_tinted(const r3d_vertex *vertices, int vertex_count, float dx, float dy, float dz, float yaw,
-    int double_sided, color_t tint)
+/** Works out where the triangles of a call are on the screen: those of the vertices from `from` up to `to` */
+static void draw_plain(const draw_call *c, int from, int to, triangle_list *list, r3d_stats *stats)
 {
-    if (!r3d.width || !r3d.height) {
-        return;
-    }
-    float cos_yaw = 1, sin_yaw = 0;
-    int rotate = yaw != 0;
-    if (rotate) {
-        cos_yaw = cosf(yaw);
-        sin_yaw = sinf(yaw);
-    }
-    float tr = ((tint >> 16) & 0xff) / 255.0f;
-    float tg = ((tint >> 8) & 0xff) / 255.0f;
-    float tb = (tint & 0xff) / 255.0f;
-    int tinted = (tint & 0xffffff) != 0xffffff;
+    const r3d_vertex *vertices = c->vertices;
+    float tr = ((c->tint >> 16) & 0xff) / 255.0f;
+    float tg = ((c->tint >> 8) & 0xff) / 255.0f;
+    float tb = (c->tint & 0xff) / 255.0f;
+    int tinted = (c->tint & 0xffffff) != 0xffffff;
     const mat4 *m = &r3d.view_projection;
-    const float scale = model_scale;
+    const float scale = c->scale;
     clip_vertex tri[3];
-    for (int i = 0; i + 2 < vertex_count; i += 3) {
+    for (int i = from; i + 2 < to; i += 3) {
         for (int k = 0; k < 3; k++) {
             const r3d_vertex *v = &vertices[i + k];
             float x = v->x * scale, z = v->z * scale;
-            if (rotate) {
-                float rx = x * cos_yaw + z * sin_yaw;
-                float rz = -x * sin_yaw + z * cos_yaw;
+            if (c->rotate) {
+                float rx = x * c->cos_yaw + z * c->sin_yaw;
+                float rz = -x * c->sin_yaw + z * c->cos_yaw;
                 x = rx;
                 z = rz;
             }
-            transform(m, x + dx, v->y * scale + dy, z + dz, &tri[k]);
+            transform(m, x + c->dx, v->y * scale + c->dy, z + c->dz, &tri[k]);
         }
-        if (early_reject(tri, double_sided)) {
-            r3d.stats.triangles_submitted++;
+        stats->triangles_submitted++;
+        if (early_reject(tri, c->double_sided)) {
             continue;
         }
         for (int k = 0; k < 3; k++) {
@@ -1064,7 +1166,7 @@ void r3d_draw_tinted(const r3d_vertex *vertices, int vertex_count, float dx, flo
             }
             apply_fog(&tri[k]);
         }
-        draw_clip_triangle(tri, double_sided);
+        draw_clip_triangle(&c->look, tri, c->double_sided, list, stats);
     }
 }
 
@@ -1084,38 +1186,27 @@ static float sky_share(float x, float y, float z)
     return f * f * f * f * 0.62f;
 }
 
-void r3d_draw_textured(const r3d_tvertex *vertices, int vertex_count, const r3d_texture *texture,
-    r3d_texture_mode mode, float dx, float dy, float dz, float yaw, int double_sided)
+static void draw_painted(const draw_call *c, int from, int to, triangle_list *list, r3d_stats *stats)
 {
-    if (!r3d.width || !r3d.height || !texture || !texture->pixels) {
-        return;
-    }
-    float cos_yaw = 1, sin_yaw = 0;
-    int rotate = yaw != 0;
-    if (rotate) {
-        cos_yaw = cosf(yaw);
-        sin_yaw = sinf(yaw);
-    }
-    current.texture = texture;
-    current.alpha_test = mode == R3D_TEXTURE_ALPHA_TEST;
-    current.shadows = shadow.use && shadow.map && !rotate && model_scale == 1 && dx == 0 && dy == 0 && dz == 0;
+    const r3d_tvertex *vertices = c->vertices;
+    const r3d_texture *texture = c->look.texture;
     const mat4 *m = &r3d.view_projection;
-    const float scale = model_scale, zoom = texture->zoom > 0 ? texture->zoom : 1;
+    const float scale = c->scale, zoom = texture->zoom > 0 ? texture->zoom : 1;
     clip_vertex tri[3];
-    for (int i = 0; i + 2 < vertex_count; i += 3) {
+    for (int i = from; i + 2 < to; i += 3) {
         for (int k = 0; k < 3; k++) {
             const r3d_tvertex *v = &vertices[i + k];
             float x = v->x * scale, z = v->z * scale;
-            if (rotate) {
-                float rx = x * cos_yaw + z * sin_yaw;
-                float rz = -x * sin_yaw + z * cos_yaw;
+            if (c->rotate) {
+                float rx = x * c->cos_yaw + z * c->sin_yaw;
+                float rz = -x * c->sin_yaw + z * c->cos_yaw;
                 x = rx;
                 z = rz;
             }
-            transform(m, x + dx, v->y * scale + dy, z + dz, &tri[k]);
+            transform(m, x + c->dx, v->y * scale + c->dy, z + c->dz, &tri[k]);
         }
-        if (early_reject(tri, double_sided)) {
-            r3d.stats.triangles_submitted++;
+        stats->triangles_submitted++;
+        if (early_reject(tri, c->double_sided)) {
             continue;
         }
         for (int k = 0; k < 3; k++) {
@@ -1127,21 +1218,21 @@ void r3d_draw_textured(const r3d_tvertex *vertices, int vertex_count, const r3d_
             tri[k].v = v->v * zoom;
             tri[k].l = v->light;
             tri[k].f = fog_amount(&tri[k]);
-            if (reflection) {
-                float share = sky_share(v->x + dx, v->y + dy, v->z + dz);
+            if (c->reflection) {
+                float share = sky_share(v->x + c->dx, v->y + c->dy, v->z + c->dz);
                 tri[k].r += (r3d.fog.r - tri[k].r) * share;
                 tri[k].g += (r3d.fog.g - tri[k].g) * share;
                 tri[k].b += (r3d.fog.b - tri[k].b) * share;
             }
-            if (vertex_light) {
-                float lit = vertex_light[i + k] * (1.0f / 255.0f);
+            if (c->light) {
+                float lit = c->light[i + k] * (1.0f / 255.0f);
                 float lit_blue = lit + (1 - lit) * 0.125f;
                 tri[k].r *= lit;
                 tri[k].g *= lit;
                 tri[k].b *= lit_blue;
                 tri[k].l *= lit;
             }
-            if (current.shadows && v->shade) {
+            if (c->look.shadows && v->shade) {
                 tri[k].d = (float) (v->shade & 0xff) * (1.0f / 255.0f);
                 tri[k].sx = v->x + (float) (signed char) (v->shade >> 8) * SHADE_OFFSET;
                 tri[k].sy = v->y + (float) (signed char) (v->shade >> 16) * SHADE_OFFSET;
@@ -1150,10 +1241,208 @@ void r3d_draw_textured(const r3d_tvertex *vertices, int vertex_count, const r3d_
                 tri[k].d = tri[k].sx = tri[k].sy = tri[k].sz = 0;
             }
         }
-        draw_clip_triangle(tri, double_sided);
+        draw_clip_triangle(&c->look, tri, c->double_sided, list, stats);
     }
-    current.texture = 0;
-    current.shadows = 0;
+}
+
+/** Turns a piece of what waits into triangles on the screen */
+static void place_piece(void *data, int index, int thread)
+{
+    (void) data;
+    call_piece *p = &shared.pieces[index];
+    const draw_call *c = &shared.calls[p->call];
+    // counted in memory of its own: threads that write next to each other hold each other up
+    triangle_list own = shared.lists[thread], *list = &own;
+    r3d_stats stats = { 0, 0 };
+    p->thread = thread;
+    p->first = list->count;
+    if (c->look.texture) {
+        draw_painted(c, p->from, p->to, list, &stats);
+    } else {
+        draw_plain(c, p->from, p->to, list, &stats);
+    }
+    shared.lists[thread] = own;
+    p->submitted = stats.triangles_submitted;
+    p->count = list->count - p->first;
+    float top = 1e9f, bottom = -1e9f;
+    for (int i = p->first; i < list->count; i++) {
+        const screen_vertex *v = list->triangles[i].v;
+        float t = least(v[0].y, v[1].y, v[2].y), b = most(v[0].y, v[1].y, v[2].y);
+        top = t < top ? t : top;
+        bottom = b > bottom ? b : bottom;
+    }
+    // corners may be very far off the screen
+    const float highest = (float) r3d.y - 1, lowest = (float) (r3d.y + r3d.height) + 1;
+    p->top = (int) floorf(top < highest ? highest : (top > lowest ? lowest : top));
+    p->bottom = (int) ceilf(bottom < highest ? highest : (bottom > lowest ? lowest : bottom));
+}
+
+/** Paints one strip of the picture */
+static void paint_strip(void *data, int index, int thread)
+{
+    (void) data;
+    (void) thread;
+    const int y_min = r3d.y + (int) ((long long) r3d.height * index / shared.strips);
+    const int y_max = r3d.y + (int) ((long long) r3d.height * (index + 1) / shared.strips);
+    for (int i = 0; i < shared.num_pieces; i++) {
+        const call_piece *p = &shared.pieces[i];
+        if (p->bottom < y_min || p->top > y_max) {
+            continue;
+        }
+        const screen_triangle *t = &shared.lists[p->thread].triangles[p->first];
+        for (int k = 0; k < p->count; k++, t++) {
+            if ((t->v[0].y < y_min && t->v[1].y < y_min && t->v[2].y < y_min) ||
+                (t->v[0].y > y_max && t->v[1].y > y_max && t->v[2].y > y_max)) {
+                continue;
+            }
+            if (t->look->texture) {
+                raster_triangle_textured(t->look, &t->v[0], &t->v[1], &t->v[2], t->shadows, y_min, y_max);
+            } else {
+                raster_triangle(t->look, &t->v[0], &t->v[1], &t->v[2], t->flat, y_min, y_max);
+            }
+        }
+    }
+}
+
+void r3d_share_flush(void)
+{
+    if (!shared.num_pieces) {
+        return;
+    }
+    int threads = system_parallel_threads();
+    system_parallel(shared.num_pieces, place_piece, 0);
+    shared.strips = r3d.height / LEAST_STRIP_ROWS;
+    if (shared.strips > threads * 4) {
+        shared.strips = threads * 4;
+    }
+    if (shared.strips < 1) {
+        shared.strips = 1;
+    }
+    system_parallel(shared.strips, paint_strip, 0);
+    for (int i = 0; i < SYSTEM_MAX_THREADS; i++) {
+        shared.lists[i].count = 0;
+    }
+    for (int i = 0; i < shared.num_pieces; i++) {
+        r3d.stats.triangles_submitted += shared.pieces[i].submitted;
+        r3d.stats.triangles_drawn += shared.pieces[i].count;
+    }
+    shared.num_pieces = 0;
+    shared.num_calls = 0;
+    shared.waiting = 0;
+    shared.copied = 0;
+}
+
+void r3d_share_start(void)
+{
+    if (system_parallel_threads() < 2) {
+        return;
+    }
+    if (!shared.copies) {
+        shared.copies = malloc(COPIES_SIZE);
+    }
+    shared.on = shared.copies != 0;
+}
+
+void r3d_share_end(void)
+{
+    r3d_share_flush();
+    shared.on = 0;
+}
+
+static int vertices_stay;
+
+void r3d_vertices_stay(int stay)
+{
+    vertices_stay = stay;
+}
+
+static const void *copy_of(const void *what, size_t size)
+{
+    void *copy = shared.copies + shared.copied;
+    memcpy(copy, what, size);
+    shared.copied += (size + 15) & ~(size_t) 15;
+    return copy;
+}
+
+/** Draws what a call asks for, now or together with other calls */
+static void draw(draw_call *c)
+{
+    if (!r3d.width || !r3d.height || c->count < 3) {
+        return;
+    }
+    const size_t vertices = (size_t) c->count * (c->look.texture ? sizeof(r3d_tvertex) : sizeof(r3d_vertex));
+    const size_t light = c->light ? (size_t) c->count : 0;
+    const size_t copied = vertices_stay ? 0 : vertices + light + 32;
+    const int pieces = (c->count + PIECE_VERTICES - 1) / PIECE_VERTICES;
+    if (!shared.on || copied > COPIES_SIZE || pieces > MOST_PIECES) {
+        r3d_share_flush();
+        if (c->look.texture) {
+            draw_painted(c, 0, c->count, 0, &r3d.stats);
+        } else {
+            draw_plain(c, 0, c->count, 0, &r3d.stats);
+        }
+        return;
+    }
+    if (shared.copied + copied > COPIES_SIZE || shared.num_pieces + pieces > MOST_PIECES || shared.waiting > MOST_WAITING) {
+        r3d_share_flush();
+    }
+    if (copied) {
+        c->vertices = copy_of(c->vertices, vertices);
+        if (light) {
+            c->light = copy_of(c->light, light);
+        }
+    }
+    const int number = shared.num_calls++;
+    shared.calls[number] = *c;
+    for (int from = 0; from < c->count; from += PIECE_VERTICES) {
+        call_piece *p = &shared.pieces[shared.num_pieces++];
+        p->call = number;
+        p->from = from;
+        p->to = from + PIECE_VERTICES < c->count ? from + PIECE_VERTICES : c->count;
+    }
+    shared.waiting += c->count;
+}
+
+static draw_call make_call(const void *vertices, int count, float dx, float dy, float dz, float yaw, int double_sided)
+{
+    draw_call c;
+    memset(&c, 0, sizeof(c));
+    c.look = current;
+    c.vertices = vertices;
+    c.count = count;
+    c.dx = dx;
+    c.dy = dy;
+    c.dz = dz;
+    c.rotate = yaw != 0;
+    c.cos_yaw = c.rotate ? cosf(yaw) : 1;
+    c.sin_yaw = c.rotate ? sinf(yaw) : 0;
+    c.double_sided = double_sided;
+    c.scale = model_scale;
+    c.tint = 0xffffff;
+    return c;
+}
+
+void r3d_draw_tinted(const r3d_vertex *vertices, int vertex_count, float dx, float dy, float dz, float yaw,
+    int double_sided, color_t tint)
+{
+    draw_call c = make_call(vertices, vertex_count, dx, dy, dz, yaw, double_sided);
+    c.tint = tint;
+    draw(&c);
+}
+
+void r3d_draw_textured(const r3d_tvertex *vertices, int vertex_count, const r3d_texture *texture,
+    r3d_texture_mode mode, float dx, float dy, float dz, float yaw, int double_sided)
+{
+    if (!texture || !texture->pixels) {
+        return;
+    }
+    draw_call c = make_call(vertices, vertex_count, dx, dy, dz, yaw, double_sided);
+    c.look.texture = texture;
+    c.look.alpha_test = mode == R3D_TEXTURE_ALPHA_TEST;
+    c.look.shadows = shadow.use && shadow.map && !c.rotate && model_scale == 1 && dx == 0 && dy == 0 && dz == 0;
+    c.light = vertex_light;
+    c.reflection = reflection;
+    draw(&c);
     vertex_light = 0;
 }
 
@@ -1195,6 +1484,7 @@ static void plot(int x, int y, color_t color)
 
 void r3d_draw_line(vec3 a, vec3 b, color_t color)
 {
+    r3d_share_flush();
     clip_vertex ca, cb;
     transform(&r3d.view_projection, a.x, a.y, a.z, &ca);
     transform(&r3d.view_projection, b.x, b.y, b.z, &cb);

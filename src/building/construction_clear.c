@@ -161,6 +161,7 @@ static int clear_land_confirmed(int measure_only, int x_start, int y_start, int 
         map_routing_update_land();
         map_routing_update_walls();
         map_routing_update_water();
+        building_update_state_if_paused();
         window_invalidate();
     }
     return items_placed;

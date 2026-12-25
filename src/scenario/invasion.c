@@ -333,7 +333,8 @@ void scenario_invasion_process(void)
         invasion_warning *warning = &data.warnings[i];
         warning->months_to_go--;
         if (warning->months_to_go <= 0) {
-            if (warning->handled != 1) {
+            // no warnings of an army that will not come
+            if (warning->handled != 1 && !game_trainer_is_enabled(TRAINER_TOGGLE_NO_INVASIONS)) {
                 warning->handled = 1;
                 warning->year_notified = game_time_year();
                 warning->month_notified = game_time_month();
@@ -428,19 +429,26 @@ int scenario_invasion_start_from_caesar(int size)
     return 0;
 }
 
-void scenario_invasion_start_from_cheat(void)
+int scenario_invasion_start_from_cheat(void)
 {
     int enemy_id = scenario.enemy_id;
     force_next_invasion = 1;
-    int grid_offset = start_invasion(ENEMY_ID_TO_ENEMY_TYPE[enemy_id], 150, 8, FORMATION_ATTACK_FOOD_CHAIN, 23);
+    int grid_offset = start_invasion(ENEMY_ID_TO_ENEMY_TYPE[enemy_id], 150, MAX_INVASION_POINTS,
+        FORMATION_ATTACK_FOOD_CHAIN, 23);
+    // the point picked may be under water or trees: then any other
+    for (int point = 0; point < MAX_INVASION_POINTS && grid_offset <= 0; point++) {
+        grid_offset = start_invasion(ENEMY_ID_TO_ENEMY_TYPE[enemy_id], 150, point, FORMATION_ATTACK_FOOD_CHAIN, 23);
+    }
     force_next_invasion = 0;
-    if (grid_offset) {
+    if (grid_offset > 0) {
         if (ENEMY_ID_TO_ENEMY_TYPE[enemy_id] > 4) {
             city_message_post(1, MESSAGE_ENEMY_ARMY_ATTACK, data.last_internal_invasion_id, grid_offset);
         } else {
             city_message_post(1, MESSAGE_BARBARIAN_ATTACK, data.last_internal_invasion_id, grid_offset);
         }
+        return 1;
     }
+    return 0;
 }
 
 void scenario_invasion_save_state(buffer *invasion_id, buffer *warnings)

@@ -8,6 +8,7 @@
 #include "city/warning.h"
 #include "figure/formation_legion.h"
 #include "game/resource.h"
+#include "game/state.h"
 #include "game/undo.h"
 #include "map/building_tiles.h"
 #include "map/desirability.h"
@@ -248,6 +249,13 @@ void building_update_state(void)
     }
     if (road_recalc) {
         map_tiles_update_all_roads();
+    }
+}
+
+void building_update_state_if_paused(void)
+{
+    if (game_state_is_paused()) {
+        building_update_state();
     }
 }
 

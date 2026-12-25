@@ -7,6 +7,7 @@
 #include "core/time.h"
 #include "figure/action.h"
 #include "figure/figure.h"
+#include "game/system.h"
 #include "map/bridge.h"
 #include "map/building.h"
 #include "map/elevation.h"
@@ -29,6 +30,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define CHUNK_SIZE 16
 #define MAX_CHUNKS_PER_SIDE ((GRID_SIZE + CHUNK_SIZE - 1) / CHUNK_SIZE)
@@ -36,6 +38,9 @@
 #define PIXELS_TO_WORLD (1.0f / 60.0f)
 #define BRIDGE_PIXEL (1.0f / 36.74f) // the decks of bridges stand as high as in the game's pictures
 #define CHECK_INTERVAL_MILLIS 200
+// after making a chunk that could wait, this many times as long goes by before the next one
+#define REST_FACTOR 3
+#define MOST_REST_MILLIS 1000
 #define MAX_BUILDING_TILES 5
 #define DETAIL_DISTANCE 28.0f
 
@@ -65,10 +70,15 @@ typedef struct chunk {
     batch *batches;   // textured triangles
     int batch_count;
     int batch_capacity;
+    int last_batch;   // that something was added to
     vec3 box_min;
     vec3 box_max;
-    unsigned int hash;
-    int valid;
+    unsigned int layout; // what stands where, see check_chunks()
+    unsigned int look;   // how it looks
+    int valid;        // the triangles may be drawn
+    int changed;      // but the city looks different by now: CHANGED_LOOK or CHANGED_LAYOUT
+    int building;     // is being made anew right now
+    vec3 old_min, old_max; // its box before: those shadows go
     int baked;        // shadows of the vertices are up to date
     struct chunk *lod[2]; // simpler copies for far away, made when needed
     int lod_valid[2];
@@ -90,6 +100,10 @@ static struct {
     int climate;
     time_millis last_check;
     int force_rebuild;
+    int check_now;    // something was built: do not wait for the next check
+    int overlay_type; // that the last check was made with
+    int gradual;      // see scene3d_set_gradual()
+    time_millis rest_until; // no work on what can wait before this time
     mesh scratch;
     mesh model;
     int use_art;      // the player's choice: game art or plain models
@@ -366,11 +380,16 @@ static void compute_heights(void)
 static r3d_tvertex *batch_reserve(chunk *c, int key, int double_sided, int detail, int count)
 {
     batch *b = 0;
-    for (int i = c->batch_count - 1; i >= 0; i--) {
+    // mostly the same one as the last time
+    if (c->last_batch < c->batch_count && c->batches[c->last_batch].key == key &&
+        c->batches[c->last_batch].double_sided == double_sided && c->batches[c->last_batch].detail == detail) {
+        b = &c->batches[c->last_batch];
+    }
+    for (int i = c->batch_count - 1; i >= 0 && !b; i--) {
         if (c->batches[i].key == key && c->batches[i].double_sided == double_sided &&
             c->batches[i].detail == detail) {
             b = &c->batches[i];
-            break;
+            c->last_batch = i;
         }
     }
     if (!b) {
@@ -383,6 +402,7 @@ static r3d_tvertex *batch_reserve(chunk *c, int key, int double_sided, int detai
             c->batches = batches;
             c->batch_capacity = capacity;
         }
+        c->last_batch = c->batch_count;
         b = &c->batches[c->batch_count++];
         memset(b, 0, sizeof(batch));
         b->key = key;
@@ -534,10 +554,18 @@ static float emit_model(chunk *c, const mesh *src, float dx, float dy, float dz,
         for (int k = 0; k < 3; k++) {
             const r3d_vertex *s = &src->v[t * 3 + k];
             vec3 sn = src->vertex_normals[t * 3 + k];
-            vec3 rsn = v3_normalize(v3(sn.x * ca + sn.z * sa, sn.y / height_scale, -sn.x * sa + sn.z * ca));
-            vertex_light[k] = mesh_light_factor(rsn);
-            vertex_direct[k] = mesh_direct_light(rsn);
-            vertex_normal[k] = rsn;
+            if (k && sn.x == src->vertex_normals[t * 3].x && sn.y == src->vertex_normals[t * 3].y &&
+                sn.z == src->vertex_normals[t * 3].z) {
+                // most triangles are flat
+                vertex_light[k] = vertex_light[0];
+                vertex_direct[k] = vertex_direct[0];
+                vertex_normal[k] = vertex_normal[0];
+            } else {
+                vec3 rsn = v3_normalize(v3(sn.x * ca + sn.z * sa, sn.y / height_scale, -sn.x * sa + sn.z * ca));
+                vertex_light[k] = mesh_light_factor(rsn);
+                vertex_direct[k] = mesh_direct_light(rsn);
+                vertex_normal[k] = rsn;
+            }
             float x = s->x - pivot_x, z = s->z - pivot_z;
             p[k] = v3(x * ca + z * sa + pivot_x + dx, s->y * height_scale + dy, -x * sa + z * ca + pivot_z + dz);
             if (!palette) {
@@ -592,7 +620,8 @@ static float emit_model(chunk *c, const mesh *src, float dx, float dy, float dz,
             out[k].x = p[k].x;
             out[k].y = p[k].y;
             out[k].z = p[k].z;
-            out[k].color = color_scale(base[k], vertex_light[k]);
+            int same = k && base[k] == base[0] && vertex_light[k] == vertex_light[0];
+            out[k].color = same ? out[0].color : color_scale(base[k], vertex_light[k]);
             out[k].shade = r3d_shade(vertex_direct[k], vertex_normal[k].x, vertex_normal[k].y, vertex_normal[k].z);
             if (use_art) {
                 out[k].u = uv[k][0];
@@ -1627,7 +1656,7 @@ static void add_buildings(void)
             continue;
         }
         chunk *c = &scene.chunks[chunk_of(b->x, b->y)];
-        if (c->valid) {
+        if (!c->building) {
             continue; // chunk is up to date
         }
         mesh *m = &scene.model;
@@ -1752,6 +1781,33 @@ static void build_chunk(int cx, int cy)
     }
 }
 
+/** Finds the lowest and highest corner of each block of a batch */
+static int make_bounds(batch *tb)
+{
+    int blocks = (tb->count + BLOCK - 1) / BLOCK;
+    if (tb->bounds_capacity < blocks) {
+        vec3 *bounds = realloc(tb->bounds, (size_t) blocks * 2 * sizeof(vec3));
+        if (!bounds) {
+            return 0;
+        }
+        tb->bounds = bounds;
+        tb->bounds_capacity = blocks;
+    }
+    for (int i = 0; i < blocks; i++) {
+        const r3d_tvertex *v = &tb->v[i * BLOCK];
+        const int count = i == blocks - 1 ? tb->count - i * BLOCK : BLOCK;
+        vec3 lo = v3(v->x, v->y, v->z), hi = lo;
+        for (int k = 1; k < count; k++) {
+            lo = v3(fminf(lo.x, v[k].x), fminf(lo.y, v[k].y), fminf(lo.z, v[k].z));
+            hi = v3(fmaxf(hi.x, v[k].x), fmaxf(hi.y, v[k].y), fmaxf(hi.z, v[k].z));
+        }
+        tb->bounds[2 * i] = lo;
+        tb->bounds[2 * i + 1] = hi;
+    }
+    tb->bounded = tb->count;
+    return 1;
+}
+
 static void update_chunk_bounds(chunk *c, int cx, int cy)
 {
     vec3 lo = v3((float) cx * CHUNK_SIZE, 1e9f, (float) cy * CHUNK_SIZE);
@@ -1766,14 +1822,14 @@ static void update_chunk_bounds(chunk *c, int cx, int cy)
         if (v->z > hi.z) hi.z = v->z;
     }
     for (int b = 0; b < c->batch_count; b++) {
-        for (int i = 0; i < c->batches[b].count; i++) {
-            const r3d_tvertex *v = &c->batches[b].v[i];
-            if (v->x < lo.x) lo.x = v->x;
-            if (v->x > hi.x) hi.x = v->x;
-            if (v->y < lo.y) lo.y = v->y;
-            if (v->y > hi.y) hi.y = v->y;
-            if (v->z < lo.z) lo.z = v->z;
-            if (v->z > hi.z) hi.z = v->z;
+        const batch *tb = &c->batches[b];
+        if (!make_bounds(&c->batches[b])) {
+            continue;
+        }
+        for (int i = 0; i * BLOCK < tb->count; i++) {
+            const vec3 *v = &tb->bounds[2 * i];
+            lo = v3(fminf(lo.x, v[0].x), fminf(lo.y, v[0].y), fminf(lo.z, v[0].z));
+            hi = v3(fmaxf(hi.x, v[1].x), fmaxf(hi.y, v[1].y), fmaxf(hi.z, v[1].z));
         }
     }
     if (lo.y > hi.y) {
@@ -1792,9 +1848,11 @@ static void update_chunk_bounds(chunk *c, int cx, int cy)
 // below which the sun is hidden, and the average height around it (for ambient occlusion).
 
 #define SHADOW_CELLS 8
-#define SHADOW_REACH 6   // tiles the triangles of a chunk may stick out of it
+#define SHADOW_REACH 6   // tiles the triangles of a chunk may stick out of it, on every side
 #define AO_RADIUS 3      // cells
 #define SHADOW_FLOOR (-0.5f)
+#define SHADOW_FALL 5    // tiles from what casts a shadow to where it is below SHADOW_LOWEST
+#define SHADOW_LOWEST (-3.0f) // no shadow at all: a limit, so that the map does not depend on what lies far away
 
 static struct {
     float *height;
@@ -1804,8 +1862,11 @@ static struct {
     int width;    // cells
     int depth;    // cells
     int valid;
-    int x0, z0, x1, z1; // tiles to update: [x0, x1) x [z0, z1)
 } shadows;
+
+typedef struct {
+    int x0, z0, x1, z1; // tiles [x0, x1) x [z0, z1)
+} shadow_area;
 
 static int shadow_alloc(void)
 {
@@ -1836,19 +1897,28 @@ static int shadow_alloc(void)
     return 1;
 }
 
-static void shadow_mark(int x0, int z0, int x1, int z1)
+static int area_size(const shadow_area *a)
 {
-    if (shadows.x1 <= shadows.x0) {
-        shadows.x0 = x0;
-        shadows.z0 = z0;
-        shadows.x1 = x1;
-        shadows.z1 = z1;
-        return;
+    return (a->x1 - a->x0) * (a->z1 - a->z0);
+}
+
+/** Adds an area to a list, or widens one that is so near that both take no longer than each for itself */
+static int add_shadow_area(shadow_area *areas, int count, shadow_area area)
+{
+    for (int i = 0; i < count; i++) {
+        shadow_area both = areas[i];
+        both.x0 = area.x0 < both.x0 ? area.x0 : both.x0;
+        both.z0 = area.z0 < both.z0 ? area.z0 : both.z0;
+        both.x1 = area.x1 > both.x1 ? area.x1 : both.x1;
+        both.z1 = area.z1 > both.z1 ? area.z1 : both.z1;
+        if (area_size(&both) <= area_size(&areas[i]) + area_size(&area)) {
+            // the wider one may now reach others
+            areas[i] = areas[count - 1];
+            return add_shadow_area(areas, count - 1, both);
+        }
     }
-    shadows.x0 = x0 < shadows.x0 ? x0 : shadows.x0;
-    shadows.z0 = z0 < shadows.z0 ? z0 : shadows.z0;
-    shadows.x1 = x1 > shadows.x1 ? x1 : shadows.x1;
-    shadows.z1 = z1 > shadows.z1 ? z1 : shadows.z1;
+    areas[count] = area;
+    return count + 1;
 }
 
 /** Rasterizes the triangles of a chunk into the height map, inside cells [x0, x1) x [z0, z1) */
@@ -1862,6 +1932,13 @@ static void shadow_raster_chunk(const chunk *c, int x0, int z0, int x1, int z1)
     for (int b = 0; b < c->batch_count; b++) {
         const batch *tb = &c->batches[b];
         for (int t = 0; t + 2 < tb->count; t += 3) {
+            if (t % BLOCK == 0 && tb->bounded == tb->count) {
+                const vec3 *lo = &tb->bounds[2 * (t / BLOCK)], *hi = lo + 1;
+                if (hi->x < rx0 || lo->x > rx1 || hi->z < rz0 || lo->z > rz1) {
+                    t += BLOCK - 3;
+                    continue;
+                }
+            }
             const r3d_tvertex *a = &tb->v[t], *bv = &tb->v[t + 1], *cv = &tb->v[t + 2];
             float min_x = fminf(a->x, fminf(bv->x, cv->x)), max_x = fmaxf(a->x, fmaxf(bv->x, cv->x));
             float min_z = fminf(a->z, fminf(bv->z, cv->z)), max_z = fmaxf(a->z, fmaxf(bv->z, cv->z));
@@ -1912,34 +1989,42 @@ static void shadow_raster_chunk(const chunk *c, int x0, int z0, int x1, int z1)
     }
 }
 
-/** Remakes the height map in tiles [x0, x1) x [z0, z1) from all chunks that may reach there */
-static void shadow_raster_region(int x0, int z0, int x1, int z1)
+#define SHADOW_BAND 8 // tiles
+
+/** Remakes a band of the height map from all chunks that may reach there */
+static void shadow_raster_band(void *data, int index, int thread)
 {
-    int i0 = x0 * SHADOW_CELLS, j0 = z0 * SHADOW_CELLS, i1 = x1 * SHADOW_CELLS, j1 = z1 * SHADOW_CELLS;
+    (void) thread;
+    const shadow_area *a = data;
+    int z0 = a->z0 + index * SHADOW_BAND, z1 = z0 + SHADOW_BAND > a->z1 ? a->z1 : z0 + SHADOW_BAND;
+    int i0 = a->x0 * SHADOW_CELLS, j0 = z0 * SHADOW_CELLS, i1 = a->x1 * SHADOW_CELLS, j1 = z1 * SHADOW_CELLS;
     for (int j = j0; j < j1; j++) {
         for (int i = i0; i < i1; i++) {
             shadows.height[j * shadows.width + i] = SHADOW_FLOOR;
         }
     }
-    int cx0 = (x0 - SHADOW_REACH) / CHUNK_SIZE, cz0 = (z0 - SHADOW_REACH) / CHUNK_SIZE;
-    int cx1 = (x1 - 1) / CHUNK_SIZE, cz1 = (z1 - 1) / CHUNK_SIZE;
+    int cx0 = (a->x0 - SHADOW_REACH) / CHUNK_SIZE, cz0 = (z0 - SHADOW_REACH) / CHUNK_SIZE;
+    int cx1 = (a->x1 - 1 + SHADOW_REACH) / CHUNK_SIZE, cz1 = (z1 - 1 + SHADOW_REACH) / CHUNK_SIZE;
     cx0 = cx0 < 0 ? 0 : cx0;
     cz0 = cz0 < 0 ? 0 : cz0;
     for (int cz = cz0; cz <= cz1 && cz < scene.chunks_y; cz++) {
         for (int cx = cx0; cx <= cx1 && cx < scene.chunks_x; cx++) {
-            shadow_raster_chunk(&scene.chunks[cz * scene.chunks_x + cx], i0, j0, i1, j1);
+            const chunk *c = &scene.chunks[cz * scene.chunks_x + cx];
+            if (c->valid) {
+                shadow_raster_chunk(c, i0, j0, i1, j1);
+            }
         }
     }
 }
 
-/** Remakes the shadow map in tiles [x0, x1) x [z0, z1) from the height map */
-static void shadow_compute(int x0, int z0, int x1, int z1)
+/** Works out the heights below which the sun is hidden in an area of the shadow map */
+static void shadow_sun_heights(const shadow_area *a)
 {
     int w = shadows.width, d = shadows.depth;
-    int i0 = x0 * SHADOW_CELLS, j0 = z0 * SHADOW_CELLS, i1 = x1 * SHADOW_CELLS, j1 = z1 * SHADOW_CELLS;
+    int i0 = a->x0 * SHADOW_CELLS, j0 = a->z0 * SHADOW_CELLS, i1 = a->x1 * SHADOW_CELLS, j1 = a->z1 * SHADOW_CELLS;
     const float *h = shadows.height;
     float *map = shadows.map;
-    // sun heights: step one cell along x towards the sun, and part of a cell along z
+    // step one cell along x towards the sun, and part of a cell along z
     vec3 sun = mesh_sun_direction();
     int step_i = sun.x < 0 ? -1 : 1;
     float step_j = fabsf(sun.z / sun.x);
@@ -1948,27 +2033,41 @@ static void shadow_compute(int x0, int z0, int x1, int z1)
     if (step_j > 1) {
         step_j = 1;
     }
-    for (int n = 0; n < i1 - i0; n++) {
-        int i = step_i < 0 ? i0 + n : i1 - 1 - n;
-        int prev = i + step_i;
-        for (int j = j0; j < j1; j++) {
-            float sun_height = SHADOW_FLOOR - 100;
+    // from the side of the sun, so that the cells towards it are done
+    for (int m = 0; m < j1 - j0; m++) {
+        int j = dj < 0 ? j0 + m : j1 - 1 - m;
+        int jn = j + dj;
+        jn = jn < 0 ? 0 : (jn >= d ? d - 1 : jn);
+        for (int n = 0; n < i1 - i0; n++) {
+            int i = step_i < 0 ? i0 + n : i1 - 1 - n;
+            int prev = i + step_i;
+            float sun_height = SHADOW_LOWEST;
             if (prev >= 0 && prev < w) {
-                int jn = j + dj;
-                jn = jn < 0 ? 0 : (jn >= d ? d - 1 : jn);
-                int a = j * w + prev, b = jn * w + prev;
-                float ha = h[a] > map[a * 2] ? h[a] : map[a * 2];
-                float hb = h[b] > map[b * 2] ? h[b] : map[b * 2];
+                int at = j * w + prev, bt = jn * w + prev;
+                float ha = h[at] > map[at * 2] ? h[at] : map[at * 2];
+                float hb = h[bt] > map[bt * 2] ? h[bt] : map[bt * 2];
                 sun_height = ha + (hb - ha) * step_j - rise;
+                sun_height = sun_height < SHADOW_LOWEST ? SHADOW_LOWEST : sun_height;
             }
             map[(j * w + i) * 2] = sun_height;
         }
     }
-    // surroundings: a box blur of the heights, first along x, then along z
-    int jb0 = j0 - AO_RADIUS < 0 ? 0 : j0 - AO_RADIUS, jb1 = j1 + AO_RADIUS > d ? d : j1 + AO_RADIUS;
+}
+
+/** The surroundings of a band: the first half of a box blur of the heights, along x */
+static void shadow_blur_band(void *data, int index, int thread)
+{
+    (void) thread;
+    const shadow_area *a = data;
+    int w = shadows.width, d = shadows.depth;
+    int i0 = a->x0 * SHADOW_CELLS, i1 = a->x1 * SHADOW_CELLS;
+    int jb0 = a->z0 * SHADOW_CELLS - AO_RADIUS, jb1 = a->z1 * SHADOW_CELLS + AO_RADIUS;
+    jb0 = jb0 < 0 ? 0 : jb0;
+    jb1 = jb1 > d ? d : jb1;
     const float inv = 1.0f / (2 * AO_RADIUS + 1);
-    for (int j = jb0; j < jb1; j++) {
-        const float *row = &h[j * w];
+    int from = jb0 + index * SHADOW_BAND * SHADOW_CELLS, to = from + SHADOW_BAND * SHADOW_CELLS;
+    for (int j = from; j < to && j < jb1; j++) {
+        const float *row = &shadows.height[j * w];
         for (int i = i0; i < i1; i++) {
             float sum = 0;
             for (int k = -AO_RADIUS; k <= AO_RADIUS; k++) {
@@ -1978,26 +2077,49 @@ static void shadow_compute(int x0, int z0, int x1, int z1)
             shadows.temp[j * w + i] = sum * inv;
         }
     }
-    for (int j = j0; j < j1; j++) {
+}
+
+/** The second half of the blur of a band, along z, and the highest values of its tiles */
+static void shadow_finish_band(void *data, int index, int thread)
+{
+    (void) thread;
+    const shadow_area *a = data;
+    int w = shadows.width, d = shadows.depth;
+    int i0 = a->x0 * SHADOW_CELLS, i1 = a->x1 * SHADOW_CELLS;
+    int z0 = a->z0 + index * SHADOW_BAND, z1 = z0 + SHADOW_BAND > a->z1 ? a->z1 : z0 + SHADOW_BAND;
+    int jb0 = a->z0 * SHADOW_CELLS - AO_RADIUS, jb1 = a->z1 * SHADOW_CELLS + AO_RADIUS;
+    jb0 = jb0 < 0 ? 0 : jb0;
+    jb1 = jb1 > d ? d : jb1;
+    const float inv = 1.0f / (2 * AO_RADIUS + 1);
+    for (int j = z0 * SHADOW_CELLS; j < z1 * SHADOW_CELLS; j++) {
+        const float *rows[2 * AO_RADIUS + 1];
+        for (int k = -AO_RADIUS; k <= AO_RADIUS; k++) {
+            int jj = j + k < jb0 ? jb0 : (j + k >= jb1 ? jb1 - 1 : j + k);
+            rows[k + AO_RADIUS] = &shadows.temp[jj * w];
+        }
         for (int i = i0; i < i1; i++) {
             float sum = 0;
-            for (int k = -AO_RADIUS; k <= AO_RADIUS; k++) {
-                int jj = j + k < jb0 ? jb0 : (j + k >= jb1 ? jb1 - 1 : j + k);
-                sum += shadows.temp[jj * w + i];
+            for (int k = 0; k <= 2 * AO_RADIUS; k++) {
+                sum += rows[k][i];
             }
-            map[(j * w + i) * 2 + 1] = sum * inv;
+            shadows.map[(j * w + i) * 2 + 1] = sum * inv;
         }
     }
-    // the highest values of each tile, with a cell around it for bilinear lookups
-    for (int tz = z0; tz < z1; tz++) {
-        for (int tx = x0; tx < x1; tx++) {
+}
+
+/** The highest values of each tile, with a cell around it for bilinear lookups */
+static void shadow_tiles(const shadow_area *a)
+{
+    int w = shadows.width, d = shadows.depth;
+    for (int tz = a->z0; tz < a->z1; tz++) {
+        for (int tx = a->x0; tx < a->x1; tx++) {
             float max_sun = -1e9f, max_around = -1e9f;
             int ci0 = tx * SHADOW_CELLS - 1, cj0 = tz * SHADOW_CELLS - 1;
             for (int j = cj0; j <= cj0 + SHADOW_CELLS + 1; j++) {
                 int jj = j < 0 ? 0 : (j >= d ? d - 1 : j);
                 for (int i = ci0; i <= ci0 + SHADOW_CELLS + 1; i++) {
                     int ii = i < 0 ? 0 : (i >= w ? w - 1 : i);
-                    const float *cell = &map[(jj * w + ii) * 2];
+                    const float *cell = &shadows.map[(jj * w + ii) * 2];
                     max_sun = cell[0] > max_sun ? cell[0] : max_sun;
                     max_around = cell[1] > max_around ? cell[1] : max_around;
                 }
@@ -2008,96 +2130,171 @@ static void shadow_compute(int x0, int z0, int x1, int z1)
     }
 }
 
+static int shadow_bands(int from, int to)
+{
+    return (to - from + SHADOW_BAND - 1) / SHADOW_BAND;
+}
+
+static shadow_area widened(const shadow_area *a, int by)
+{
+    shadow_area wide = { a->x0 - by, a->z0 - by, a->x1 + by, a->z1 + by };
+    wide.x0 = wide.x0 < 0 ? 0 : wide.x0;
+    wide.z0 = wide.z0 < 0 ? 0 : wide.z0;
+    wide.x1 = wide.x1 > scene.width ? scene.width : wide.x1;
+    wide.z1 = wide.z1 > scene.height ? scene.height : wide.z1;
+    return wide;
+}
+
+/** Remakes the shadows after the chunks marked `building` were made anew */
 static void shadow_update(void)
 {
     if (!shadow_alloc()) {
         return;
     }
+    static shadow_area areas[MAX_CHUNKS_PER_SIDE * MAX_CHUNKS_PER_SIDE + 1];
+    int count = 0;
     if (!shadows.valid) {
-        shadows.x0 = shadows.z0 = 0;
-        shadows.x1 = scene.width;
-        shadows.z1 = scene.height;
+        // nothing casts a shadow yet where the chunks are not made
+        for (int i = 0; i < shadows.width * shadows.depth; i++) {
+            shadows.height[i] = SHADOW_FLOOR;
+            shadows.map[i * 2] = SHADOW_LOWEST;
+            shadows.map[i * 2 + 1] = SHADOW_FLOOR;
+        }
+        for (int i = 0; i < scene.width * scene.height; i++) {
+            shadows.tile_max[i * 2] = SHADOW_LOWEST;
+            shadows.tile_max[i * 2 + 1] = SHADOW_FLOOR;
+        }
+        shadows.valid = 1;
     }
-    if (shadows.x1 <= shadows.x0 || shadows.z1 <= shadows.z0) {
-        return;
-    }
-    int x0 = shadows.x0 < 0 ? 0 : shadows.x0, z0 = shadows.z0 < 0 ? 0 : shadows.z0;
-    int x1 = shadows.x1 > scene.width ? scene.width : shadows.x1;
-    int z1 = shadows.z1 > scene.height ? scene.height : shadows.z1;
-    shadow_raster_region(x0, z0, x1, z1);
-    // shadows fall a few tiles away from what casts them
-    const int fall = 5;
-    x0 = x0 - fall < 0 ? 0 : x0 - fall;
-    z0 = z0 - fall < 0 ? 0 : z0 - fall;
-    x1 = x1 + fall > scene.width ? scene.width : x1 + fall;
-    z1 = z1 + fall > scene.height ? scene.height : z1 + fall;
-    shadow_compute(x0, z0, x1, z1);
-    for (int cz = z0 / CHUNK_SIZE; cz <= (z1 - 1) / CHUNK_SIZE && cz < scene.chunks_y; cz++) {
-        for (int cx = x0 / CHUNK_SIZE; cx <= (x1 - 1) / CHUNK_SIZE && cx < scene.chunks_x; cx++) {
-            unbake(&scene.chunks[cz * scene.chunks_x + cx]);
+    for (int cy = 0; cy < scene.chunks_y; cy++) {
+        for (int cx = 0; cx < scene.chunks_x; cx++) {
+            const chunk *c = &scene.chunks[cy * scene.chunks_x + cx];
+            if (c->building) {
+                shadow_area a = { (int) floorf(fminf(c->box_min.x, c->old_min.x)), (int) floorf(fminf(c->box_min.z, c->old_min.z)),
+                    (int) fmaxf(c->box_max.x, c->old_max.x) + 1, (int) fmaxf(c->box_max.z, c->old_max.z) + 1 };
+                count = add_shadow_area(areas, count, widened(&a, 0));
+            }
         }
     }
-    // triangles may stick into the chunks below and right of their own
-    for (int cz = (z0 - SHADOW_REACH) / CHUNK_SIZE; cz < z0 / CHUNK_SIZE; cz++) {
-        for (int cx = 0; cz >= 0 && cx < scene.chunks_x; cx++) {
-            unbake(&scene.chunks[cz * scene.chunks_x + cx]);
+    for (int i = 0; i < count; i++) {
+        system_parallel(shadow_bands(areas[i].z0, areas[i].z1), shadow_raster_band, &areas[i]);
+    }
+    for (int i = 0; i < count; i++) {
+        // shadows fall a few tiles away from what casts them
+        shadow_area a = widened(&areas[i], SHADOW_FALL);
+        shadow_sun_heights(&a);
+        // a tile more, for the rows around the area that the blur needs
+        system_parallel(shadow_bands(a.z0, a.z1 + 1), shadow_blur_band, &a);
+        system_parallel(shadow_bands(a.z0, a.z1), shadow_finish_band, &a);
+        // the tiles around look a cell into the area
+        shadow_area tiles = widened(&a, 1);
+        shadow_tiles(&tiles);
+        // triangles may stick out of their own chunks
+        shadow_area reached = widened(&a, SHADOW_REACH);
+        for (int cz = reached.z0 / CHUNK_SIZE; cz <= (reached.z1 - 1) / CHUNK_SIZE && cz < scene.chunks_y; cz++) {
+            for (int cx = reached.x0 / CHUNK_SIZE; cx <= (reached.x1 - 1) / CHUNK_SIZE && cx < scene.chunks_x; cx++) {
+                unbake(&scene.chunks[cz * scene.chunks_x + cx]);
+            }
         }
     }
-    for (int cx = (x0 - SHADOW_REACH) / CHUNK_SIZE; cx >= 0 && cx < x0 / CHUNK_SIZE; cx++) {
-        for (int cz = 0; cz < scene.chunks_y; cz++) {
-            unbake(&scene.chunks[cz * scene.chunks_x + cx]);
-        }
-    }
-    shadows.valid = 1;
-    shadows.x0 = shadows.z0 = shadows.x1 = shadows.z1 = 0;
 }
 
-static unsigned int compute_chunk_hash(int cx, int cy)
+#define CHANGED_LOOK 1   // a crop grew, a house was improved: soon enough
+#define CHANGED_LAYOUT 2 // something was built or demolished: to be seen at once
+#define SEEN_AROUND 2    // tiles around a chunk that its triangles depend on: shores, connections
+
+/** What stands on a tile, and how it looks */
+static void hash_tile(int x, int y, unsigned int *layout, unsigned int *look)
 {
-    unsigned int h = 0x12345u + (unsigned int) scene.climate;
-    h = hash_combine(h, (unsigned int) (scene.palette * 32 + scene.art * 16 + scene.orientation));
-    h = hash_combine(h, overlay ? (unsigned int) overlay->type + 1 : 0);
-    int x0 = cx * CHUNK_SIZE, y0 = cy * CHUNK_SIZE;
-    for (int y = y0; y < y0 + CHUNK_SIZE && y < scene.height; y++) {
-        for (int x = x0; x < x0 + CHUNK_SIZE && x < scene.width; x++) {
-            int grid_offset = offset_of(x, y);
-            h = hash_combine(h, (unsigned int) map_terrain_get(grid_offset));
-            h = hash_combine(h, (unsigned int) map_image_at(grid_offset));
-            h = hash_combine(h, (unsigned int) map_elevation_at(grid_offset));
+    int grid_offset = offset_of(x, y);
+    unsigned int h = 0x12345u, l = 0x54321u;
+    // how far the water reaches does not show
+    h = hash_combine(h, (unsigned int) map_terrain_get(grid_offset) & ~(unsigned int) (TERRAIN_RESERVOIR_RANGE | TERRAIN_FOUNTAIN_RANGE));
+    h = hash_combine(h, (unsigned int) map_elevation_at(grid_offset));
+    h = hash_combine(h, (unsigned int) map_property_is_plaza_or_earthquake(grid_offset));
+    l = hash_combine(l, (unsigned int) map_image_at(grid_offset));
+    if (overlay) {
+        l = hash_combine(l, overlay_tile_color(grid_offset));
+    }
+    int building_id = map_building_at(grid_offset);
+    if (building_id) {
+        building *b = building_get(building_id);
+        if (building_is_house(b->type)) {
+            // houses improve, merge and split all the time: only what the player does is urgent
+            h = hash_combine(h, b->state == BUILDING_STATE_DELETED_BY_PLAYER ? 2 : 1);
+            l = hash_combine(l, (unsigned int) (b->type * 65536 + building_id));
+            l = hash_combine(l, (unsigned int) b->state);
+        } else {
+            h = hash_combine(h, (unsigned int) (b->type * 65536 + building_id));
+            h = hash_combine(h, (unsigned int) b->state);
+        }
+        if (b->x == x && b->y == y) {
+            l = hash_combine(l, (unsigned int) b->size);
             if (overlay) {
-                h = hash_combine(h, overlay_tile_color(grid_offset));
+                l = hash_combine(l, (unsigned int) overlay->show_building(b));
             }
-            int building_id = map_building_at(grid_offset);
-            if (building_id) {
-                building *b = building_get(building_id);
-                h = hash_combine(h, (unsigned int) building_id);
-                if (overlay && b->x == x && b->y == y) {
-                    h = hash_combine(h, (unsigned int) overlay->show_building(b));
-                }
-                if (b->x == x && b->y == y) {
-                    h = hash_combine(h, (unsigned int) b->type);
-                    h = hash_combine(h, (unsigned int) b->size);
-                    h = hash_combine(h, (unsigned int) b->state);
-                    h = hash_combine(h, (unsigned int) b->subtype.house_level);
-                    h = hash_combine(h, (unsigned int) (b->house_population > 0));
-                    h = hash_combine(h, (unsigned int) b->loads_stored);
-                    // a farm's crop pictures change every 10 points of growth
-                    h = hash_combine(h, (unsigned int) (b->data.industry.progress /
-                        (b->type >= BUILDING_WHEAT_FARM && b->type <= BUILDING_PIG_FARM ? 10 : 25)));
-                }
+            l = hash_combine(l, (unsigned int) b->subtype.house_level);
+            l = hash_combine(l, (unsigned int) (b->house_population > 0));
+            // only what the models show: a change remakes the whole chunk. The fields of the
+            // other buildings share their place with stocks that change all the time
+            if (b->type == BUILDING_WAREHOUSE_SPACE) {
+                l = hash_combine(l, (unsigned int) b->loads_stored);
+            } else if (b->type >= BUILDING_WHEAT_FARM && b->type <= BUILDING_PIG_FARM) {
+                // a farm's crop pictures change every 10 points of growth
+                l = hash_combine(l, (unsigned int) (b->data.industry.progress / 10));
             }
         }
     }
-    // buildings in neighbouring chunks may connect to walls / aqueducts on our edge: their state
-    // is part of the image ids above, which is enough for the edge tiles themselves
-    return h;
+    *layout = h;
+    *look = l;
+}
+
+/** Marks the chunks that no longer look like the city. Returns if there are any */
+static int check_chunks(void)
+{
+    static unsigned int layouts[GRID_SIZE * GRID_SIZE], looks[GRID_SIZE * GRID_SIZE];
+    for (int y = 0; y < scene.height; y++) {
+        for (int x = 0; x < scene.width; x++) {
+            hash_tile(x, y, &layouts[y * scene.width + x], &looks[y * scene.width + x]);
+        }
+    }
+    const unsigned int all = hash_combine((unsigned int) scene.climate,
+        (unsigned int) (scene.palette * 32 + scene.art * 16 + scene.orientation));
+    int any = 0;
+    for (int cy = 0; cy < scene.chunks_y; cy++) {
+        for (int cx = 0; cx < scene.chunks_x; cx++) {
+            chunk *c = &scene.chunks[cy * scene.chunks_x + cx];
+            unsigned int layout = hash_combine(all, overlay ? (unsigned int) overlay->type + 1 : 0), look = 1;
+            int x0 = cx * CHUNK_SIZE, y0 = cy * CHUNK_SIZE;
+            for (int y = y0 - SEEN_AROUND; y < y0 + CHUNK_SIZE + SEEN_AROUND; y++) {
+                for (int x = x0 - SEEN_AROUND; x < x0 + CHUNK_SIZE + SEEN_AROUND; x++) {
+                    if (!inside(x, y)) {
+                        continue;
+                    }
+                    layout = hash_combine(layout, layouts[y * scene.width + x]);
+                    if (x >= x0 && y >= y0 && x < x0 + CHUNK_SIZE && y < y0 + CHUNK_SIZE) {
+                        look = hash_combine(look, looks[y * scene.width + x]);
+                    }
+                }
+            }
+            if (layout != c->layout || !c->valid) {
+                c->changed = CHANGED_LAYOUT;
+            } else if (look != c->look && !c->changed) {
+                c->changed = CHANGED_LOOK;
+            }
+            c->layout = layout;
+            c->look = look;
+            any |= c->changed;
+        }
+    }
+    return any;
 }
 
 static void reset_chunks(void)
 {
     for (int i = 0; i < MAX_CHUNKS_PER_SIDE * MAX_CHUNKS_PER_SIDE; i++) {
         scene.chunks[i].valid = 0;
-        scene.chunks[i].hash = 0;
+        scene.chunks[i].changed = CHANGED_LAYOUT;
     }
 }
 
@@ -2221,6 +2418,81 @@ void scene3d_invalidate(void)
     scene.force_rebuild = 1;
 }
 
+void scene3d_city_changed(void)
+{
+    scene.check_now = 1;
+}
+
+void scene3d_set_gradual(int gradual)
+{
+    scene.gradual = gradual;
+}
+
+/** The heights of what stands on the tiles, from what is known without making the models */
+static void compute_tops(void)
+{
+    for (int i = 1; i < MAX_BUILDINGS; i++) {
+        building *b = building_get(i);
+        if (!is_standing(b)) {
+            continue;
+        }
+        int size = b->size > 0 ? b->size : 1;
+        if (!inside(b->x, b->y) || b->type == BUILDING_ROAD) {
+            continue;
+        }
+        float top = tile_at(b->x, b->y)->corner[0] + model_building_height(b);
+        for (int dy = 0; dy < size; dy++) {
+            for (int dx = 0; dx < size; dx++) {
+                raise_top(b->x + dx, b->y + dy, top);
+            }
+        }
+    }
+    for (int y = 0; y < scene.height; y++) {
+        for (int x = 0; x < scene.width; x++) {
+            int terrain = map_terrain_get(offset_of(x, y));
+            float base = tile_at(x, y)->corner[0];
+            if (terrain & TERRAIN_WALL) {
+                raise_top(x, y, base + 0.8f);
+            } else if (terrain & TERRAIN_TREE) {
+                raise_top(x, y, base + 0.6f);
+            } else if (terrain & TERRAIN_AQUEDUCT) {
+                raise_top(x, y, base + 0.72f);
+            }
+        }
+    }
+}
+
+/** Makes the chunks marked `building`, and their shadows */
+static void build_marked_chunks(void)
+{
+    for (int cy = 0; cy < scene.chunks_y; cy++) {
+        for (int cx = 0; cx < scene.chunks_x; cx++) {
+            chunk *c = &scene.chunks[cy * scene.chunks_x + cx];
+            if (c->building) {
+                vec3 corner = v3((float) cx * CHUNK_SIZE, 0, (float) cy * CHUNK_SIZE);
+                c->old_min = c->valid ? c->box_min : corner;
+                c->old_max = c->valid ? c->box_max : corner;
+                build_chunk(cx, cy);
+            }
+        }
+    }
+    add_buildings();
+    for (int cy = 0; cy < scene.chunks_y; cy++) {
+        for (int cx = 0; cx < scene.chunks_x; cx++) {
+            chunk *c = &scene.chunks[cy * scene.chunks_x + cx];
+            if (c->building) {
+                update_chunk_bounds(c, cx, cy);
+                c->valid = 1;
+                c->changed = 0;
+            }
+        }
+    }
+    shadow_update();
+    for (int i = 0; i < scene.chunks_x * scene.chunks_y; i++) {
+        scene.chunks[i].building = 0;
+    }
+}
+
 void scene3d_update(void)
 {
     int width, height;
@@ -2248,87 +2520,82 @@ void scene3d_update(void)
         }
     }
     int resized = width != scene.width || height != scene.height || climate != scene.climate;
-    if (!resized && !scene.force_rebuild && scene.last_check && now - scene.last_check < CHECK_INTERVAL_MILLIS &&
-        now >= scene.last_check) {
-        return;
+    int any = 0, shown_overlay = overlay ? overlay->type + 1 : 0;
+    if (resized || scene.force_rebuild || scene.check_now || shown_overlay != scene.overlay_type || !scene.last_check ||
+        now - scene.last_check >= CHECK_INTERVAL_MILLIS || now < scene.last_check) {
+        scene.last_check = now ? now : 1;
+        scene.check_now = 0;
+        scene.overlay_type = shown_overlay;
+        if (resized || scene.force_rebuild) {
+            scene.width = width;
+            scene.height = height;
+            scene.climate = climate;
+            scene.chunks_x = (width + CHUNK_SIZE - 1) / CHUNK_SIZE;
+            scene.chunks_y = (height + CHUNK_SIZE - 1) / CHUNK_SIZE;
+            reset_chunks();
+            shadows.valid = 0;
+            scene.force_rebuild = 0;
+            scene.rest_until = 0;
+        }
+        any = check_chunks();
+        if (any) {
+            // heights and walkability are cheap: recompute everything
+            compute_heights();
+            compute_tops();
+        }
     }
-    scene.last_check = now ? now : 1;
-    if (resized || scene.force_rebuild) {
-        scene.width = width;
-        scene.height = height;
-        scene.climate = climate;
-        scene.chunks_x = (width + CHUNK_SIZE - 1) / CHUNK_SIZE;
-        scene.chunks_y = (height + CHUNK_SIZE - 1) / CHUNK_SIZE;
-        reset_chunks();
-        shadows.valid = 0;
-        scene.force_rebuild = 0;
+    if (scene.gradual && !photo) {
+        return; // see scene3d_build_view()
     }
-    int any_dirty = 0;
+    any = 0;
+    for (int i = 0; i < scene.chunks_x * scene.chunks_y; i++) {
+        any |= scene.chunks[i].building = scene.chunks[i].changed != 0;
+    }
+    if (any) {
+        build_marked_chunks();
+    }
+}
+
+void scene3d_build_view(vec3 eye, float max_distance)
+{
+    // what is missing in the picture or was just built there: at once. Something else that changed:
+    // one chunk at a time with pauses, what is in the picture first
+    int urgent = 0, waiting = -1;
+    float waiting_rank = 0;
     for (int cy = 0; cy < scene.chunks_y; cy++) {
         for (int cx = 0; cx < scene.chunks_x; cx++) {
             chunk *c = &scene.chunks[cy * scene.chunks_x + cx];
-            unsigned int h = compute_chunk_hash(cx, cy);
-            if (!c->valid || c->hash != h) {
-                c->valid = 0;
-                c->hash = h;
-                any_dirty = 1;
-                shadow_mark(cx * CHUNK_SIZE, cy * CHUNK_SIZE, (cx + 1) * CHUNK_SIZE + SHADOW_REACH,
-                    (cy + 1) * CHUNK_SIZE + SHADOW_REACH);
+            if (!c->changed) {
+                continue;
+            }
+            vec3 lo = v3((float) cx * CHUNK_SIZE, -1, (float) cy * CHUNK_SIZE);
+            vec3 hi = v3(lo.x + CHUNK_SIZE + SHADOW_REACH, 8, lo.z + CHUNK_SIZE + SHADOW_REACH);
+            float dx = eye.x < lo.x ? lo.x - eye.x : (eye.x > hi.x ? eye.x - hi.x : 0);
+            float dz = eye.z < lo.z ? lo.z - eye.z : (eye.z > hi.z ? eye.z - hi.z : 0);
+            float distance = sqrtf(dx * dx + dz * dz);
+            int seen = distance <= max_distance && r3d_box_visible(lo, hi);
+            if (seen && c->changed == CHANGED_LAYOUT) {
+                c->building = 1;
+                urgent = 1;
+                continue;
+            }
+            float rank = distance + (seen ? 0 : 1000) + (c->valid ? 500 : 0);
+            if (waiting < 0 || rank < waiting_rank) {
+                waiting = cy * scene.chunks_x + cx;
+                waiting_rank = rank;
             }
         }
     }
-    if (!any_dirty) {
-        return;
-    }
-    // heights and walkability are cheap: recompute everything
-    compute_heights();
-    for (int cy = 0; cy < scene.chunks_y; cy++) {
-        for (int cx = 0; cx < scene.chunks_x; cx++) {
-            if (!scene.chunks[cy * scene.chunks_x + cx].valid) {
-                build_chunk(cx, cy);
-            }
-        }
-    }
-    add_buildings();
-    for (int cy = 0; cy < scene.chunks_y; cy++) {
-        for (int cx = 0; cx < scene.chunks_x; cx++) {
-            chunk *c = &scene.chunks[cy * scene.chunks_x + cx];
-            if (!c->valid) {
-                update_chunk_bounds(c, cx, cy);
-                c->valid = 1;
-            }
-        }
-    }
-    shadow_update();
-    // tile tops of unchanged chunks were reset by compute_heights(): restore them
-    for (int i = 1; i < MAX_BUILDINGS; i++) {
-        building *b = building_get(i);
-        if (!is_standing(b)) {
-            continue;
-        }
-        int size = b->size > 0 ? b->size : 1;
-        float top = tile_at(b->x, b->y)->corner[0] + model_building_height(b);
-        if (!inside(b->x, b->y) || b->type == BUILDING_ROAD) {
-            continue;
-        }
-        for (int dy = 0; dy < size; dy++) {
-            for (int dx = 0; dx < size; dx++) {
-                raise_top(b->x + dx, b->y + dy, top);
-            }
-        }
-    }
-    for (int y = 0; y < scene.height; y++) {
-        for (int x = 0; x < scene.width; x++) {
-            int terrain = map_terrain_get(offset_of(x, y));
-            float base = tile_at(x, y)->corner[0];
-            if (terrain & TERRAIN_WALL) {
-                raise_top(x, y, base + 0.8f);
-            } else if (terrain & TERRAIN_TREE) {
-                raise_top(x, y, base + 0.6f);
-            } else if (terrain & TERRAIN_AQUEDUCT) {
-                raise_top(x, y, base + 0.72f);
-            }
-        }
+    time_millis now = time_get_millis();
+    if (urgent) {
+        build_marked_chunks();
+    } else if (waiting >= 0 && (now >= scene.rest_until || scene.rest_until - now > MOST_REST_MILLIS)) {
+        scene.chunks[waiting].building = 1;
+        clock_t start = clock();
+        build_marked_chunks();
+        double took = (double) (clock() - start) * 1000.0 / CLOCKS_PER_SEC;
+        took = took * REST_FACTOR > MOST_REST_MILLIS ? MOST_REST_MILLIS : took * REST_FACTOR;
+        scene.rest_until = now + (time_millis) took;
     }
 }
 
@@ -3041,32 +3308,6 @@ static void bake_shadows(chunk *c)
     c->baked = 1;
 }
 
-static int make_bounds(batch *tb)
-{
-    int blocks = (tb->count + BLOCK - 1) / BLOCK;
-    if (tb->bounds_capacity < blocks) {
-        vec3 *bounds = realloc(tb->bounds, (size_t) blocks * 2 * sizeof(vec3));
-        if (!bounds) {
-            return 0;
-        }
-        tb->bounds = bounds;
-        tb->bounds_capacity = blocks;
-    }
-    for (int i = 0; i < blocks; i++) {
-        const r3d_tvertex *v = &tb->v[i * BLOCK];
-        const int count = i == blocks - 1 ? tb->count - i * BLOCK : BLOCK;
-        vec3 lo = v3(v->x, v->y, v->z), hi = lo;
-        for (int k = 1; k < count; k++) {
-            lo = v3(fminf(lo.x, v[k].x), fminf(lo.y, v[k].y), fminf(lo.z, v[k].z));
-            hi = v3(fmaxf(hi.x, v[k].x), fmaxf(hi.y, v[k].y), fmaxf(hi.z, v[k].z));
-        }
-        tb->bounds[2 * i] = lo;
-        tb->bounds[2 * i + 1] = hi;
-    }
-    tb->bounded = tb->count;
-    return 1;
-}
-
 static float gap(float at, float lo, float hi)
 {
     return at < lo ? lo - at : (at > hi ? at - hi : 0);
@@ -3097,7 +3338,9 @@ static void draw_batch(batch *tb, const unsigned char *baked, vec3 eye, float re
         if (baked) {
             r3d_set_vertex_light(baked + from);
         }
+        r3d_vertices_stay(1); // chunks only change between frames
         r3d_draw_textured(tb->v + from, to - from, texture, R3D_TEXTURE_FALLBACK, 0, 0, 0, 0, tb->double_sided);
+        r3d_vertices_stay(0);
     }
 }
 
@@ -3473,6 +3716,29 @@ int scene3d_raycast(vec3 origin, vec3 direction, float max_distance, int *tile_x
         travelled += step * (1 + travelled * 0.02f);
     }
     return 0;
+}
+
+unsigned int scene3d_fingerprint(int shadows_too)
+{
+    unsigned int h = 1;
+    for (int i = 0; i < scene.chunks_x * scene.chunks_y; i++) {
+        const chunk *c = &scene.chunks[i];
+        for (int b = 0; b < c->batch_count; b++) {
+            const batch *tb = &c->batches[b];
+            h = hash_combine(h, (unsigned int) tb->key);
+            for (int k = 0; k < tb->count; k++) {
+                unsigned int parts[sizeof(r3d_tvertex) / sizeof(unsigned int)];
+                memcpy(parts, &tb->v[k], sizeof(parts));
+                for (unsigned int n = 0; n < sizeof(parts) / sizeof(parts[0]); n++) {
+                    h = hash_combine(h, parts[n]);
+                }
+            }
+        }
+    }
+    for (int i = 0; shadows_too && shadows.map && i < shadows.width * shadows.depth * 2; i++) {
+        h = hash_combine(h, (unsigned int) (int) (shadows.map[i] * 4096));
+    }
+    return h;
 }
 
 int scene3d_static_triangle_count(void)

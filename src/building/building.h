@@ -151,6 +151,12 @@ void building_clear_related_data(building *b);
 
 void building_update_state(void);
 
+/**
+ * What was demolished or taken back normally goes in the course of the next day. While the game is
+ * paused there is no such day: this makes it go at once, so that the player can build there.
+ */
+void building_update_state_if_paused(void);
+
 void building_update_desirability(void);
 
 int building_is_house(building_type type);

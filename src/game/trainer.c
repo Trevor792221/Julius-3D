@@ -13,7 +13,7 @@
 #include "figure/type.h"
 #include "game/resource.h"
 #include "graphics/window.h"
-#include "scenario/data.h"
+#include "scenario/building.h"
 #include "scenario/invasion.h"
 
 #define MAX_RATING 100
@@ -195,9 +195,7 @@ static int stock_warehouses(void)
 
 static int unlock_all_buildings(void)
 {
-    for (int i = 0; i < MAX_ALLOWED_BUILDINGS; i++) {
-        scenario.allowed_buildings[i] = 1;
-    }
+    scenario_building_allow_all();
     building_menu_update();
     return 1;
 }
@@ -251,8 +249,7 @@ int game_trainer_run_action(trainer_action action)
         case TRAINER_ACTION_KILL_ENEMIES:
             return kill_all_enemies();
         case TRAINER_ACTION_START_INVASION:
-            scenario_invasion_start_from_cheat();
-            return 1;
+            return scenario_invasion_start_from_cheat();
         case TRAINER_ACTION_WIN_MISSION:
             city_victory_force_win();
             return 1;
@@ -261,12 +258,17 @@ int game_trainer_run_action(trainer_action action)
     }
 }
 
-void game_trainer_on_tick(void)
+void game_trainer_on_spent(void)
 {
     if (data.toggles[TRAINER_TOGGLE_INFINITE_MONEY] &&
         city_data.finance.treasury < TRAINER_INFINITE_MONEY_AMOUNT) {
         add_money(TRAINER_INFINITE_MONEY_AMOUNT - city_data.finance.treasury);
     }
+}
+
+void game_trainer_on_tick(void)
+{
+    game_trainer_on_spent();
     if (data.toggles[TRAINER_TOGGLE_LOCK_RATINGS]) {
         max_ratings();
     }

@@ -2,6 +2,10 @@
 // Loads real saved games, runs every trainer action/toggle and verifies the effect.
 
 #include "building/building.h"
+#include "building/construction.h"
+#include "building/destruction.h"
+#include "building/menu.h"
+#include "building/model.h"
 #include "building/type.h"
 #include "city/data_private.h"
 #include "city/finance.h"
@@ -20,7 +24,15 @@
 #include "game/tick.h"
 #include "game/time.h"
 #include "game/trainer.h"
+#include "game/tutorial.h"
+#include "game/undo.h"
+#include "map/building.h"
+#include "map/grid.h"
+#include "map/terrain.h"
+#include "map/tiles.h"
 #include "scenario/building.h"
+#include "scenario/data.h"
+#include "scenario/property.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -181,7 +193,7 @@ static void test_enemies(void)
         "kill all enemies: %d on map, %d killed, %d left", enemies, killed, count_alive_enemies());
 
     game_trainer_set_enabled(TRAINER_TOGGLE_NO_INVASIONS, 1);
-    game_trainer_run_action(TRAINER_ACTION_START_INVASION);
+    CHECK(game_trainer_run_action(TRAINER_ACTION_START_INVASION), "an invasion is announced");
     run_ticks(50);
     CHECK(count_alive_enemies() > 0, "start invasion works even with 'no invasions' on (%d enemies)",
         count_alive_enemies());
@@ -198,6 +210,211 @@ static void test_victory(void)
     game_tick_run();
     // the victory dialog was shown (the test stub then picks "continue governing")
     CHECK(city_data.mission.victory_message_shown && city_data.mission.has_won, "win mission now");
+}
+
+static void build_forum(int *x, int *y)
+{
+    for (*y = 2; *y < map_grid_height() - 4; (*y)++) {
+        for (*x = 2; *x < map_grid_width() - 4; (*x)++) {
+            if (map_tiles_are_clear(*x, *y, 2, TERRAIN_NOT_CLEAR)) {
+                int offset = map_grid_offset(*x, *y);
+                building_construction_set_type(BUILDING_FORUM);
+                building_construction_start(*x, *y, offset);
+                building_construction_update(*x, *y, offset);
+                building_construction_place();
+                building_construction_clear_type();
+                return;
+            }
+        }
+    }
+}
+
+static void test_construction(void)
+{
+    if (!load("brugle-massilia-start.sav")) {
+        return;
+    }
+    int price = model_get_building(BUILDING_FORUM)->cost;
+    int x, y;
+    // built for free, and the switch turned off before it is taken back: no money out of nothing
+    int treasury = city_data.finance.treasury = 1000;
+    game_trainer_set_enabled(TRAINER_TOGGLE_FREE_CONSTRUCTION, 1);
+    build_forum(&x, &y);
+    CHECK(map_building_at(map_grid_offset(x, y)) && city_finance_treasury() == treasury, "a forum for free");
+    game_trainer_set_enabled(TRAINER_TOGGLE_FREE_CONSTRUCTION, 0);
+    game_undo_perform();
+    CHECK(city_finance_treasury() == treasury, "taking back what was free returns nothing (%d -> %d)", treasury,
+        city_finance_treasury());
+    run_ticks(60);
+    // paid for, and taken back with the switch on: the money comes back
+    treasury = city_data.finance.treasury = 1000;
+    build_forum(&x, &y);
+    CHECK(city_finance_treasury() == treasury - price, "a forum for %d", price);
+    game_trainer_set_enabled(TRAINER_TOGGLE_FREE_CONSTRUCTION, 1);
+    game_undo_perform();
+    CHECK(city_finance_treasury() == treasury, "taking back what was paid for returns it");
+    run_ticks(60);
+    // free however deep the city is in debt
+    city_data.finance.treasury = -7000;
+    build_forum(&x, &y);
+    CHECK(map_building_at(map_grid_offset(x, y)), "free construction also works in debt");
+    CHECK(city_finance_treasury() == -7000, "and does not add to it");
+    game_undo_perform();
+    run_ticks(60);
+    game_trainer_reset();
+    city_data.finance.treasury = -7000;
+    build_forum(&x, &y);
+    CHECK(!map_building_at(map_grid_offset(x, y)), "without it, nobody builds in such debt");
+    // while the game is paused there is no tick to bring in more
+    game_trainer_set_enabled(TRAINER_TOGGLE_INFINITE_MONEY, 1);
+    build_forum(&x, &y);
+    CHECK(map_building_at(map_grid_offset(x, y)) && city_finance_treasury() == TRAINER_INFINITE_MONEY_AMOUNT,
+        "infinite money while paused: %d", city_finance_treasury());
+    game_trainer_reset();
+}
+
+static void test_once(void)
+{
+    if (!load("brugle-massilia-start.sav")) {
+        return;
+    }
+    int savings = city_data.emperor.personal_savings;
+    game_trainer_run_action(TRAINER_ACTION_ADD_SAVINGS);
+    CHECK(city_data.emperor.personal_savings == savings + 5000, "+5,000 Dn personal savings");
+    game_trainer_run_action(TRAINER_ACTION_MAX_RATINGS);
+    CHECK(city_rating_culture() == 100 && city_rating_prosperity() == 100 && city_rating_peace() == 100 &&
+        city_rating_favor() == 100, "all ratings at 100");
+    for (int i = 0; i < 5; i++) {
+        city_data.religion.gods[i].happiness = 0;
+        city_data.religion.gods[i].wrath_bolts = 50;
+    }
+    game_trainer_run_action(TRAINER_ACTION_PLEASE_GODS);
+    int pleased = 1;
+    for (int i = 0; i < 5; i++) {
+        pleased &= city_data.religion.gods[i].happiness == 100 && !city_data.religion.gods[i].wrath_bolts;
+    }
+    CHECK(pleased, "all gods pleased");
+    // a second time there is nothing left to fill
+    game_trainer_run_action(TRAINER_ACTION_FILL_GRANARIES);
+    game_trainer_run_action(TRAINER_ACTION_STOCK_WAREHOUSES);
+    CHECK(!game_trainer_run_action(TRAINER_ACTION_FILL_GRANARIES) && !game_trainer_run_action(TRAINER_ACTION_STOCK_WAREHOUSES),
+        "full stores stay as they are");
+    CHECK(!game_trainer_run_action(TRAINER_ACTION_KILL_ENEMIES), "no enemies to kill in a peaceful city");
+    for (int i = 0; i < TRAINER_TOGGLE_MAX; i++) {
+        int before = game_trainer_is_enabled(i);
+        game_trainer_toggle(i);
+        int on = game_trainer_is_enabled(i);
+        game_trainer_toggle(i);
+        CHECK(!before && on && !game_trainer_is_enabled(i), "switch %d goes on and off", i);
+    }
+}
+
+static void test_happy_gods(void)
+{
+    if (!load("brugle-massilia-start.sav")) {
+        return;
+    }
+    game_trainer_set_enabled(TRAINER_TOGGLE_HAPPY_GODS, 1);
+    int lowest = 100;
+    for (int i = 0; i < 24; i++) {
+        run_ticks(400);
+        for (int g = 0; g < 5; g++) {
+            if (city_data.religion.gods[g].happiness < lowest) {
+                lowest = city_data.religion.gods[g].happiness;
+            }
+        }
+    }
+    CHECK(lowest == 100, "happy gods: never below 100 in a year (%d)", lowest);
+}
+
+static int count_ruins(void)
+{
+    int n = 0;
+    for (int i = 1; i < MAX_BUILDINGS; i++) {
+        building *b = building_get(i);
+        n += b->state == BUILDING_STATE_IN_USE && b->type == BUILDING_BURNING_RUIN;
+    }
+    return n;
+}
+
+static int houses_left_after_fire(int protected)
+{
+    if (!load("brugle-massilia-start.sav")) {
+        return 0;
+    }
+    game_trainer_set_enabled(TRAINER_TOGGLE_NO_FIRE_COLLAPSE, protected);
+    // every fifth house on fire, and no prefects
+    int lit = 0;
+    for (int i = 1; i <= building_get_highest_id(); i++) {
+        building *b = building_get(i);
+        if (b->state == BUILDING_STATE_IN_USE && b->type == BUILDING_PREFECTURE) {
+            b->state = BUILDING_STATE_DELETED_BY_PLAYER;
+        } else if (b->state == BUILDING_STATE_IN_USE && b->house_size && b->type != BUILDING_BURNING_RUIN && ++lit % 5 == 0) {
+            building_destroy_by_fire(b);
+        }
+    }
+    run_ticks(2500);
+    CHECK(count_ruins() == 0 || !protected, "the fires burnt out (%d left)", count_ruins());
+    int left = 0;
+    for (int i = 1; i < MAX_BUILDINGS; i++) {
+        building *b = building_get(i);
+        left += b->state == BUILDING_STATE_IN_USE && b->house_size;
+    }
+    return left;
+}
+
+static void test_fire(void)
+{
+    int with = houses_left_after_fire(1), without = houses_left_after_fire(0);
+    CHECK(with > without, "a fire does not spread with 'no fires' on: %d houses left, %d without", with, without);
+}
+
+static void test_unlock(void)
+{
+    if (!load("brugle-massilia-start.sav")) {
+        return;
+    }
+    // the first missions keep most of the menu closed, whatever the map allows
+    scenario_set_custom(0);
+    scenario_set_campaign_rank(0);
+    tutorial_init();
+    building_menu_update();
+    CHECK(!building_menu_is_enabled(BUILDING_FORUM), "no forum at the start of the first mission");
+    game_trainer_run_action(TRAINER_ACTION_UNLOCK_BUILDINGS);
+    int closed = 0;
+    for (int menu = 0; menu < BUILD_MENU_MAX; menu++) {
+        for (int i = 0; i < 30 && building_menu_type(menu, i) > 0; i++) {
+            building_type type = building_menu_type(menu, i);
+            closed += !building_menu_is_enabled(type);
+        }
+    }
+    CHECK(closed == 0, "everything is on the menu then (%d missing)", closed);
+    building_menu_update();
+    CHECK(building_menu_is_enabled(BUILDING_FORUM), "and stays there when the mission goes on");
+    if (game_file_write_saved_game("unlocked.sav") && load("unlocked.sav")) {
+        building_menu_update();
+        CHECK(building_menu_is_enabled(BUILDING_FORUM) && building_menu_is_enabled(BUILDING_WHEAT_FARM),
+            "and after saving and loading");
+    }
+    file_remove("unlocked.sav");
+    if (load("brugle-massilia-start.sav")) {
+        CHECK(!scenario_building_is_all_allowed(), "but not in another city");
+    }
+}
+
+static void test_open_play(void)
+{
+    if (!load("brugle-massilia-start.sav")) {
+        return;
+    }
+    scenario.is_open_play = 1;
+    run_ticks(200);
+    CHECK(!city_data.mission.has_won, "a map without goals is not won by itself");
+    game_trainer_run_action(TRAINER_ACTION_WIN_MISSION);
+    game_tick_run();
+    CHECK(city_data.mission.has_won, "but it is with 'win mission now'");
+    run_ticks(200);
+    CHECK(city_victory_state() == VICTORY_STATE_NONE, "and the city goes on after that");
 }
 
 /** A number that changes with the contents of a file; 0 if there is none */
@@ -298,8 +515,14 @@ int main(void)
         return 1;
     }
     test_money_and_city();
+    test_construction();
+    test_once();
+    test_happy_gods();
+    test_fire();
+    test_unlock();
     test_enemies();
     test_victory();
+    test_open_play();
     test_autosave();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

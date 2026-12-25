@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L // clock_gettime
 // Automated checks for the 3D view (src/render3d).
 // Loads real saved games, builds the 3D scene and renders it from several cameras.
 // Usage: render3dtest [save file] [output directory for .ppm pictures] [width] [height]
@@ -16,6 +17,7 @@
 #include "game/game.h"
 #include "game/resource.h"
 #include "game/settings.h"
+#include "game/tick.h"
 #include "map/aqueduct.h"
 #include "map/bridge.h"
 #include "map/elevation.h"
@@ -40,6 +42,7 @@
 #include "map/tiles.h"
 #include "map/sprite.h"
 #include "platform/file_manager.h"
+#include "stub/task.h"
 #include "scenario/property.h"
 #include "scenario/editor.h"
 
@@ -85,7 +88,14 @@ static void write_ppm(const char *dir, const char *name, const color_t *pixels, 
 
 static double now_ms(void)
 {
+#if defined(__unix__) || defined(__APPLE__)
+    // clock() counts the time of all threads together
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double) t.tv_sec * 1000.0 + (double) t.tv_nsec / 1000000.0;
+#else
     return (double) clock() * 1000.0 / CLOCKS_PER_SEC;
+#endif
 }
 
 /** Fraction of pixels that are not sky (sky is a smooth blue-white gradient) */
@@ -802,6 +812,72 @@ static void change_climate(void)
     }
 }
 
+/** The picture must be the same however many threads share the drawing */
+static void check_threads(float x, float z)
+{
+    enum { W = 400, H = 260 };
+    static color_t one[W * H], many[W * H];
+    int differ = 0;
+    for (int i = 0; i < 4; i++) {
+        camera3d camera;
+        camera3d_frame frame;
+        camera3d_init(&camera, x, z, 0.6f + 1.4f * i);
+        camera.distance *= i == 1 ? 0.4f : (i == 2 ? 2.0f : 1.0f);
+        view3d_set_time(i == 3 ? VIEW3D_TIME_NIGHT : VIEW3D_TIME_DAY);
+        for (int warm = 0; warm < 3; warm++) { // the pictures it needs are made in the first ones
+            view3d_render(one, W, 0, 0, W, H, &camera, &frame);
+        }
+        stub_set_threads(1);
+        view3d_render(one, W, 0, 0, W, H, &camera, &frame);
+        stub_set_threads(4);
+        view3d_render(many, W, 0, 0, W, H, &camera, &frame);
+        differ += memcmp(one, many, sizeof(one)) != 0;
+    }
+    view3d_set_time(0);
+    stub_set_threads(0);
+    CHECK(!differ, "one thread and four draw the same (%d of 4 pictures differ)", differ);
+}
+
+/** A city that is made bit by bit while it is played must end up like one that is made anew */
+static void check_gradual(float x, float z)
+{
+    enum { W = 120, H = 80 };
+    static color_t picture[W * H];
+    static unsigned int millis = 1000000;
+    camera3d camera;
+    camera3d_init(&camera, x, z, 0.6f);
+    scene3d_set_gradual(1);
+    scene3d_invalidate();
+    int late = 0, demolished = 0;
+    for (int i = 0; i < 500; i++) {
+        time_set_millis(millis += 1100);
+        if (i < 200) {
+            for (int t = 0; t < 5; t++) {
+                game_tick_run();
+            }
+            if (i % 20 == 10) {
+                // something goes, near or far
+                building *b = building_get(1 + (i * 37) % (building_get_highest_id() + 1));
+                if (b->state == BUILDING_STATE_IN_USE && !b->prev_part_building_id && !b->next_part_building_id) {
+                    b->state = BUILDING_STATE_DELETED_BY_PLAYER;
+                    demolished++;
+                }
+                scene3d_city_changed();
+            }
+        }
+        camera.yaw += 0.05f;
+        view3d_render(picture, W, 0, 0, W, H, &camera, 0);
+    }
+    unsigned int gradual = scene3d_fingerprint(0), shaded = scene3d_fingerprint(1);
+    int triangles = scene3d_static_triangle_count();
+    scene3d_set_gradual(0);
+    scene3d_invalidate();
+    scene3d_update();
+    late = triangles - scene3d_static_triangle_count();
+    CHECK(gradual == scene3d_fingerprint(0) && shaded == scene3d_fingerprint(1), "the city made bit by bit is like one made anew (%d demolished, %d triangles more, models %s)",
+        demolished, late, gradual == scene3d_fingerprint(0) ? "same" : "differ");
+}
+
 static void test_save(const char *file, const char *dir, int width, int height)
 {
     time_set_millis(0);
@@ -1210,6 +1286,8 @@ static void test_save(const char *file, const char *dir, int width, int height)
     scene3d_update();
     CHECK(scene3d_static_triangle_count() > 0, "scene still valid after the game ran (%d triangles)",
         scene3d_static_triangle_count());
+    check_threads(cx + 0.5f, cz + 0.5f);
+    check_gradual(cx + 0.5f, cz + 0.5f);
     free(pixels);
 }
 

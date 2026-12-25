@@ -2,6 +2,7 @@
 
 #include "core/string.h"
 #include "editor/editor.h"
+#include "game/file.h"
 #include "game/game.h"
 #include "game/system.h"
 #include "graphics/generic_button.h"
@@ -108,7 +109,11 @@ static void confirm_exit(int accepted)
 static void button_click(int type, int param2)
 {
     if (type == 1) {
-        window_new_career_show();
+        if (game_file_has_campaign()) {
+            window_new_career_show();
+        } else {
+            window_plain_message_dialog_show(TR_NO_MISSIONS_TITLE, TR_NO_MISSIONS_MESSAGE);
+        }
     } else if (type == 2) {
         window_file_dialog_show(FILE_TYPE_SAVED_GAME, FILE_DIALOG_LOAD);
     } else if (type == 3) {

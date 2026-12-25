@@ -1,5 +1,6 @@
 #include "buildings.h"
 
+#include "building/count.h"
 #include "city/data_private.h"
 
 int city_buildings_has_senate(void)
@@ -46,6 +47,12 @@ void city_buildings_remove_barracks(building *barracks)
         city_data.building.barracks_y = 0;
         city_data.building.barracks_placed = 0;
     }
+}
+
+int city_buildings_has_barracks(void)
+{
+    // the count alone is only right once a day: too late for a second one built at once, or while paused
+    return city_data.building.barracks_grid_offset || building_count_total(BUILDING_BARRACKS) > 0;
 }
 
 int city_buildings_get_barracks(void)

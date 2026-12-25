@@ -13,6 +13,7 @@
 #include "core/calc.h"
 #include "core/random.h"
 #include "figuretype/migrant.h"
+#include "game/trainer.h"
 #include "game/tutorial.h"
 #include "game/undo.h"
 #include "map/building.h"
@@ -59,6 +60,9 @@ void building_maintenance_update_burning_ruins(void)
             continue;
         }
         building_list_burning_add(i);
+        if (game_trainer_is_enabled(TRAINER_TOGGLE_NO_FIRE_COLLAPSE)) {
+            continue; // what burns, burns out
+        }
         if (climate == CLIMATE_DESERT) {
             if (b->fire_duration & 3) { // check spread every 4 ticks
                 continue;

@@ -1,6 +1,7 @@
 include_directories(.)
 
-if(${CMAKE_C_COMPILER_ID} STREQUAL "GNU" OR ${CMAKE_C_COMPILER_ID} STREQUAL "Clang")
+option(TEST_COVERAGE "Count which lines the tests run (slow)" OFF)
+if (TEST_COVERAGE AND (${CMAKE_C_COMPILER_ID} STREQUAL "GNU" OR ${CMAKE_C_COMPILER_ID} STREQUAL "Clang"))
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} --coverage")
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} --coverage")
 endif()
@@ -67,6 +68,30 @@ add_executable(autopilot
 
 add_executable(trainertest
     trainer/trainer_test.c
+    stub/image.c
+    stub/input.c
+    stub/lang.c
+    stub/log.c
+    stub/model.c
+    stub/sound_device.c
+    stub/ui.c
+    stub/video.c
+    ${PROJECT_SOURCE_DIR}/src/platform/file_manager.c
+    ${TEST_CORE_FILES}
+    ${TEST_BUILDING_FILES}
+    ${CITY_FILES}
+    ${EMPIRE_FILES}
+    ${FIGURE_FILES}
+    ${FIGURETYPE_FILES}
+    ${GAME_FILES}
+    ${MAP_FILES}
+    ${SCENARIO_FILES}
+    ${SOUND_FILES}
+    ${EDITOR_FILES}
+)
+
+add_executable(playtest
+    play/play_test.c
     stub/image.c
     stub/input.c
     stub/lang.c
@@ -213,10 +238,11 @@ add_executable(render3dart
 )
 
 if (UNIX)
+    find_package(Threads REQUIRED)
     target_link_libraries(zoomtest m)
-    target_link_libraries(render3dtest m)
-    target_link_libraries(render3dart m)
-    target_link_libraries(modelgallery m)
+    target_link_libraries(render3dtest m Threads::Threads)
+    target_link_libraries(render3dart m Threads::Threads)
+    target_link_libraries(modelgallery m Threads::Threads)
 endif()
 target_compile_definitions(render3dart PRIVATE RENDER3D_ART=1)
 
@@ -288,6 +314,11 @@ add_integration_test(sav_palace1 brugle-palacepeaks.sav brugle-palacepeaks-2.sav
 
 # Trainer / mod menu
 add_test(NAME trainer COMMAND trainertest)
+
+# Building, demolishing and undo, from each side of the map, and a city from scratch
+foreach(part RANGE 4)
+    add_test(NAME play${part} COMMAND playtest brugle-massilia-start.sav ${part})
+endforeach(part)
 
 # Map zoom
 add_test(NAME zoom COMMAND zoomtest)

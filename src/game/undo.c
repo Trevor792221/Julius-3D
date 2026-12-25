@@ -17,6 +17,7 @@
 #include "map/routing_terrain.h"
 #include "map/sprite.h"
 #include "map/terrain.h"
+#include "map/tiles.h"
 #include "scenario/earthquake.h"
 
 #include <string.h>
@@ -203,7 +204,7 @@ void game_undo_perform(void)
         return;
     }
     data.available = 0;
-    city_finance_process_construction(-data.building_cost);
+    city_finance_refund_construction(data.building_cost);
     if (data.type == BUILDING_CLEAR_LAND) {
         for (int i = 0; i < data.num_buildings; i++) {
             if (data.buildings[i].id) {
@@ -243,6 +244,20 @@ void game_undo_perform(void)
             map_aqueduct_restore();
             restore_map_images();
         }
+        if (data.type == BUILDING_TOWER || data.type == BUILDING_GATEHOUSE) {
+            // the wall or road below it, and none of the roads that a gatehouse brings along
+            for (int i = 0; i < data.num_buildings; i++) {
+                if (data.buildings[i].id) {
+                    map_building_tiles_remove(data.buildings[i].id, data.buildings[i].x, data.buildings[i].y);
+                }
+            }
+            map_terrain_restore();
+            map_aqueduct_restore();
+            restore_map_images();
+            map_tiles_update_all_walls();
+            map_tiles_update_all_roads();
+            map_tiles_update_all_plazas();
+        }
         for (int i = 0; i < data.num_buildings; i++) {
             if (data.buildings[i].id) {
                 building *b = building_get(data.buildings[i].id);
@@ -257,6 +272,7 @@ void game_undo_perform(void)
     map_routing_update_land();
     map_routing_update_walls();
     data.num_buildings = 0;
+    building_update_state_if_paused();
 }
 
 void game_undo_reduce_time_available(void)

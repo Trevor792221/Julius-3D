@@ -47,6 +47,21 @@ void scene3d_set_solo_building(int building_id);
 /** Makes sure the scene matches the map (cheap when nothing changed). */
 void scene3d_update(void);
 
+/** Something was built or demolished: the next scene3d_update() looks for it at once, not in a moment */
+void scene3d_city_changed(void);
+
+/**
+ * Chooses if scene3d_update() makes everything that changed right away (0, the default) or leaves it to
+ * scene3d_build_view(), so that the picture never stands still for long (1).
+ */
+void scene3d_set_gradual(int gradual);
+
+/**
+ * Makes the parts of the city that are missing in the picture, and a little of what else changed.
+ * The camera must already be set with r3d_set_camera().
+ */
+void scene3d_build_view(vec3 eye, float max_distance);
+
 /** Forces a full rebuild, e.g. after loading a game. */
 void scene3d_invalidate(void);
 
@@ -123,6 +138,9 @@ int scene3d_uses_art(void);
  * turned by quarter turns around (pivot_x, pivot_z), then moved to (x, y, z). For previews.
  */
 void scene3d_draw_mesh(const mesh *m, float x, float y, float z, int turns, float pivot_x, float pivot_z);
+
+/** A number that tells if two scenes have the same triangles, and shadows (for testing) */
+unsigned int scene3d_fingerprint(int shadows_too);
 
 /** Number of triangles in the static geometry (for testing) */
 int scene3d_static_triangle_count(void);

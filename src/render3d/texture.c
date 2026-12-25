@@ -904,6 +904,7 @@ static void free_hd(entry *e)
 
 void texture3d_flush(void)
 {
+    r3d_share_flush(); // may be drawn from
     data.generation++;
     if (!data.table) {
         return;

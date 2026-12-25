@@ -16,6 +16,7 @@
 #include "graphics/text.h"
 #include "game/time.h"
 #include "graphics/window.h"
+#include "input/hotkey.h"
 #include "input/scroll.h"
 #include "input/touch.h"
 #include "map/grid.h"
@@ -245,6 +246,7 @@ void widget_city_3d_set_active(int active)
     }
     if (active) {
         data.active = 1;
+        scene3d_set_gradual(1);
         data.pressed_button = BUTTON_NONE;
         data.dragging = 0;
         data.gesture_lock = 0;
@@ -401,15 +403,19 @@ static void place_street_camera(void)
     }
 }
 
+static void toggle_street(void)
+{
+    camera3d_set_mode(&data.camera, data.camera.mode == CAMERA3D_STREET ? CAMERA3D_ORBIT : CAMERA3D_STREET);
+    if (data.camera.mode == CAMERA3D_STREET && !widget_city_is_following()) {
+        place_street_camera();
+    }
+}
+
 static void click_button(button_id id)
 {
     switch (id) {
         case BUTTON_MODE:
-            camera3d_set_mode(&data.camera,
-                data.camera.mode == CAMERA3D_STREET ? CAMERA3D_ORBIT : CAMERA3D_STREET);
-            if (data.camera.mode == CAMERA3D_STREET && !widget_city_is_following()) {
-                place_street_camera();
-            }
+            toggle_street();
             break;
         default:
             break;
@@ -576,6 +582,37 @@ static void show_info(int sx, int sy)
     window_building_info_show(map_grid_offset(tx, ty));
 }
 
+/** Where a place in the world is on the screen; 0 if it is not in the picture */
+static int spot_on_screen(vec3 p, int *x, int *y)
+{
+    if (!data.frame_valid || data.view_width <= 0 || data.view_height <= 0) {
+        return 0;
+    }
+    const camera3d_frame *f = &data.frame;
+    vec3 d = v3_sub(p, f->eye), right = v3_normalize(v3_cross(f->forward, v3(0, 1, 0))), up = v3_cross(right, f->forward);
+    float along = v3_dot(d, f->forward);
+    if (along < 0.1f) {
+        return 0;
+    }
+    float focal = data.view_height * 0.5f / tanf(f->fov_y / 2) / along;
+    float sx = data.view_width * 0.5f + v3_dot(d, right) * focal, sy = data.view_height * 0.5f - v3_dot(d, up) * focal;
+    if (sx < 0 || sy < 0 || sx >= data.view_width || sy >= data.view_height) {
+        return 0;
+    }
+    *x = data.view_x + (int) sx;
+    *y = data.view_y + (int) sy;
+    return 1;
+}
+
+int widget_city_3d_construction_spot(int *x, int *y)
+{
+    if (!data.active || !data.constructing || !data.hover_valid) {
+        return 0;
+    }
+    float tx = data.hover_x + 0.5f, tz = data.hover_y + 0.5f;
+    return spot_on_screen(v3(tx, scene3d_ground_height(tx, tz), tz), x, y);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Construction
 
@@ -637,7 +674,7 @@ static void construction_end(void)
         }
         building_construction_place();
         widget_minimap_invalidate();
-        scene3d_invalidate();
+        scene3d_city_changed();
     }
     data.constructing = 0;
 }
@@ -1017,8 +1054,10 @@ void widget_city_3d_handle_input(const mouse *m, const hotkeys *h)
             construction_cancel();
         } else if (widget_city_is_following()) {
             widget_city_stop_following();
+        } else if (data.camera.mode == CAMERA3D_STREET) {
+            toggle_street();
         } else {
-            widget_city_3d_set_active(0);
+            hotkey_handle_escape(); // as in the flat view
         }
     }
 }

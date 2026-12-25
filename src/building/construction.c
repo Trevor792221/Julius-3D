@@ -445,7 +445,7 @@ void building_construction_update(int x, int y, int grid_offset)
         y = data.end.y;
         grid_offset = data.end.grid_offset;
     }
-    if (!type || city_finance_out_of_money()) {
+    if (!type || !city_finance_can_construct()) {
         data.cost_preview = 0;
         return;
     }
@@ -523,7 +523,7 @@ void building_construction_update(int x, int y, int grid_offset)
         // never mark as constructing
     } else {
         if (!(type == BUILDING_SENATE && city_buildings_has_senate()) &&
-            !(type == BUILDING_BARRACKS && building_count_total(BUILDING_BARRACKS) > 0) &&
+            !(type == BUILDING_BARRACKS && city_buildings_has_barracks()) &&
             !(type == BUILDING_DISTRIBUTION_CENTER_UNUSED && city_buildings_has_distribution_center())) {
             int size = building_properties_for_type(type)->size;
             mark_construction(x, y, size, TERRAIN_ALL, 0);
@@ -566,7 +566,7 @@ void building_construction_place(void)
     if (!type) {
         return;
     }
-    if (city_finance_out_of_money()) {
+    if (!city_finance_can_construct()) {
         map_property_clear_constructing_and_deleted();
         city_warning_show(WARNING_OUT_OF_MONEY);
         return;
@@ -585,8 +585,10 @@ void building_construction_place(void)
     if (type != BUILDING_CLEAR_LAND && has_nearby_enemy(x_start, y_start, x_end, y_end)) {
         if (type == BUILDING_WALL || type == BUILDING_ROAD || type == BUILDING_AQUEDUCT) {
             game_undo_restore_map(0);
-        } else if (type == BUILDING_PLAZA || type == BUILDING_GARDENS) {
+        } else if (type == BUILDING_PLAZA || type == BUILDING_GARDENS || type == BUILDING_DRAGGABLE_RESERVOIR) {
+            // for the reservoir, the aqueduct that was shown while dragging
             game_undo_restore_map(1);
+            map_property_clear_constructing_and_deleted();
         } else if (type == BUILDING_LOW_BRIDGE || type == BUILDING_SHIP_BRIDGE) {
             map_bridge_reset_building_length();
         } else {
@@ -689,9 +691,9 @@ void building_construction_place(void)
         }
     }
     formation_move_herds_away(x_end, y_end);
-    city_finance_process_construction(placement_cost);
+    int paid = city_finance_process_construction(placement_cost);
     if (type != BUILDING_TRIUMPHAL_ARCH) {
-        game_undo_finish_build(placement_cost);
+        game_undo_finish_build(paid);
     }
 }
 

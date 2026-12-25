@@ -9,6 +9,7 @@
 #include "render3d/scene.h"
 #include "render3d/texture.h"
 #include "core/time.h"
+#include "game/system.h"
 
 #define SKY_ZENITH 0x5b8fd0
 #define SKY_HORIZON 0xcddbe6
@@ -39,6 +40,7 @@ static color_t mix(color_t a, color_t b, float t)
 }
 
 #define SKY_STEP 4
+#define BAND_ROWS 16 // each thread takes so many rows at a time; even, for what is worked out every other row
 
 /** Colour of the sky at column `i` of a row looking along `row_dir` */
 static color_t sky_color(vec3 f, vec3 right, vec3 up, vec3 sun, vec3 row_dir, float half_width, int i, int width,
@@ -82,9 +84,19 @@ static color_t sky_color(vec3 f, vec3 right, vec3 up, vec3 sun, vec3 row_dir, fl
 }
 
 /** Sky: blue gradient, a glow around the sun and soft clouds */
-static void draw_sky(color_t *pixels, int stride, int x, int y, int width, int height,
-    const camera3d_frame *frame)
+typedef struct {
+    color_t *pixels;
+    int stride, x, y, width, height;
+    const camera3d_frame *frame;
+} sky_work;
+
+static void draw_sky_band(void *data, int index, int thread)
 {
+    (void) thread;
+    const sky_work *w = data;
+    color_t *pixels = w->pixels;
+    const int stride = w->stride, x = w->x, y = w->y, width = w->width, height = w->height;
+    const camera3d_frame *frame = w->frame;
     float t = tanf(frame->fov_y / 2);
     float aspect = (float) width / height;
     vec3 f = frame->forward;
@@ -92,7 +104,7 @@ static void draw_sky(color_t *pixels, int stride, int x, int y, int width, int h
     vec3 up = v3_cross(right, f);
     vec3 sun = mesh_sun_direction();
     int sky_row_done = 0;
-    for (int row = 0; row < height; row++) {
+    for (int row = index * BAND_ROWS; row < (index + 1) * BAND_ROWS && row < height; row++) {
         float sy = (1.0f - 2.0f * (row + 0.5f) / height) * t;
         vec3 row_dir = v3_add(f, v3_scale(up, sy));
         color_t *p = &pixels[(y + row) * stride + x];
@@ -122,6 +134,18 @@ static void draw_sky(color_t *pixels, int stride, int x, int y, int width, int h
             previous = next;
         }
     }
+}
+
+static int bands(int rows)
+{
+    return (rows + BAND_ROWS - 1) / BAND_ROWS;
+}
+
+static void draw_sky(color_t *pixels, int stride, int x, int y, int width, int height,
+    const camera3d_frame *frame)
+{
+    sky_work w = { pixels, stride, x, y, width, height, frame };
+    system_parallel(bands(height), draw_sky_band, &w);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -434,6 +458,15 @@ typedef struct {
     int width, height;  // of the picture
 } view_basis;
 
+/** A light in the picture: where it is, how far it reaches and what it can fall on */
+typedef struct {
+    float x, y, z, radius;
+    float r, g, b;
+    float near_d, far_d;    // from here to there along the view
+    float cx, cy, reach;    // the circle of light in the picture, in pixels
+    int x0, x1, y0, y1;     // the part of the lighting it is in
+} falling_light;
+
 static struct {
     float *depth;     // half size: depth
     float *distance;  // half size: distance along the view (1 / depth)
@@ -442,13 +475,12 @@ static struct {
     float *normal;    // half size: direction of the surface
     float *light;     // half size: lamp light falling there (r, g, b)
     float *glow;      // half size: the bloom, blown up from the quarter size
-    float *color;     // two rows of the sky colours
-    int *columns;     // for each column: the half size and bloom columns either side
-    float *column_t;  // and how far between them
+    float *color;     // two rows of the sky colours for each thread
     float *bloom;     // bright light to spill around, at a quarter of the size
     float *bloom_tmp;
     int width, height; // there is room for a picture of this size
     scene3d_light lights[MAX_LIGHTS];
+    falling_light falling[MAX_LIGHTS];
     window_cell windows[MAX_WINDOWS];
 } night;
 
@@ -557,12 +589,9 @@ static void free_night_buffers(void)
     free(night.color);
     free(night.bloom);
     free(night.bloom_tmp);
-    free(night.columns);
-    free(night.column_t);
     night.depth = night.distance = night.position = night.normal = night.light = night.glow = 0;
-    night.color = night.bloom = night.bloom_tmp = night.column_t = 0;
+    night.color = night.bloom = night.bloom_tmp = 0;
     night.bloom_mask = 0;
-    night.columns = 0;
     night.width = night.height = 0;
 }
 
@@ -576,8 +605,6 @@ static int ensure_night_buffers(int width, int height)
     free_night_buffers();
     size_t low = (size_t) (width / 2 + 2) * (height / 2 + 2);
     size_t quarter = (size_t) (width / 4 + 2) * (height / 4 + 2);
-    night.columns = malloc(sizeof(int) * 4 * (width + 1));
-    night.column_t = malloc(sizeof(float) * 2 * (width + 1));
     night.depth = malloc(sizeof(float) * low);
     night.distance = malloc(sizeof(float) * low);
     night.bloom_mask = malloc(quarter);
@@ -585,10 +612,10 @@ static int ensure_night_buffers(int width, int height)
     night.normal = malloc(sizeof(float) * 3 * low);
     night.light = malloc(sizeof(float) * 3 * low);
     night.glow = malloc(sizeof(float) * 3 * low);
-    night.color = malloc(sizeof(float) * 2 * 3 * width);
+    night.color = malloc(sizeof(float) * 2 * 3 * width * SYSTEM_MAX_THREADS);
     night.bloom = malloc(sizeof(float) * 3 * quarter);
     night.bloom_tmp = malloc(sizeof(float) * 3 * quarter);
-    if (!night.glow || !night.distance || !night.bloom_mask || !night.columns || !night.column_t || !night.depth ||
+    if (!night.glow || !night.distance || !night.bloom_mask || !night.depth ||
         !night.position || !night.normal || !night.light || !night.color || !night.bloom || !night.bloom_tmp) {
         free_night_buffers();
         return 0;
@@ -670,6 +697,302 @@ static void blur_bloom(int bw, int bh, int radius)
     }
 }
 
+/** What the threads need to know for the pass, one band of rows each at a time */
+typedef struct {
+    const time_style *st;
+    const view_basis *v;
+    const float *depth;
+    color_t *pixels;
+    int stride, x, y;
+    int lw, lh, bw, bh; // size of the lighting and of the bloom
+    float bloom_step, bloom_scale;
+    int use_lamps, in_photo, graded, bloom_used;
+    int falling;        // lights in night.falling
+    float now;
+    vec3 moon_dir, sun_flat;
+} night_work;
+
+/** Finds the place in the world of each spot of the lighting */
+static void light_positions_band(void *data, int index, int thread)
+{
+    (void) thread;
+    const night_work *w = data;
+    const view_basis *v = w->v;
+    const float *depth = w->depth;
+    const int width = v->width, height = v->height, lw = w->lw, lh = w->lh;
+    for (int ly = index * BAND_ROWS; ly < (index + 1) * BAND_ROWS && ly < lh; ly++) {
+        int row = ly * 2 + 1 < height ? ly * 2 + 1 : height - 1;
+        for (int lx = 0; lx < lw; lx++) {
+            int col = lx * 2 + 1 < width ? lx * 2 + 1 : width - 1;
+            int j = ly * lw + lx;
+            // the nearest of the four pixels, so that edges keep to the thing in front
+            float iw = depth[row * width + col];
+            float iw2 = depth[(row - 1) * width + col], iw3 = depth[row * width + col - 1];
+            float iw4 = depth[(row - 1) * width + col - 1];
+            iw = iw2 > iw ? iw2 : iw;
+            iw = iw3 > iw ? iw3 : iw;
+            iw = iw4 > iw ? iw4 : iw;
+            night.depth[j] = iw;
+            float *p = &night.position[j * 3];
+            if (iw <= 0) {
+                p[0] = p[1] = p[2] = 0;
+                night.distance[j] = 1e9f;
+                continue;
+            }
+            night.distance[j] = 1.0f / iw;
+            vec3 at = world_at(v, (float) col, (float) row, iw);
+            p[0] = at.x;
+            p[1] = at.y;
+            p[2] = at.z;
+        }
+    }
+}
+
+/** Finds which way the surface looks at each spot of the lighting */
+static void light_normals_band(void *data, int index, int thread)
+{
+    (void) thread;
+    const night_work *w = data;
+    const view_basis *v = w->v;
+    const int lw = w->lw, lh = w->lh;
+    // surface direction from the neighbours, choosing the side that is on the same surface
+    const float *ld = night.depth;
+    for (int ly = index * BAND_ROWS; ly < (index + 1) * BAND_ROWS && ly < lh; ly++) {
+        for (int lx = 0; lx < lw; lx++) {
+            int j = ly * lw + lx;
+            float *n = &night.normal[j * 3];
+            n[0] = 0;
+            n[1] = 1;
+            n[2] = 0;
+            if (ld[j] <= 0 || lx == 0 || ly == 0 || lx == lw - 1 || ly == lh - 1) {
+                continue;
+            }
+            const float *p = &night.position[j * 3];
+            int hx = fabsf(ld[j + 1] - ld[j]) < fabsf(ld[j - 1] - ld[j]) ? j + 1 : j - 1;
+            int hy = fabsf(ld[j + lw] - ld[j]) < fabsf(ld[j - lw] - ld[j]) ? j + lw : j - lw;
+            if (ld[hx] <= 0 || ld[hy] <= 0) {
+                continue;
+            }
+            const float *px = &night.position[hx * 3], *py = &night.position[hy * 3];
+            vec3 a = v3(px[0] - p[0], px[1] - p[1], px[2] - p[2]);
+            vec3 b = v3(py[0] - p[0], py[1] - p[1], py[2] - p[2]);
+            vec3 c = v3_cross(a, b);
+            float len = sqrtf(v3_dot(c, c));
+            if (len < 1e-9f) {
+                continue;
+            }
+            c = v3_scale(c, 1 / len);
+            if (c.x * (v->eye.x - p[0]) + c.y * (v->eye.y - p[1]) + c.z * (v->eye.z - p[2]) < 0) {
+                c = v3_scale(c, -1);
+            }
+            n[0] = c.x;
+            n[1] = c.y;
+            n[2] = c.z;
+        }
+    }
+}
+
+/** Lets the lights fall on a band of the lighting */
+static void light_band(void *data, int index, int thread)
+{
+    (void) thread;
+    const night_work *w = data;
+    const int lw = w->lw, from = index * BAND_ROWS, to = from + BAND_ROWS < w->lh ? from + BAND_ROWS : w->lh;
+    for (int i = 0; i < w->falling; i++) {
+        const falling_light *l = &night.falling[i];
+        if (l->y1 < from || l->y0 >= to) {
+            continue;
+        }
+        const float r = l->radius, r2 = r * r, inv_r2 = 1.0f / r2, near_d = l->near_d, far_d = l->far_d;
+        const float lr = l->r, lg = l->g, lb = l->b, cx = l->cx, cy = l->cy, pr = l->reach;
+        const int x0 = l->x0, x1 = l->x1, y0 = l->y0, y1 = l->y1;
+        for (int ly = y0 > from ? y0 : from; ly <= y1 && ly < to; ly++) {
+            const float *dist_row = &night.distance[ly * lw];
+            int row_x0 = x0, row_x1 = x1;
+            if (pr < 1e8f) {
+                // only the pixels inside the circle of light
+                float dyp = ly * 2 + 1 - cy;
+                float span2 = pr * pr - dyp * dyp;
+                if (span2 <= 0) {
+                    continue;
+                }
+                float span = sqrtf(span2);
+                int a = (int) ((cx - span) * 0.5f), b = (int) ((cx + span) * 0.5f);
+                row_x0 = a > x0 ? a : x0;
+                row_x1 = b < x1 ? b : x1;
+            }
+            for (int lx = row_x0; lx <= row_x1; lx++) {
+                float pd = dist_row[lx];
+                // too near or too far along the view to be within reach (the sky is very far)
+                if (pd < near_d || pd > far_d) {
+                    continue;
+                }
+                int j = ly * lw + lx;
+                const float *p = &night.position[j * 3];
+                float dx = l->x - p[0], dy = l->y - p[1], dzz = l->z - p[2];
+                float d2 = dx * dx + dy * dy + dzz * dzz;
+                if (d2 >= r2) {
+                    continue;
+                }
+                const float *n = &night.normal[j * 3];
+                float facing = n[0] * dx + n[1] * dy + n[2] * dzz;
+                if (facing < -0.2f * r) {
+                    continue;
+                }
+                float att = 1 - d2 * inv_r2;
+                att *= att;
+                float ndl = (facing / sqrtf(d2 + 1e-4f) + 0.2f) * (1 / 1.2f);
+                if (ndl <= 0) {
+                    continue;
+                }
+                float k = att * ndl;
+                float *o = &night.light[j * 3];
+                o[0] += lr * k;
+                o[1] += lg * k;
+                o[2] += lb * k;
+            }
+        }
+    }
+}
+
+/** Blows the bloom up to half the size of the picture */
+static void glow_band(void *data, int index, int thread)
+{
+    (void) thread;
+    const night_work *w = data;
+    const int lw = w->lw, lh = w->lh, bw = w->bw, bh = w->bh;
+    for (int ly = index * BAND_ROWS; ly < (index + 1) * BAND_ROWS && ly < lh; ly++) {
+        float gy = (ly * 2 + 1.0f) / w->bloom_step - 0.5f;
+        int by0 = (int) floorf(gy);
+        float tby = gy - by0;
+        by0 = by0 < 0 ? 0 : by0;
+        int by1 = by0 + 1 >= bh ? bh - 1 : by0 + 1;
+        for (int lx = 0; lx < lw; lx++) {
+            float *g = &night.glow[(ly * lw + lx) * 3];
+            float gx = (lx * 2 + 1.0f) / w->bloom_step - 0.5f;
+            int bx0 = (int) floorf(gx);
+            float tbx = gx - bx0;
+            bx0 = bx0 < 0 ? 0 : bx0;
+            if (!night.bloom_mask[by0 * bw + bx0]) {
+                g[0] = g[1] = g[2] = 0;
+                continue;
+            }
+            int bx1 = bx0 + 1 >= bw ? bw - 1 : bx0 + 1;
+            const float *p00 = &night.bloom[(by0 * bw + bx0) * 3], *p10 = &night.bloom[(by0 * bw + bx1) * 3];
+            const float *p01 = &night.bloom[(by1 * bw + bx0) * 3], *p11 = &night.bloom[(by1 * bw + bx1) * 3];
+            for (int ch = 0; ch < 3; ch++) {
+                float top = p00[ch] + (p10[ch] - p00[ch]) * tbx;
+                float bottom = p01[ch] + (p11[ch] - p01[ch]) * tbx;
+                g[ch] = (top + (bottom - top) * tby) * w->bloom_scale;
+            }
+        }
+    }
+}
+
+/** Puts the light, the sky and the bloom together */
+static void finish_band(void *data, int index, int thread)
+{
+    const night_work *w = data;
+    const time_style *st = w->st;
+    const view_basis *v = w->v;
+    const float *depth = w->depth;
+    const int width = v->width, height = v->height, lw = w->lw;
+    float half_w = width * 0.5f, half_h = height * 0.5f;
+    float *sky_rows[2] = { night.color + thread * width * 6, night.color + (thread * 2 + 1) * width * 3 }; // the sky of this row and the one above
+    for (int row = index * BAND_ROWS; row < (index + 1) * BAND_ROWS && row < height; row++) {
+        float sy = v->mid_y + (1.0f - 2.0f * (row + 0.5f) / height) * v->tan_y;
+        color_t *line = &w->pixels[(w->y + row) * w->stride + w->x];
+        float *sky = sky_rows[row & 1], *sky_above = sky_rows[(row & 1) ^ 1];
+        // where this row falls between the rows of the half size lighting and of the bloom
+        int light_row = (row >> 1) * lw;
+        float vy = (row - half_h) / half_h;
+        float vignette = w->in_photo ? 0 : st->vignette; // photos keep their corners
+        float vig_row = vignette * vy * vy * 0.5f;
+        float vig_x = vignette * 0.5f / (half_w * half_w);
+        for (int col = 0; col < width; col++) {
+            int i = row * width + col;
+            color_t c = line[col];
+            float rgb[3] = { channel(c, 16), channel(c, 8), channel(c, 0) };
+            float out[3];
+            if (depth[i] <= 0) {
+                // the sky is soft: worked out for one pixel in four, the others copy it
+                float *s_out = &sky[col * 3];
+                if ((col & 1) && col > 0 && depth[i - 1] <= 0) {
+                    s_out[0] = s_out[-3];
+                    s_out[1] = s_out[-2];
+                    s_out[2] = s_out[-1];
+                } else if ((row & 1) && depth[i - width] <= 0) {
+                    s_out[0] = sky_above[col * 3];
+                    s_out[1] = sky_above[col * 3 + 1];
+                    s_out[2] = sky_above[col * 3 + 2];
+                } else {
+                    float sx = v->mid_x + (2.0f * (col + 0.5f) / width - 1.0f) * v->tan_x;
+                    vec3 d = v3_normalize(v3(v->forward.x + v->right.x * sx + v->up.x * sy, v->forward.y + v->right.y * sx + v->up.y * sy,
+                        v->forward.z + v->right.z * sx + v->up.z * sy));
+                    time_sky(st, d, w->moon_dir, w->sun_flat, s_out);
+                    for (int ch = 0; ch < 3; ch++) {
+                        s_out[ch] = mixf(rgb[ch], s_out[ch], st->sky_mix);
+                    }
+                }
+                out[0] = s_out[0];
+                out[1] = s_out[1];
+                out[2] = s_out[2];
+            } else {
+                float l[3] = { 0, 0, 0 };
+                if (w->use_lamps) {
+                    const float *a = &night.light[(light_row + (col >> 1)) * 3];
+                    l[0] = a[0];
+                    l[1] = a[1];
+                    l[2] = a[2];
+                }
+                float lum = rgb[0] * 0.3f + rgb[1] * 0.55f + rgb[2] * 0.15f;
+                float tint[3] = { st->ambient[0], st->ambient[1], st->ambient[2] };
+                if (w->graded) {
+                    // golden hour: warm light, cool shadows
+                    float sunlit = clamp01((lum - 0.15f) * 2.2f);
+                    for (int ch = 0; ch < 3; ch++) {
+                        tint[ch] *= st->shadow_tint[ch] + (st->grade[ch] - st->shadow_tint[ch]) * sunlit;
+                    }
+                }
+                for (int ch = 0; ch < 3; ch++) {
+                    // moonlight washes the colours out; lamplight shows them as they are by day
+                    float moonlit = rgb[ch] + (lum - rgb[ch]) * st->desaturate;
+                    out[ch] = moonlit * tint[ch] + rgb[ch] * l[ch] * 1.1f;
+                }
+                color_t mark = c & 0xff000000;
+                if (mark == R3D_ALPHA_WINDOW && st->windows > 0.01f) {
+                    vec3 p = world_at(v, col + 0.5f, row + 0.5f, depth[i]);
+                    int cell_y = (int) floorf(p.y * WINDOW_CELLS);
+                    unsigned int h = window_hash((int) floorf(p.x * WINDOW_CELLS), cell_y,
+                        (int) floorf(p.z * WINDOW_CELLS));
+                    float b = window_brightness(st, h, w->now);
+                    if (b > 0) {
+                        // candle light: deep orange, a little brighter low down where the flame is
+                        float warm = (float) ((h >> 16) & 0xff) / 255.0f;
+                        b *= 1.0f - (p.y * WINDOW_CELLS - cell_y) * 0.35f;
+                        out[0] = b;
+                        out[1] = b * (0.5f + 0.12f * warm);
+                        out[2] = b * (0.16f + 0.1f * warm);
+                    }
+                } else if (mark == R3D_ALPHA_FLAME) {
+                    out[0] = rgb[0] * 1.25f + 0.1f;
+                    out[1] = rgb[1] * 1.1f + 0.05f;
+                    out[2] = rgb[2] * 0.9f;
+                }
+            }
+            if (w->bloom_used) {
+                const float *g = &night.glow[(light_row + (col >> 1)) * 3];
+                out[0] += g[0];
+                out[1] += g[1];
+                out[2] += g[2];
+            }
+            float dx = col - half_w;
+            float vig = 1 - vig_row - vig_x * dx * dx;
+            line[col] = ALPHA_OPAQUE | tone(out[0] * vig) << 16 | tone(out[1] * vig) << 8 | tone(out[2] * vig);
+        }
+    }
+}
+
 static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int width, int height,
     const camera3d_frame *frame)
 {
@@ -697,7 +1020,7 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
     vec3 sun_flat = v3_normalize(v3(sun.x, 0, sun.z));
     vec3 moon_dir = v3_normalize(v3(-sun.x * 0.6f + 0.3f, 0.42f, -sun.z * 0.6f - 0.4f));
     int in_photo = scene3d_photo() != 0;
-    int use_lamps = st->lamps > 0.01f || st->windows > 0.01f;
+    int use_lamps = st->lamps > 0.01f || st->windows > 0.01f, falling = 0;
     float now = (float) (time_get_millis() % 10000000) * 0.001f + frame_clock;
     const int bloom_shift = photo.bloom_shift;
     const float bloom_step = (float) (1 << bloom_shift), finer = (float) photo.finer;
@@ -708,81 +1031,12 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
     make_tone_table();
     // the lighting, at half size
     int lw = (width + 1) / 2, lh = (height + 1) / 2;
-    // where each column falls between the columns of the half size lighting and of the bloom
-    for (int col = 0; col < width; col++) {
-        int *cc = &night.columns[col * 4];
-        int lx0 = (col - 1) >> 1;
-        night.column_t[col * 2] = (col & 1) ? 0.25f : 0.75f;
-        cc[0] = lx0 < 0 ? 0 : lx0;
-        cc[1] = lx0 + 1 >= lw ? lw - 1 : lx0 + 1;
-        float gx = (col + 0.5f) / bloom_step - 0.5f;
-        int bx0 = (int) floorf(gx);
-        night.column_t[col * 2 + 1] = gx - bx0;
-        cc[2] = bx0 < 0 ? 0 : bx0;
-        cc[3] = bx0 + 1 >= bw ? bw - 1 : bx0 + 1;
-    }
+    night_work w = { .st = st, .v = &v, .depth = depth, .pixels = pixels, .stride = stride, .x = x, .y = y,
+        .lw = lw, .lh = lh, .bw = bw, .bh = bh, .bloom_step = bloom_step, .bloom_scale = st->bloom,
+        .use_lamps = use_lamps, .in_photo = in_photo, .now = now, .moon_dir = moon_dir, .sun_flat = sun_flat };
     if (use_lamps) {
-        for (int ly = 0; ly < lh; ly++) {
-            int row = ly * 2 + 1 < height ? ly * 2 + 1 : height - 1;
-            for (int lx = 0; lx < lw; lx++) {
-                int col = lx * 2 + 1 < width ? lx * 2 + 1 : width - 1;
-                int j = ly * lw + lx;
-                // the nearest of the four pixels, so that edges keep to the thing in front
-                float iw = depth[row * width + col];
-                float iw2 = depth[(row - 1) * width + col], iw3 = depth[row * width + col - 1];
-                float iw4 = depth[(row - 1) * width + col - 1];
-                iw = iw2 > iw ? iw2 : iw;
-                iw = iw3 > iw ? iw3 : iw;
-                iw = iw4 > iw ? iw4 : iw;
-                night.depth[j] = iw;
-                float *p = &night.position[j * 3];
-                if (iw <= 0) {
-                    p[0] = p[1] = p[2] = 0;
-                    night.distance[j] = 1e9f;
-                    continue;
-                }
-                night.distance[j] = 1.0f / iw;
-                vec3 w = world_at(&v, (float) col, (float) row, iw);
-                p[0] = w.x;
-                p[1] = w.y;
-                p[2] = w.z;
-            }
-        }
-        // surface direction from the neighbours, choosing the side that is on the same surface
-        const float *ld = night.depth;
-        for (int ly = 0; ly < lh; ly++) {
-            for (int lx = 0; lx < lw; lx++) {
-                int j = ly * lw + lx;
-                float *n = &night.normal[j * 3];
-                n[0] = 0;
-                n[1] = 1;
-                n[2] = 0;
-                if (ld[j] <= 0 || lx == 0 || ly == 0 || lx == lw - 1 || ly == lh - 1) {
-                    continue;
-                }
-                const float *p = &night.position[j * 3];
-                int hx = fabsf(ld[j + 1] - ld[j]) < fabsf(ld[j - 1] - ld[j]) ? j + 1 : j - 1;
-                int hy = fabsf(ld[j + lw] - ld[j]) < fabsf(ld[j - lw] - ld[j]) ? j + lw : j - lw;
-                if (ld[hx] <= 0 || ld[hy] <= 0) {
-                    continue;
-                }
-                const float *px = &night.position[hx * 3], *py = &night.position[hy * 3];
-                vec3 a = v3(px[0] - p[0], px[1] - p[1], px[2] - p[2]);
-                vec3 b = v3(py[0] - p[0], py[1] - p[1], py[2] - p[2]);
-                vec3 c = v3_cross(a, b);
-                float len = sqrtf(v3_dot(c, c));
-                if (len < 1e-9f) {
-                    continue;
-                }
-                c = v3_scale(c, 1 / len);
-                if (c.x * (eye.x - p[0]) + c.y * (eye.y - p[1]) + c.z * (eye.z - p[2]) < 0) {
-                    c = v3_scale(c, -1);
-                }
-                n[0] = c.x;
-                n[1] = c.y;
-                n[2] = c.z;
-            }
-        }
+        system_parallel(bands(lh), light_positions_band, &w);
+        system_parallel(bands(lh), light_normals_band, &w);
         memset(night.light, 0, sizeof(float) * 3 * lw * lh);
         // the lights stand still: look them up again only now and then, or when the view moves a lot
         static int cached_count, cached_x, cached_z, cached_festive;
@@ -857,55 +1111,9 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
                 candle_flicker(hash3((int) (l->x * 16), (int) (l->y * 16), (int) (l->z * 16)), now * 1.3f);
             float strength = l->kind == SCENE3D_LIGHT_WINDOW ? 1.0f : st->lamps * flicker *
                 (l->kind == SCENE3D_LIGHT_FIRE ? 2.2f : (l->kind == SCENE3D_LIGHT_BRAZIER ? 1.15f : 1.0f));
-            float lr = l->r * strength, lg = l->g * strength, lb = l->b * strength;
-            float r2 = r * r, inv_r2 = 1.0f / r2;
-            float near_d = dz - r, far_d = dz + r;
-            for (int ly = y0; ly <= y1; ly++) {
-                const float *dist_row = &night.distance[ly * lw];
-                int row_x0 = x0, row_x1 = x1;
-                if (pr < 1e8f) {
-                    // only the pixels inside the circle of light
-                    float dyp = ly * 2 + 1 - cy;
-                    float span2 = pr * pr - dyp * dyp;
-                    if (span2 <= 0) {
-                        continue;
-                    }
-                    float span = sqrtf(span2);
-                    int a = (int) ((cx - span) * 0.5f), b = (int) ((cx + span) * 0.5f);
-                    row_x0 = a > x0 ? a : x0;
-                    row_x1 = b < x1 ? b : x1;
-                }
-                for (int lx = row_x0; lx <= row_x1; lx++) {
-                    float pd = dist_row[lx];
-                    // too near or too far along the view to be within reach (the sky is very far)
-                    if (pd < near_d || pd > far_d) {
-                        continue;
-                    }
-                    int j = ly * lw + lx;
-                    const float *p = &night.position[j * 3];
-                    float dx = l->x - p[0], dy = l->y - p[1], dzz = l->z - p[2];
-                    float d2 = dx * dx + dy * dy + dzz * dzz;
-                    if (d2 >= r2) {
-                        continue;
-                    }
-                    const float *n = &night.normal[j * 3];
-                    float facing = n[0] * dx + n[1] * dy + n[2] * dzz;
-                    if (facing < -0.2f * r) {
-                        continue;
-                    }
-                    float att = 1 - d2 * inv_r2;
-                    att *= att;
-                    float ndl = (facing / sqrtf(d2 + 1e-4f) + 0.2f) * (1 / 1.2f);
-                    if (ndl <= 0) {
-                        continue;
-                    }
-                    float k = att * ndl;
-                    float *o = &night.light[j * 3];
-                    o[0] += lr * k;
-                    o[1] += lg * k;
-                    o[2] += lb * k;
-                }
-            }
+            falling_light *fall = &night.falling[falling++];
+            *fall = (falling_light) { l->x, l->y, l->z, r, l->r * strength, l->g * strength, l->b * strength,
+                dz - r, dz + r, cx, cy, pr, x0, x1, y0, y1 };
             // a soft halo around the flame (the flame itself is drawn by the scene), unless something hides it
             if (on_screen && li < scene_lights && l->kind != SCENE3D_LIGHT_COOL) {
                 int i = (int) cy * width + (int) cx;
@@ -921,6 +1129,10 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
                 }
             }
         }
+    }
+    if (falling) {
+        w.falling = falling;
+        system_parallel(bands(lh), light_band, &w);
     }
     // what glows by itself spills light around it: lit windows and flames
     float bloom_scale = st->bloom;
@@ -981,132 +1193,16 @@ static void time_of_day_pass(color_t *pixels, int stride, int x, int y, int widt
             }
         }
         // blown up to half size once, so that each pixel only looks up its own block
-        for (int ly = 0; ly < lh; ly++) {
-            float gy = (ly * 2 + 1.0f) / bloom_step - 0.5f;
-            int by0 = (int) floorf(gy);
-            float tby = gy - by0;
-            by0 = by0 < 0 ? 0 : by0;
-            int by1 = by0 + 1 >= bh ? bh - 1 : by0 + 1;
-            for (int lx = 0; lx < lw; lx++) {
-                float *g = &night.glow[(ly * lw + lx) * 3];
-                float gx = (lx * 2 + 1.0f) / bloom_step - 0.5f;
-                int bx0 = (int) floorf(gx);
-                float tbx = gx - bx0;
-                bx0 = bx0 < 0 ? 0 : bx0;
-                if (!night.bloom_mask[by0 * bw + bx0]) {
-                    g[0] = g[1] = g[2] = 0;
-                    continue;
-                }
-                int bx1 = bx0 + 1 >= bw ? bw - 1 : bx0 + 1;
-                const float *p00 = &night.bloom[(by0 * bw + bx0) * 3], *p10 = &night.bloom[(by0 * bw + bx1) * 3];
-                const float *p01 = &night.bloom[(by1 * bw + bx0) * 3], *p11 = &night.bloom[(by1 * bw + bx1) * 3];
-                for (int ch = 0; ch < 3; ch++) {
-                    float top = p00[ch] + (p10[ch] - p00[ch]) * tbx;
-                    float bottom = p01[ch] + (p11[ch] - p01[ch]) * tbx;
-                    g[ch] = (top + (bottom - top) * tby) * bloom_scale;
-                }
-            }
-        }
+        system_parallel(bands(lh), glow_band, &w);
     }
     int graded = 0;
     for (int ch = 0; ch < 3; ch++) {
         graded |= fabsf(st->grade[ch] - 1) > 0.002f || fabsf(st->shadow_tint[ch] - 1) > 0.002f;
     }
+    w.graded = graded;
+    w.bloom_used = bloom_used;
     // put it together, in one go
-    float half_w = width * 0.5f, half_h = height * 0.5f;
-    float *sky_rows[2] = { night.color, night.color + width * 3 }; // the sky of this row and the one above
-    for (int row = 0; row < height; row++) {
-        float sy = v.mid_y + (1.0f - 2.0f * (row + 0.5f) / height) * v.tan_y;
-        color_t *line = &pixels[(y + row) * stride + x];
-        float *sky = sky_rows[row & 1], *sky_above = sky_rows[(row & 1) ^ 1];
-        // where this row falls between the rows of the half size lighting and of the bloom
-        int light_row = (row >> 1) * lw;
-        float vy = (row - half_h) / half_h;
-        float vignette = in_photo ? 0 : st->vignette; // photos keep their corners
-        float vig_row = vignette * vy * vy * 0.5f;
-        float vig_x = vignette * 0.5f / (half_w * half_w);
-        for (int col = 0; col < width; col++) {
-            int i = row * width + col;
-            color_t c = line[col];
-            float rgb[3] = { channel(c, 16), channel(c, 8), channel(c, 0) };
-            float out[3];
-            if (depth[i] <= 0) {
-                // the sky is soft: worked out for one pixel in four, the others copy it
-                float *s_out = &sky[col * 3];
-                if ((col & 1) && col > 0 && depth[i - 1] <= 0) {
-                    s_out[0] = s_out[-3];
-                    s_out[1] = s_out[-2];
-                    s_out[2] = s_out[-1];
-                } else if ((row & 1) && depth[i - width] <= 0) {
-                    s_out[0] = sky_above[col * 3];
-                    s_out[1] = sky_above[col * 3 + 1];
-                    s_out[2] = sky_above[col * 3 + 2];
-                } else {
-                    float sx = v.mid_x + (2.0f * (col + 0.5f) / width - 1.0f) * v.tan_x;
-                    vec3 d = v3_normalize(v3(f.x + right.x * sx + up.x * sy, f.y + right.y * sx + up.y * sy,
-                        f.z + right.z * sx + up.z * sy));
-                    time_sky(st, d, moon_dir, sun_flat, s_out);
-                    for (int ch = 0; ch < 3; ch++) {
-                        s_out[ch] = mixf(rgb[ch], s_out[ch], st->sky_mix);
-                    }
-                }
-                out[0] = s_out[0];
-                out[1] = s_out[1];
-                out[2] = s_out[2];
-            } else {
-                float l[3] = { 0, 0, 0 };
-                if (use_lamps) {
-                    const float *a = &night.light[(light_row + (col >> 1)) * 3];
-                    l[0] = a[0];
-                    l[1] = a[1];
-                    l[2] = a[2];
-                }
-                float lum = rgb[0] * 0.3f + rgb[1] * 0.55f + rgb[2] * 0.15f;
-                float tint[3] = { st->ambient[0], st->ambient[1], st->ambient[2] };
-                if (graded) {
-                    // golden hour: warm light, cool shadows
-                    float sunlit = clamp01((lum - 0.15f) * 2.2f);
-                    for (int ch = 0; ch < 3; ch++) {
-                        tint[ch] *= st->shadow_tint[ch] + (st->grade[ch] - st->shadow_tint[ch]) * sunlit;
-                    }
-                }
-                for (int ch = 0; ch < 3; ch++) {
-                    // moonlight washes the colours out; lamplight shows them as they are by day
-                    float moonlit = rgb[ch] + (lum - rgb[ch]) * st->desaturate;
-                    out[ch] = moonlit * tint[ch] + rgb[ch] * l[ch] * 1.1f;
-                }
-                color_t mark = c & 0xff000000;
-                if (mark == R3D_ALPHA_WINDOW && st->windows > 0.01f) {
-                    vec3 p = world_at(&v, col + 0.5f, row + 0.5f, depth[i]);
-                    int cell_y = (int) floorf(p.y * WINDOW_CELLS);
-                    unsigned int h = window_hash((int) floorf(p.x * WINDOW_CELLS), cell_y,
-                        (int) floorf(p.z * WINDOW_CELLS));
-                    float b = window_brightness(st, h, now);
-                    if (b > 0) {
-                        // candle light: deep orange, a little brighter low down where the flame is
-                        float warm = (float) ((h >> 16) & 0xff) / 255.0f;
-                        b *= 1.0f - (p.y * WINDOW_CELLS - cell_y) * 0.35f;
-                        out[0] = b;
-                        out[1] = b * (0.5f + 0.12f * warm);
-                        out[2] = b * (0.16f + 0.1f * warm);
-                    }
-                } else if (mark == R3D_ALPHA_FLAME) {
-                    out[0] = rgb[0] * 1.25f + 0.1f;
-                    out[1] = rgb[1] * 1.1f + 0.05f;
-                    out[2] = rgb[2] * 0.9f;
-                }
-            }
-            if (bloom_used) {
-                const float *g = &night.glow[(light_row + (col >> 1)) * 3];
-                out[0] += g[0];
-                out[1] += g[1];
-                out[2] += g[2];
-            }
-            float dx = col - half_w;
-            float vig = 1 - vig_row - vig_x * dx * dx;
-            line[col] = ALPHA_OPAQUE | tone(out[0] * vig) << 16 | tone(out[1] * vig) << 8 | tone(out[2] * vig);
-        }
-    }
+    system_parallel(bands(height), finish_band, &w);
 }
 
 void view3d_render(color_t *pixels, int stride, int x, int y, int width, int height,
@@ -1151,7 +1247,12 @@ again:
     int night_mode = active_on && (active.lamps > 0.01f || active.windows > 0.01f) ? (active.festive ? 2 : 1) : 0;
     scene3d_set_night(night_mode);
     scene3d_set_lamp_posts(lamp_posts, active.festive);
+    if (!scene3d_photo()) {
+        scene3d_build_view(frame.eye, frame.far_distance);
+    }
+    r3d_share_start();
     scene3d_draw(frame.eye, frame.far_distance, 1);
+    r3d_share_end();
     scene3d_set_night(0);
     if (!scene3d_photo()) {
         texture3d_update_hd();

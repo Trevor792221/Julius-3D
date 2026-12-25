@@ -14,6 +14,22 @@
 #define M_PI 3.14159265358979323846
 #endif
 
+// The library's versions are calls, for numbers that are not a number. There are none here
+static inline float smaller_of(float a, float b)
+{
+    return a < b ? a : b;
+}
+
+static inline float larger_of(float a, float b)
+{
+    return a > b ? a : b;
+}
+
+#undef fminf
+#undef fmaxf
+#define fminf(a, b) smaller_of(a, b)
+#define fmaxf(a, b) larger_of(a, b)
+
 typedef struct {
     float x, y, z;
 } vec3;

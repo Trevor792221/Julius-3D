@@ -126,6 +126,19 @@ int r3d_project(vec3 p, float *screen_x, float *screen_y);
  */
 float r3d_depth_at(float u, float v);
 
+/**
+ * From here on several threads share the drawing: triangles wait until there are enough of them, or until
+ * r3d_share_end() (the end of the frame). The picture is the same as without.
+ */
+void r3d_share_start(void);
+void r3d_share_end(void);
+
+/** Draws what is waiting now: before anything it is drawn from or into is changed, freed or read */
+void r3d_share_flush(void);
+
+/** Whether the vertices (and their light) given next stay as they are until the end of the frame: they are not copied */
+void r3d_vertices_stay(int stay);
+
 /** Returns 1 if the axis-aligned box may be visible (frustum test). */
 int r3d_box_visible(vec3 min, vec3 max);
 

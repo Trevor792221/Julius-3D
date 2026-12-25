@@ -51,6 +51,9 @@ void game_trainer_reset(void);
  */
 int game_trainer_run_action(trainer_action action);
 
+/** Called when money was spent on building: "infinite money" also works while the game is paused */
+void game_trainer_on_spent(void);
+
 /** Called once per game tick to apply the active toggles */
 void game_trainer_on_tick(void);
 

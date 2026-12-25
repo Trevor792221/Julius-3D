@@ -394,6 +394,11 @@ static void set_name_of_new_game(const char *scenario_file)
     }
 }
 
+int game_file_has_campaign(void)
+{
+    return file_exists(MISSION_PACK_FILE, NOT_LOCALIZED);
+}
+
 int game_file_start_scenario_by_name(const uint8_t *scenario_name)
 {
     for (int decomposed = 0; decomposed < 2; decomposed++) {

@@ -16,7 +16,8 @@ int scenario_invasion_start_from_mars(void);
 
 int scenario_invasion_start_from_caesar(int size);
 
-void scenario_invasion_start_from_cheat(void);
+/** @return 1 if an army came, 0 if there is no place on the map where it can enter */
+int scenario_invasion_start_from_cheat(void);
 
 void scenario_invasion_process(void);
 

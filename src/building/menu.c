@@ -252,6 +252,13 @@ void building_menu_update(void)
         for (int item = 0; item < BUILD_MENU_ITEM_MAX; item++) {
             int building_type = MENU_BUILDING_TYPE[sub][item];
             int *menu_item = &menu_enabled[sub][item];
+            if (scenario_building_is_all_allowed()) {
+                *menu_item = 1;
+                if (building_type == BUILDING_MENU_SMALL_TEMPLES || building_type == BUILDING_MENU_LARGE_TEMPLES) {
+                    enable_cycling_temples_if_allowed(building_type);
+                }
+                continue;
+            }
             // first 12 items always disabled
             if (sub < 12) {
                 *menu_item = 0;

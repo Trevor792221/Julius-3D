@@ -2,6 +2,7 @@
 
 #include "city/finance.h"
 #include "city/emperor.h"
+#include "game/state.h"
 #include "game/trainer.h"
 #include "graphics/button.h"
 #include "graphics/color.h"
@@ -243,11 +244,14 @@ static void button_action(int action, int param2)
             snprintf(message, sizeof(message), result ? "Killed %d enemies." : "No enemies on the map.", result);
             break;
         case TRAINER_ACTION_START_INVASION:
-            snprintf(message, sizeof(message), "Invasion started. Good luck!");
+            snprintf(message, sizeof(message),
+                result ? "Invasion started. Good luck!" : "An army cannot enter this map anywhere.");
             break;
         case TRAINER_ACTION_WIN_MISSION:
-            // victory is processed on the next game tick, which only runs in the city view
+            // victory is processed on the next game tick, which only runs in the city view and not while paused
+            game_state_unpause();
             close_window();
+            window_draw(1); // the city, for the victory dialog to appear on
             return;
         default:
             snprintf(message, sizeof(message), "Done: %s", ACTION_LABELS[action]);

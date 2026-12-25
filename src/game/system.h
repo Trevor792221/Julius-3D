@@ -183,4 +183,22 @@ int system_task_finished(system_task *task);
  */
 void system_task_wait(system_task *task);
 
+/** Most threads that system_parallel() uses */
+#define SYSTEM_MAX_THREADS 8
+
+/**
+ * How many threads share the work given to system_parallel(), this one included
+ * @return 1 if the device has one processor core or gives us no threads
+ */
+int system_parallel_threads(void);
+
+/**
+ * Calls work(data, index, thread) for every index from 0 to count - 1, spread over several threads,
+ * and returns when all of it is done. Only for the main thread; work must not call this again.
+ * @param count Number of pieces of work, best of a size that is worth the trouble (0.1 ms or more)
+ * @param work The work to do; thread is below system_parallel_threads() and the same for one piece at a time only
+ * @param data Passed to work
+ */
+void system_parallel(int count, void (*work)(void *data, int index, int thread), void *data);
+
 #endif // GAME_SYSTEM_H

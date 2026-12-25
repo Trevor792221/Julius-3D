@@ -18,6 +18,10 @@ static translation_string all_strings[] = {
         "Your Caesar 3 installation does not contain the editor files. "
         "You can download them from:\n"
         URL_EDITOR},
+    {TR_NO_MISSIONS_TITLE, "Career missions not found"},
+    {TR_NO_MISSIONS_MESSAGE,
+        "Your Caesar 3 files do not include the file mission1.pak, which holds the missions of the career.\n"
+        "Copy it from a Caesar 3 installation, or play one of the maps of the City Construction Kit."},
     {TR_INVALID_LANGUAGE_TITLE, "Invalid language directory"},
     {TR_INVALID_LANGUAGE_MESSAGE,
         "The directory you selected does not contain a valid language pack. "

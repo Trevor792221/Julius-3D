@@ -9,6 +9,7 @@
 #include "core/string.h"
 #include "figure/formation_legion.h"
 #include "game/settings.h"
+#include "game/trainer.h"
 #include "game/state.h"
 #include "graphics/button.h"
 #include "graphics/graphics.h"
@@ -361,26 +362,45 @@ void widget_city_draw_for_figure(int figure_id, pixel_coordinate *coord)
     }
 }
 
+static int draw_shadowed_number(int number, const char *postfix, int x, int y, font_t font, color_t color)
+{
+    text_draw_number_colored(number, '@', postfix, x + 1, y + 1, font, COLOR_BLACK);
+    return text_draw_number_colored(number, '@', postfix, x, y, font, color);
+}
+
 void widget_city_draw_construction_cost_and_size(void)
 {
-    if (scroll_in_progress() || widget_city_3d_is_active()) {
+    if (scroll_in_progress() && !widget_city_3d_is_active()) {
         return;
     }
     int size_x, size_y;
-    int cost = building_construction_cost();
+    int cost = game_trainer_is_enabled(TRAINER_TOGGLE_FREE_CONSTRUCTION) ? 0 : building_construction_cost();
     int has_size = building_construction_size(&size_x, &size_y);
     if (!cost && !has_size) {
         return;
     }
+    int cost_x, cost_y, sizes_x, sizes_y;
+    if (widget_city_3d_is_active()) {
+        int x, y;
+        if (!widget_city_3d_construction_spot(&x, &y)) {
+            return;
+        }
+        // beside and above, clear of the finger
+        cost_x = sizes_x = x + 32;
+        cost_y = y - 40;
+        sizes_y = y - 22;
+    } else {
+        int tile_x, tile_y;
+        city_view_get_selected_tile_pixels(&tile_x, &tile_y);
+        // the text is drawn unzoomed on top of the (possibly zoomed) map
+        int scale = city_view_get_scale();
+        city_view_logical_to_screen(&tile_x, &tile_y);
+        cost_x = tile_x + 58 * scale / 100;
+        cost_y = tile_y;
+        sizes_x = tile_x - 15 * scale / 100;
+        sizes_y = tile_y + 25 * scale / 100;
+    }
     set_city_clip_rectangle();
-    int tile_x, tile_y;
-    city_view_get_selected_tile_pixels(&tile_x, &tile_y);
-    // the text is drawn unzoomed on top of the (possibly zoomed) map
-    int scale = city_view_get_scale();
-    int x = tile_x;
-    int y = tile_y;
-    city_view_logical_to_screen(&x, &y);
-    x += (58 * scale / 100) - 58;
     if (cost) {
         color_t color;
         if (cost <= city_finance_treasury()) {
@@ -389,20 +409,12 @@ void widget_city_draw_construction_cost_and_size(void)
         } else {
             color = COLOR_FONT_RED;
         }
-        text_draw_number_colored(cost, '@', " ", x + 58 + 1, y + 1, FONT_NORMAL_PLAIN, COLOR_BLACK);
-        text_draw_number_colored(cost, '@', " ", x + 58, y, FONT_NORMAL_PLAIN, color);
+        draw_shadowed_number(cost, " ", cost_x, cost_y, FONT_NORMAL_PLAIN, color);
     }
     if (has_size) {
-        int width = -text_get_width(string_from_ascii("  "), FONT_SMALL_PLAIN);
-        x = tile_x;
-        y = tile_y;
-        city_view_logical_to_screen(&x, &y);
-        x += 15 - (15 * scale / 100);
-        y += (25 * scale / 100) - 25;
-        width += text_draw_number_colored(size_x, '@', "x", x - 15 + 1, y + 25 + 1, FONT_SMALL_PLAIN, COLOR_BLACK);
-        text_draw_number_colored(size_x, '@', "x", x - 15, y + 25, FONT_SMALL_PLAIN, COLOR_FONT_YELLOW);
-        text_draw_number_colored(size_y, '@', " ", x - 15 + width + 1, y + 25 + 1, FONT_SMALL_PLAIN, COLOR_BLACK);
-        text_draw_number_colored(size_y, '@', " ", x - 15 + width, y + 25, FONT_SMALL_PLAIN, COLOR_FONT_YELLOW);
+        int width = draw_shadowed_number(size_x, "x", sizes_x, sizes_y, FONT_SMALL_PLAIN, COLOR_FONT_YELLOW) -
+            text_get_width(string_from_ascii("  "), FONT_SMALL_PLAIN);
+        draw_shadowed_number(size_y, " ", sizes_x + width, sizes_y, FONT_SMALL_PLAIN, COLOR_FONT_YELLOW);
     }
     graphics_reset_clip_rectangle();
 }

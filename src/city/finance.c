@@ -20,6 +20,13 @@ int city_finance_out_of_money(void)
     return city_data.finance.treasury <= -5000;
 }
 
+int city_finance_can_construct(void)
+{
+    return !city_finance_out_of_money() ||
+        game_trainer_is_enabled(TRAINER_TOGGLE_FREE_CONSTRUCTION) ||
+        game_trainer_is_enabled(TRAINER_TOGGLE_INFINITE_MONEY);
+}
+
 int city_finance_tax_percentage(void)
 {
     return city_data.finance.tax_percentage;
@@ -87,13 +94,21 @@ void city_finance_process_sundry(int cost)
     city_data.finance.this_year.expenses.sundries += cost;
 }
 
-void city_finance_process_construction(int cost)
+int city_finance_process_construction(int cost)
 {
     if (game_trainer_is_enabled(TRAINER_TOGGLE_FREE_CONSTRUCTION)) {
-        return;
+        return 0;
     }
     city_data.finance.treasury -= cost;
     city_data.finance.this_year.expenses.construction += cost;
+    game_trainer_on_spent(); // the game may be paused, with no tick to come
+    return cost;
+}
+
+void city_finance_refund_construction(int paid)
+{
+    city_data.finance.treasury += paid;
+    city_data.finance.this_year.expenses.construction -= paid;
 }
 
 void city_finance_update_interest(void)

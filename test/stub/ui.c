@@ -57,8 +57,21 @@ void window_message_dialog_show_city_message(int text_id, int year, int month,
                                              int param1, int param2, int message_advisor, int use_popup)
 {}
 
+static int dialog_answer = -1;
+
+/** What the player answers to a question: 1 yes, 0 no, -1 nothing at all */
+void stub_answer_dialogs(int answer);
+void stub_answer_dialogs(int answer)
+{
+    dialog_answer = answer;
+}
+
 void window_popup_dialog_show(popup_dialog_type type, void (*okFunc)(int), int hasOkCancelButtons)
-{}
+{
+    if (dialog_answer >= 0) {
+        okFunc(dialog_answer);
+    }
+}
 
 void widget_minimap_invalidate(void)
 {}

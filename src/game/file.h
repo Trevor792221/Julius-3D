@@ -3,6 +3,9 @@
 
 #include <stdint.h>
 
+/** Whether the game files include the missions of the career: not all of them do */
+int game_file_has_campaign(void);
+
 /**
  * Start scenario by name
  * @param scenario_name Name of the scenario without extension

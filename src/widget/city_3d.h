@@ -48,6 +48,9 @@ void widget_city_3d_handle_input(const mouse *m, const hotkeys *h);
 void widget_city_3d_capture_clicks(int capture);
 int widget_city_3d_consume_click(int *grid_offset);
 
+/** Where on the screen the player is building right now, for the price; 0 if nowhere */
+int widget_city_3d_construction_spot(int *x, int *y);
+
 /** Fills in a photo of the part of the city that is in view, in 3D or on the 2D map */
 void widget_city_3d_describe_photo(photo3d_request *request);
 /** Gets the 3D city ready for a photo, also when the 2D map is in use */

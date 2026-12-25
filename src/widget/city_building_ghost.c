@@ -256,13 +256,13 @@ static int is_fully_blocked(int map_x, int map_y, building_type type, int buildi
     if (type == BUILDING_SENATE && city_buildings_has_senate()) {
         return 1;
     }
-    if (type == BUILDING_BARRACKS && building_count_total(BUILDING_BARRACKS)) {
+    if (type == BUILDING_BARRACKS && city_buildings_has_barracks()) {
         return 1;
     }
     if (type == BUILDING_PLAZA && !map_terrain_is(grid_offset, TERRAIN_ROAD)) {
         return 1;
     }
-    if (city_finance_out_of_money()) {
+    if (!city_finance_can_construct()) {
         return 1;
     }
     return 0;
@@ -354,7 +354,7 @@ static void draw_draggable_reservoir(const map_tile *tile, int x, int y)
             blocked = 1;
         }
     }
-    if (city_finance_out_of_money()) {
+    if (!city_finance_can_construct()) {
         blocked = 1;
     }
     int draw_later = 0;
@@ -451,7 +451,7 @@ static void draw_aqueduct(const map_tile *tile, int x, int y)
             blocked = 1;
         }
     }
-    if (city_finance_out_of_money()) {
+    if (!city_finance_can_construct()) {
         blocked = 1;
     }
     if (blocked) {
@@ -482,7 +482,7 @@ static void draw_aqueduct(const map_tile *tile, int x, int y)
 
 static void draw_fountain(const map_tile *tile, int x, int y)
 {
-    if (city_finance_out_of_money()) {
+    if (!city_finance_can_construct()) {
         draw_flat_tile(x, y, COLOR_MASK_RED);
     } else {
         int blocked_tiles = 0;
@@ -509,7 +509,7 @@ static void draw_bathhouse(const map_tile *tile, int x, int y)
     int blocked_tiles[4];
     int blocked = is_blocked_for_building(grid_offset, num_tiles, blocked_tiles);
     int fully_blocked = 0;
-    if (city_finance_out_of_money()) {
+    if (!city_finance_can_construct()) {
         fully_blocked = 1;
         blocked = 1;
     }
@@ -549,7 +549,7 @@ static void draw_bridge(const map_tile *tile, int x, int y, building_type type)
     } else if (!end_grid_offset) {
         blocked = 1;
     }
-    if (city_finance_out_of_money()) {
+    if (!city_finance_can_construct()) {
         blocked = 1;
     }
     int x_delta, y_delta;
@@ -599,7 +599,7 @@ static void draw_fort(const map_tile *tile, int x, int y)
 {
     int fully_blocked = 0;
     int blocked = 0;
-    if (formation_get_num_legions_cached() >= MAX_LEGIONS || city_finance_out_of_money()) {
+    if (formation_get_num_legions_cached() >= MAX_LEGIONS || !city_finance_can_construct()) {
         fully_blocked = 1;
         blocked = 1;
     }
@@ -642,7 +642,7 @@ static void draw_hippodrome(const map_tile *tile, int x, int y)
 {
     int fully_blocked = 0;
     int blocked = 0;
-    if (city_buildings_has_hippodrome() || city_finance_out_of_money()) {
+    if (city_buildings_has_hippodrome() || !city_finance_can_construct()) {
         fully_blocked = 1;
         blocked = 1;
     }
@@ -702,7 +702,7 @@ static void draw_shipyard_wharf(const map_tile *tile, int x, int y, building_typ
 {
     int dir_absolute, dir_relative;
     int blocked = map_water_determine_orientation_size2(tile->x, tile->y, 1, &dir_absolute, &dir_relative);
-    if (city_finance_out_of_money()) {
+    if (!city_finance_can_construct()) {
         blocked = 999;
     }
     if (blocked) {
@@ -720,7 +720,7 @@ static void draw_dock(const map_tile *tile, int x, int y)
 {
     int dir_absolute, dir_relative;
     int blocked = map_water_determine_orientation_size3(tile->x, tile->y, 1, &dir_absolute, &dir_relative);
-    if (city_finance_out_of_money()) {
+    if (!city_finance_can_construct()) {
         blocked = 1;
     }
     if (blocked) {
@@ -760,7 +760,7 @@ static void draw_road(const map_tile *tile, int x, int y)
             image_id++;
         }
     }
-    if (city_finance_out_of_money()) {
+    if (!city_finance_can_construct()) {
         blocked = 1;
     }
     if (blocked) {
@@ -877,7 +877,7 @@ int city_building_ghost_check_tiles(int map_x, int map_y, int *base_x, int *base
             fully_blocked = is_fully_blocked(map_x, map_y, type, building_size, grid_offset);
             break;
     }
-    if (city_finance_out_of_money()) {
+    if (!city_finance_can_construct()) {
         fully_blocked = 1;
     }
     int blocked = fully_blocked;

@@ -3,6 +3,22 @@
 #include "building/type.h"
 #include "scenario/data.h"
 
+// in the place for "no building", which the game itself only ever sets to 0 or 1
+#define ALL_ALLOWED 77
+
+void scenario_building_allow_all(void)
+{
+    for (int i = 0; i < MAX_ALLOWED_BUILDINGS; i++) {
+        scenario.allowed_buildings[i] = 1;
+    }
+    scenario.allowed_buildings[ALLOWED_BUILDING_NONE] = ALL_ALLOWED;
+}
+
+int scenario_building_is_all_allowed(void)
+{
+    return scenario.allowed_buildings[ALLOWED_BUILDING_NONE] == ALL_ALLOWED;
+}
+
 int scenario_building_allowed(int building_type)
 {
     switch (building_type) {

@@ -5,6 +5,10 @@ int city_finance_treasury(void);
 
 int city_finance_out_of_money(void);
 
+/** Whether something can be built: there is money (or credit), or the trainer makes money no object */
+int city_finance_can_construct(void);
+
+
 int city_finance_tax_percentage(void);
 
 void city_finance_change_tax_percentage(int change);
@@ -27,7 +31,10 @@ void city_finance_process_donation(int amount);
 
 void city_finance_process_sundry(int cost);
 
-void city_finance_process_construction(int cost);
+/** @return What was really charged, for a refund if the player takes it back */
+int city_finance_process_construction(int cost);
+
+void city_finance_refund_construction(int paid);
 
 void city_finance_update_interest(void);
 
