@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="236" height="64" viewBox="0 0 236 64" role="img" aria-label="Download for Android, beta version">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a2f25"/><stop offset="1" stop-color="#5f1b16"/></linearGradient><clipPath id="c"><rect x="4" y="4" width="228" height="56"/></clipPath></defs>
+<rect width="236" height="64" rx="3" fill="#2f0b08"/>
+<path d="M1.500 62.5V1.500H234.5l-3 3H4.500V59.5z" fill="#c9786a"/>
+<rect x="4" y="4" width="228" height="56" fill="url(#g)"/>
+<g clip-path="url(#c)" fill="none" stroke="#d99a86" stroke-width=".8" opacity=".35"><path d="M191 21L201 13L216 10L233 1"/><path d="M160 11L174 10L187 7L205 0"/><path d="M14 33L31 33L46 36L61 34"/><path d="M152 48L168 46L193 38L214 42"/><path d="M156 35L174 40L195 37L220 32"/><path d="M152 44L171 44L192 41L211 49"/><path d="M5 11L17 15L37 22L58 14"/><path d="M176 40L189 35L199 30L216 23"/><path d="M124 51L139 42L156 43L179 38"/></g>
+<rect x="7.500" y="7.500" width="221" height="49" fill="none" stroke="#2f0b08" stroke-opacity=".45"/>
+<g transform="translate(17 11)" fill="#fbeed2"><path d="M6 25a15 15 0 0 1 30 0z"/><path d="M11 7l4 6M31 7l-4 6" stroke="#fbeed2" stroke-width="2.2" stroke-linecap="round"/><circle cx="14.5" cy="18.5" r="1.9" fill="#8a2f25"/><circle cx="27.5" cy="18.5" r="1.9" fill="#8a2f25"/><path d="M6 28h30v5a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3z"/></g>
+<g font-family="Georgia, 'Times New Roman', 'DejaVu Serif', serif" font-weight="bold"><text x="72" y="33" font-size="25" fill="#fbeed2" textLength="104" lengthAdjust="spacingAndGlyphs">Android</text><text x="72" y="50" font-size="13" fill="#f0cfae" textLength="84" lengthAdjust="spacingAndGlyphs">Beta version</text></g>
+<path d="M209 20h8v12h6l-10 11-10-11h6z" fill="#fbeed2"/>
+</svg>

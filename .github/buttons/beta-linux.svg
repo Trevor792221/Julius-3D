@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="236" height="64" viewBox="0 0 236 64" role="img" aria-label="Download for Linux, beta version">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a2f25"/><stop offset="1" stop-color="#5f1b16"/></linearGradient><clipPath id="c"><rect x="4" y="4" width="228" height="56"/></clipPath></defs>
+<rect width="236" height="64" rx="3" fill="#2f0b08"/>
+<path d="M1.500 62.5V1.500H234.5l-3 3H4.500V59.5z" fill="#c9786a"/>
+<rect x="4" y="4" width="228" height="56" fill="url(#g)"/>
+<g clip-path="url(#c)" fill="none" stroke="#d99a86" stroke-width=".8" opacity=".35"><path d="M89 30L111 34L123 37L140 41"/><path d="M30 8L45 9L59 3L78 4"/><path d="M19 57L29 65L48 56L66 60"/><path d="M182 17L200 16L219 22L231 14"/><path d="M202 6L226 -2L242 -6L254 -2"/><path d="M129 58L141 63L161 60L169 58"/><path d="M231 23L256 31L279 35L303 28"/><path d="M109 29L119 27L129 20L151 16"/><path d="M5 20L16 22L37 14L47 14"/></g>
+<rect x="7.500" y="7.500" width="221" height="49" fill="none" stroke="#2f0b08" stroke-opacity=".45"/>
+<g transform="translate(17 11)" fill="#fbeed2"><path d="M21 3c-5 0-7.500 4-7.500 8.500 0 5-6 9-6 17 0 2 .5 3.500 1.200 4.600L16 38h10l7.300-4.900c.7-1.100 1.200-2.600 1.200-4.600 0-8-6-12-6-17C28.500 7 26 3 21 3z"/><path d="M21 17c-4.500 0-7.500 6-7.500 11.500 0 4.500 3 7 7.500 7s7.500-2.500 7.500-7C28.500 23 25.500 17 21 17z" fill="#8a2f25"/><circle cx="18" cy="10.500" r="1.900" fill="#8a2f25"/><circle cx="24" cy="10.500" r="1.900" fill="#8a2f25"/><path d="M17.500 14l3.500 3.200 3.500-3.200-3.500-1.600z" fill="#8a2f25"/><path d="M5 36c1-4 4-5 6-3.500l5 5c-2 2.500-10 1.500-11-1.500zM37 36c-1-4-4-5-6-3.500l-5 5c2 2.500 10 1.500 11-1.500z"/></g>
+<g font-family="Georgia, 'Times New Roman', 'DejaVu Serif', serif" font-weight="bold"><text x="72" y="33" font-size="25" fill="#fbeed2" textLength="66" lengthAdjust="spacingAndGlyphs">Linux</text><text x="72" y="50" font-size="13" fill="#f0cfae" textLength="84" lengthAdjust="spacingAndGlyphs">Beta version</text></g>
+<path d="M209 20h8v12h6l-10 11-10-11h6z" fill="#fbeed2"/>
+</svg>
