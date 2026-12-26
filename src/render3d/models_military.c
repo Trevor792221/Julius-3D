@@ -511,6 +511,9 @@ static int passage_turns(const building *b)
         (b->subtype.orientation == 1 || b->subtype.orientation == 2)) {
         return b->subtype.orientation - 1;
     }
+    if (b->type == BUILDING_TRIUMPHAL_ARCH && b->subtype.orientation == 3) {
+        return 1; // along x too, built where there was no road
+    }
     int size = b->size;
     for (int i = 0; i < size; i++) {
         if (map_terrain_is(map_grid_offset(b->x - 1, b->y + i), TERRAIN_ROAD) ||

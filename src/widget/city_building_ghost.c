@@ -259,6 +259,12 @@ static int is_fully_blocked(int map_x, int map_y, building_type type, int buildi
     if (type == BUILDING_BARRACKS && city_buildings_has_barracks()) {
         return 1;
     }
+    if (type == BUILDING_HIPPODROME && city_buildings_has_hippodrome()) {
+        return 1;
+    }
+    if (building_is_fort(type) && formation_get_num_legions_cached() >= MAX_LEGIONS) {
+        return 1;
+    }
     if (type == BUILDING_PLAZA && !map_terrain_is(grid_offset, TERRAIN_ROAD)) {
         return 1;
     }
@@ -909,4 +915,28 @@ int city_building_ghost_check_tiles(int map_x, int map_y, int *base_x, int *base
         }
     }
     return !blocked;
+}
+
+int city_building_ghost_orientation(int map_x, int map_y)
+{
+    building_type type = building_construction_type();
+    int absolute = 0, relative = 0;
+    switch (type) {
+        case BUILDING_GATEHOUSE:
+        case BUILDING_TRIUMPHAL_ARCH: {
+            building_construction_update_road_orientation();
+            int orientation = type == BUILDING_GATEHOUSE ?
+                map_orientation_for_gatehouse(map_x, map_y) : map_orientation_for_triumphal_arch(map_x, map_y);
+            return orientation ? orientation : building_construction_road_orientation();
+        }
+        case BUILDING_SHIPYARD:
+        case BUILDING_WHARF:
+            map_water_determine_orientation_size2(map_x, map_y, 1, &absolute, &relative);
+            return absolute;
+        case BUILDING_DOCK:
+            map_water_determine_orientation_size3(map_x, map_y, 1, &absolute, &relative);
+            return absolute;
+        default:
+            return 0;
+    }
 }

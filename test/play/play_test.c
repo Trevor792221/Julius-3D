@@ -272,11 +272,9 @@ static int build_anywhere(building_type type, int *px, int *py)
         int buildings = count_buildings();
         int money = city_finance_treasury();
         if (type == BUILDING_LOW_BRIDGE || type == BUILDING_SHIP_BRIDGE) {
-            int length, direction;
             if (!map_terrain_is(map_grid_offset(x, y), TERRAIN_WATER)) {
                 continue;
             }
-            map_bridge_calculate_length_direction(x, y, &length, &direction);
         } else if (type == BUILDING_SHIPYARD || type == BUILDING_WHARF || type == BUILDING_DOCK) {
             if (!map_terrain_is(map_grid_offset(x, y), TERRAIN_WATER) &&
                 !map_terrain_exists_tile_in_radius_with_type(x, y, 1, 3, TERRAIN_WATER)) {
@@ -310,6 +308,53 @@ static void prepare_for(building_type type)
             }
         }
     }
+}
+
+/** Builds at a place; returns if something was built */
+static int built_at(building_type type, int x, int y)
+{
+    city_data.resource.stored_in_warehouses[RESOURCE_MARBLE] = 8;
+    int buildings = count_buildings(), money = city_finance_treasury();
+    build(type, x, y, x, y);
+    return count_buildings() > buildings || city_finance_treasury() != money;
+}
+
+/** Digs a building up, or takes it back, and builds it again in the same moment, without the game going on */
+static void test_again_at_once(building_type type, const char *name, int side)
+{
+    int x = 0, y = 0;
+    city_data.resource.stored_in_warehouses[RESOURCE_MARBLE] = 8;
+    prepare_for(type);
+    if (build_anywhere(type, &x, &y) < 0) {
+        CHECK(0, "side %d: %s could not be built to dig it up", side, name);
+        return;
+    }
+    for (int undo = 0; undo < 2; undo++) {
+        int free_before = count_buildings();
+        if (undo) {
+            game_undo_perform();
+        } else {
+            building *b = building_main(building_get(map_building_at(map_grid_offset(x, y))));
+            int dig_x = b->id ? b->x : x, dig_y = b->id ? b->y : y;
+            build(BUILDING_CLEAR_LAND, dig_x, dig_y, dig_x, dig_y);
+        }
+        int is_bridge = type == BUILDING_LOW_BRIDGE || type == BUILDING_SHIP_BRIDGE;
+        CHECK(is_bridge || count_buildings() < free_before, "side %d: %s %s: gone at once", side, name, undo ? "taken back" : "dug up");
+        CHECK(!check_tiles(), "side %d: %s %s: %d tiles wrong", side, name, undo ? "taken back" : "dug up", check_tiles());
+        if (type == BUILDING_TOWER && !undo) {
+            break; // its wall is gone too
+        }
+        if (!built_at(type, x, y)) {
+            run_ticks(60);
+            // where it cannot stand any more it may be refused, but not only for a while
+            CHECK(!built_at(type, x, y), "side %d: %s built again at once after it was %s", side, name,
+                undo ? "taken back" : "dug up");
+        } else {
+            CHECK(1, "side %d: %s built again", side, name);
+        }
+    }
+    dig_everything();
+    plant_trees();
 }
 
 static void test_single(int side)
@@ -414,6 +459,9 @@ static void test_single(int side)
             CHECK(changed == 0, "side %d: %s demolished: %d tiles not free", side, name, changed);
         }
         CHECK(check_tiles() == 0, "side %d: %s demolished: %d tiles wrong", side, name, check_tiles());
+        if (type != BUILDING_TRIUMPHAL_ARCH) {
+            test_again_at_once(type, name, side);
+        }
     }
 }
 
@@ -486,8 +534,17 @@ static void test_dragged(int side)
             CHECK(paid == tiles * model_get_building(BUILDING_CLEAR_LAND)->cost,
                 "side %d: %s dug up for %d (charged %d)", side, name,
                 tiles * model_get_building(BUILDING_CLEAR_LAND)->cost, paid);
-            run_ticks(60);
             CHECK(map_tiles_are_clear(x, y, 8, TERRAIN_NOT_CLEAR), "side %d: the land is free after the %s", side, name);
+            // and again in the same moment, after digging and after taking it back
+            for (int again = 0; again < 2 && type != BUILDING_PLAZA; again++) {
+                cost = build(type, x1, y1, x2, y2);
+                CHECK(cost == tiles * model_get_building(type)->cost, "side %d: %s built again at once after %s (%d Dn)",
+                    side, name, again ? "undo" : "digging", cost);
+                game_undo_perform();
+            }
+            run_ticks(60);
+            CHECK(changed_tiles(before) == 0 || type == BUILDING_PLAZA, "side %d: %s: all as before (%d)", side, name,
+                changed_tiles(before));
         }
     }
     // an aqueduct over a road
@@ -542,8 +599,18 @@ static void test_reservoirs(int side)
 static void test_refusals(void)
 {
     static int before[CELLS];
-    int x, y;
+    int x = 0, y = 0;
     find_clear(12, &x, &y);
+    // the game is about to take away a plot that is too far from a road
+    keep_terrain(before);
+    build(BUILDING_HOUSE_VACANT_LOT, x + 1, y + 1, x + 1, y + 1);
+    building *plot = building_get(map_building_at(map_grid_offset(x + 1, y + 1)));
+    plot->state = BUILDING_STATE_UNDO;
+    CHECK(built_at(BUILDING_WELL, x + 5, y + 5), "building goes on while a plot is being removed");
+    CHECK(!map_building_at(map_grid_offset(x + 1, y + 1)) && !check_tiles(), "and the plot is gone");
+    CHECK(game_can_undo(), "the well can be taken back");
+    game_undo_perform();
+    CHECK(!changed_tiles(before), "without the plot coming back");
     // an enemy near
     keep_terrain(before);
     int treasury = city_finance_treasury();

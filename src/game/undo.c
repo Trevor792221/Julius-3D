@@ -103,12 +103,11 @@ int game_undo_start_build(building_type type)
     clear_buildings();
     for (int i = 1; i < MAX_BUILDINGS; i++) {
         building *b = building_get(i);
-        if (b->state == BUILDING_STATE_UNDO) {
-            data.available = 0;
-            return 0;
-        }
-        if (b->state == BUILDING_STATE_DELETED_BY_PLAYER) {
-            data.available = 0;
+        if (b->state == BUILDING_STATE_UNDO || b->state == BUILDING_STATE_DELETED_BY_PLAYER) {
+            // still to be removed, such as a plot too far from a road: now, or it would come back
+            // with undo. Do not refuse to build until it is gone, the player would not know why
+            building_update_state();
+            break;
         }
     }
 
@@ -272,7 +271,7 @@ void game_undo_perform(void)
     map_routing_update_land();
     map_routing_update_walls();
     data.num_buildings = 0;
-    building_update_state_if_paused();
+    building_update_state(); // at once, so the land can be built on again
 }
 
 void game_undo_reduce_time_available(void)

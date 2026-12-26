@@ -468,7 +468,9 @@ void building_construction_update(int x, int y, int grid_offset)
         int items_placed = place_garden(data.start.x, data.start.y, x, y);
         if (items_placed >= 0) current_cost *= items_placed;
     } else if (type == BUILDING_LOW_BRIDGE || type == BUILDING_SHIP_BRIDGE) {
-        int length = map_bridge_building_length();
+        // this also keeps the length and direction for map_bridge_add()
+        int length, direction;
+        map_bridge_calculate_length_direction(x, y, &length, &direction);
         if (length > 1) current_cost *= length;
     } else if (type == BUILDING_AQUEDUCT) {
         building_construction_place_aqueduct(data.start.x, data.start.y, x, y, &current_cost);

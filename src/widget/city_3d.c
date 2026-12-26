@@ -3,6 +3,7 @@
 #include "building/construction.h"
 #include "building/properties.h"
 #include "city/festival.h"
+#include "city/finance.h"
 #include "city/view.h"
 #include "core/config.h"
 #include "city/warning.h"
@@ -19,8 +20,12 @@
 #include "input/hotkey.h"
 #include "input/scroll.h"
 #include "input/touch.h"
+#include "map/bridge.h"
+#include "map/building.h"
 #include "map/grid.h"
+#include "map/property.h"
 #include "map/terrain.h"
+#include "map/tiles.h"
 #include "render3d/camera.h"
 #include "render3d/mesh.h"
 #include "render3d/models.h"
@@ -90,9 +95,16 @@ static struct {
     button_id pressed_button;
     int pressed_over;
     int constructing;
+    // where the drag began, and the map as it was then, to show what is about to change
+    int start_x, start_y;
+    int terrain_before[GRID_SIZE * GRID_SIZE];
+    unsigned char plaza_before[GRID_SIZE * GRID_SIZE];
     // hovered tile
     int hover_valid;
     int hover_x, hover_y;
+    // the pointer still rests where something was just built: nothing is marked there until it moves on
+    int built_there, built_x, built_y;
+    int pointer_x, pointer_y;
     // timing
     time_millis last_input_time;
     float frame_millis_average;
@@ -651,6 +663,12 @@ static void construction_start(int sx, int sy)
     }
     int x, y;
     construction_tile(tx, ty, &x, &y);
+    data.start_x = tx;
+    data.start_y = ty;
+    for (int i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+        data.terrain_before[i] = map_terrain_get(i);
+        data.plaza_before[i] = map_property_is_plaza_or_earthquake(i) != 0;
+    }
     building_construction_start(x, y, map_grid_offset(x, y));
     data.constructing = 1;
 }
@@ -673,6 +691,9 @@ static void construction_end(void)
             sound_effect_play(SOUND_EFFECT_BUILD);
         }
         building_construction_place();
+        data.built_there = data.hover_valid && building_construction_type() != BUILDING_CLEAR_LAND;
+        data.built_x = data.pointer_x;
+        data.built_y = data.pointer_y;
         widget_minimap_invalidate();
         scene3d_city_changed();
     }
@@ -752,6 +773,8 @@ static void drag_camera(int dx, int dy, int right_button)
 static void handle_mouse(const mouse *m)
 {
     int over_view = in_view(m->x, m->y);
+    data.pointer_x = m->x;
+    data.pointer_y = m->y;
     data.hover_valid = over_view && tile_at_screen(m->x, m->y, &data.hover_x, &data.hover_y);
 
     // buttons
@@ -1108,17 +1131,68 @@ static void draw_tile_glass(mesh *m, int x, int y, color_t color, int on_top)
     mesh_tri(m, p0, p2, p1, color);
 }
 
-/**
- * Where the chosen building would go: green squares on the ground where it can stand, red ones
- * on top of whatever is in the way, and a see-through ghost of the building when it fits
- */
-static void draw_placement(int tx, int ty)
+// see-through buildings that are not there yet
+static struct {
+    int ready;
+    mesh model;
+    mesh lit;
+    int turns;
+} ghosts;
+
+/** @param variant The way it faces, or which part of a hippodrome */
+static void begin_ghosts(building_type type, int size, int variant)
 {
-    int x, y;
-    construction_tile(tx, ty, &x, &y);
-    int base_x, base_y, size;
-    int blocked[25];
-    int ok = city_building_ghost_check_tiles(x, y, &base_x, &base_y, &size, blocked);
+    if (!ghosts.ready) {
+        mesh_init(&ghosts.model);
+        mesh_init(&ghosts.lit);
+        ghosts.ready = 1;
+    }
+    mesh_clear(&ghosts.model);
+    mesh_clear(&ghosts.lit);
+    building b;
+    memset(&b, 0, sizeof(b));
+    b.type = type;
+    b.size = size;
+    b.state = BUILDING_STATE_IN_USE;
+    if (type == BUILDING_HIPPODROME) {
+        b.prev_part_building_id = variant > 0;
+        b.next_part_building_id = variant < 2;
+    } else if (type == BUILDING_GATEHOUSE || type == BUILDING_TRIUMPHAL_ARCH) {
+        b.subtype.orientation = variant;
+    } else if (type == BUILDING_DOCK) {
+        b.data.dock.orientation = variant;
+    } else if (type == BUILDING_SHIPYARD || type == BUILDING_WHARF) {
+        b.data.industry.orientation = variant;
+    }
+    int result = model_building(&ghosts.model, &b);
+    if (result == MODEL_NONE) {
+        mesh_clear(&ghosts.model);
+    }
+    ghosts.turns = result >= MODEL_FIXED_TURNS ? (result - MODEL_FIXED_TURNS) & 3 : 0;
+}
+
+static void add_ghost(int x, int y, int size)
+{
+    float base = -1e9f;
+    for (int dy = 0; dy < size; dy++) {
+        for (int dx = 0; dx < size; dx++) {
+            base = fmaxf(base, scene3d_ground_height(x + dx + 0.5f, y + dy + 0.5f));
+        }
+    }
+    // models are kept unlit: turn and light it like the city's buildings
+    mesh_emit(&ghosts.lit, &ghosts.model, (float) x, base, (float) y, ghosts.turns, size / 2.0f, size / 2.0f);
+}
+
+static void draw_ghosts(void)
+{
+    if (ghosts.lit.count) {
+        r3d_draw_glass(ghosts.lit.v, ghosts.lit.count, 0, 0, 0, 0, 0x9cffa0, 110);
+    }
+}
+
+/** A bridge from the shore the pointer is at to the other side: green if it can be built, or red */
+static void draw_bridge_placement(int x, int y, building_type type)
+{
     static mesh glass;
     static int glass_ready;
     if (!glass_ready) {
@@ -1126,55 +1200,218 @@ static void draw_placement(int tx, int ty)
         glass_ready = 1;
     }
     mesh_clear(&glass);
-    for (int dy = 0; dy < size; dy++) {
-        for (int dx = 0; dx < size; dx++) {
-            int b = blocked[dy * size + dx];
-            draw_tile_glass(&glass, base_x + dx, base_y + dy, b ? PLACE_BLOCKED_COLOR : PLACE_OK_COLOR, b);
+    int length, direction;
+    int ok = map_bridge_calculate_length_direction(x, y, &length, &direction) != 0 &&
+        length >= (type == BUILDING_SHIP_BRIDGE ? 5 : 2) && city_finance_can_construct();
+    color_t color = ok ? PLACE_OK_COLOR : PLACE_BLOCKED_COLOR;
+    int dx = direction == DIR_2_RIGHT ? 1 : (direction == DIR_6_LEFT ? -1 : 0);
+    int dy = direction == DIR_4_BOTTOM ? 1 : (direction == DIR_0_TOP && length ? -1 : 0);
+    int tiles = length > 1 ? length : 1;
+    float height = type == BUILDING_SHIP_BRIDGE ? 1.0f : 0.35f;
+    for (int i = 0; i < tiles; i++) {
+        int tx = x + dx * i, ty = y + dy * i;
+        if (!map_grid_is_inside(tx, ty, 1)) {
+            break;
+        }
+        draw_tile_glass(&glass, tx, ty, color, 0);
+        if (ok && i > 0 && i < tiles - 1) {
+            // the deck
+            float ground = scene3d_ground_height(tx + 0.5f, ty + 0.5f) + height;
+            float side_x = dx ? 0 : 0.2f, side_z = dy ? 0 : 0.2f;
+            mesh_box(&glass, tx + side_x, ground, ty + side_z, tx + 1 - side_x, ground + 0.08f, ty + 1 - side_z, color, color);
         }
     }
     r3d_draw_glass(glass.v, glass.count, 0, 0, 0, 1, 0xffffff, 120);
-    draw_tile_outline(base_x, base_y, size, ok ? PLACE_OK_COLOR : PLACE_BLOCKED_COLOR);
-    if (!ok) {
+    draw_tile_outline(x, y, 1, color);
+}
+
+/**
+ * Where the chosen building would go: green squares on the ground where it can stand, red ones
+ * on top of whatever is in the way, and a see-through ghost of the building when it fits
+ */
+static void draw_placement(int tx, int ty)
+{
+    building_type type = building_construction_type();
+    int x, y;
+    construction_tile(tx, ty, &x, &y);
+    if (type == BUILDING_LOW_BRIDGE || type == BUILDING_SHIP_BRIDGE) {
+        draw_bridge_placement(x, y, type);
         return;
     }
-    building b;
-    memset(&b, 0, sizeof(b));
-    b.type = building_construction_type();
-    b.size = size;
-    b.x = base_x;
-    b.y = base_y;
-    b.state = BUILDING_STATE_IN_USE;
+    int blocked[25];
+    // the building itself, and what comes with it: the rest of a hippodrome, the parade ground of a fort
+    struct { building_type type; int x, y, size; } parts[3];
+    int num_parts = 1;
+    int ok = city_building_ghost_check_tiles(x, y, &parts[0].x, &parts[0].y, &parts[0].size, blocked);
+    parts[0].type = type;
+    if (type == BUILDING_HIPPODROME) {
+        for (; num_parts < 3; num_parts++) {
+            parts[num_parts] = parts[0];
+            parts[num_parts].x += 5 * num_parts;
+        }
+    } else if (building_is_fort(type)) {
+        parts[1] = parts[0];
+        parts[1].type = BUILDING_FORT_GROUND;
+        parts[1].x += 3;
+        parts[1].y -= 1;
+        parts[1].size = 4;
+        num_parts = 2;
+    }
+    static mesh glass;
+    static int glass_ready;
+    if (!glass_ready) {
+        mesh_init(&glass);
+        glass_ready = 1;
+    }
     mesh_clear(&glass);
-    int result = model_building(&glass, &b);
-    if (result == MODEL_NONE || !glass.count) {
-        return;
+    int all_blocked = 1;
+    for (int i = 0; i < parts[0].size * parts[0].size; i++) {
+        all_blocked &= blocked[i] != 0;
     }
-    int turns = result >= MODEL_FIXED_TURNS ? (result - MODEL_FIXED_TURNS) & 3 : 0;
-    // models are kept unlit: turn and light it like the city's buildings
-    static mesh lit;
-    static int lit_ready;
-    if (!lit_ready) {
-        mesh_init(&lit);
-        lit_ready = 1;
-    }
-    mesh_clear(&lit);
-    mesh_emit(&lit, &glass, 0, 0, 0, turns, size / 2.0f, size / 2.0f);
-    float base = -1e9f;
-    for (int dy = 0; dy < size; dy++) {
-        for (int dx = 0; dx < size; dx++) {
-            base = fmaxf(base, scene3d_ground_height(base_x + dx + 0.5f, base_y + dy + 0.5f));
+    for (int i = 0; i < num_parts; i++) {
+        int size = parts[i].size;
+        for (int dy = 0; dy < size; dy++) {
+            for (int dx = 0; dx < size; dx++) {
+                int px = parts[i].x + dx, py = parts[i].y + dy;
+                int b = i ? all_blocked || !map_grid_is_inside(px, py, 1) || !map_tiles_are_clear(px, py, 1, TERRAIN_ALL) :
+                    blocked[dy * size + dx];
+                ok &= !b;
+                draw_tile_glass(&glass, px, py, b ? PLACE_BLOCKED_COLOR : PLACE_OK_COLOR, b);
+            }
         }
     }
-    r3d_draw_glass(lit.v, lit.count, (float) base_x, base, (float) base_y, 0, 0x9cffa0, 110);
+    r3d_draw_glass(glass.v, glass.count, 0, 0, 0, 1, 0xffffff, 120);
+    for (int i = 0; i < num_parts; i++) {
+        draw_tile_outline(parts[i].x, parts[i].y, parts[i].size, ok ? PLACE_OK_COLOR : PLACE_BLOCKED_COLOR);
+    }
+    for (int i = 0; ok && i < num_parts; i++) {
+        begin_ghosts(parts[i].type, parts[i].size,
+            type == BUILDING_HIPPODROME ? i : city_building_ghost_orientation(x, y));
+        add_ghost(parts[i].x, parts[i].y, parts[i].size);
+        draw_ghosts();
+    }
+}
+
+/** Whether a tile is about to be cleared */
+static int is_being_cleared(int grid_offset)
+{
+    if (map_property_is_deleted(grid_offset)) {
+        return 1;
+    }
+    int building_id = map_building_at(grid_offset);
+    if (building_id) {
+        const building *b = building_main(building_get(building_id));
+        return b->state == BUILDING_STATE_DELETED_BY_PLAYER || map_property_is_deleted(b->grid_offset);
+    }
+    return (data.terrain_before[grid_offset] & ~map_terrain_get(grid_offset) & TERRAIN_NOT_CLEAR) != 0;
+}
+
+/** The squares of an end of an aqueduct, where a reservoir comes unless there is one */
+static void add_reservoir_end(mesh *glass, int x, int y)
+{
+    if (map_grid_is_inside(x - 1, y - 1, 3) && map_building_is_reservoir(x - 1, y - 1)) {
+        return;
+    }
+    int ok = 1;
+    for (int ty = y - 1; ty <= y + 1; ty++) {
+        for (int tx = x - 1; tx <= x + 1; tx++) {
+            int blocked = !map_grid_is_inside(tx, ty, 1) || !map_tiles_are_clear(tx, ty, 1, TERRAIN_ALL);
+            draw_tile_glass(glass, tx, ty, blocked ? PLACE_BLOCKED_COLOR : PLACE_OK_COLOR, blocked);
+            ok &= !blocked;
+        }
+    }
+    if (ok) {
+        add_ghost(x - 1, y - 1, 3);
+    }
+}
+
+/**
+ * What is drawn by dragging, while the button or finger is still down: green squares for what comes
+ * (with see-through houses and reservoirs), red ones for what is in the way or goes
+ */
+static void draw_dragged(building_type type)
+{
+    static mesh glass;
+    static int glass_ready;
+    if (!glass_ready) {
+        mesh_init(&glass);
+        glass_ready = 1;
+    }
+    mesh_clear(&glass);
+    begin_ghosts(type == BUILDING_DRAGGABLE_RESERVOIR ? BUILDING_RESERVOIR : type, type == BUILDING_DRAGGABLE_RESERVOIR ? 3 : 1, 0);
+    int dragging = data.constructing && building_construction_in_progress();
+    int start_x = dragging ? data.start_x : data.hover_x, start_y = dragging ? data.start_y : data.hover_y;
+    int is_area = type == BUILDING_HOUSE_VACANT_LOT || type == BUILDING_GARDENS;
+    if (is_area) {
+        // every square of the area: with or without something in the way
+        int x_min, y_min, x_max, y_max;
+        map_grid_start_end_to_area(start_x, start_y, data.hover_x, data.hover_y, &x_min, &y_min, &x_max, &y_max);
+        int money = city_finance_can_construct();
+        for (int y = y_min; y <= y_max; y++) {
+            for (int x = x_min; x <= x_max; x++) {
+                int offset = map_grid_offset(x, y);
+                int terrain = dragging ? data.terrain_before[offset] : map_terrain_get(offset);
+                int blocked = (terrain & TERRAIN_NOT_CLEAR) || !money;
+                if (blocked && !dragging) {
+                    continue; // only the pointer passing by, often right after building there
+                }
+                draw_tile_glass(&glass, x, y, blocked ? PLACE_BLOCKED_COLOR : PLACE_OK_COLOR, blocked);
+                if (!blocked && type == BUILDING_HOUSE_VACANT_LOT) {
+                    add_ghost(x, y, 1);
+                }
+            }
+        }
+    } else if (dragging) {
+        const int added = TERRAIN_ROAD | TERRAIN_WALL | TERRAIN_AQUEDUCT;
+        for (int y = 0; y < map_grid_height(); y++) {
+            for (int x = 0; x < map_grid_width(); x++) {
+                int offset = map_grid_offset(x, y);
+                if (type == BUILDING_CLEAR_LAND) {
+                    if (is_being_cleared(offset)) {
+                        draw_tile_glass(&glass, x, y, PLACE_BLOCKED_COLOR, 1);
+                    }
+                } else if ((map_terrain_get(offset) & ~data.terrain_before[offset] & added) ||
+                    (type == BUILDING_PLAZA && map_property_is_plaza_or_earthquake(offset) && !data.plaza_before[offset])) {
+                    draw_tile_glass(&glass, x, y, PLACE_OK_COLOR, 0);
+                }
+            }
+        }
+    }
+    if (!dragging && !is_area && type != BUILDING_CLEAR_LAND && type != BUILDING_DRAGGABLE_RESERVOIR) {
+        // a road cannot begin on a tree, a plaza only on a road
+        int terrain = map_terrain_get(map_grid_offset(start_x, start_y));
+        int blocked = type == BUILDING_PLAZA ? !(terrain & TERRAIN_ROAD) :
+            (terrain & TERRAIN_NOT_CLEAR & ~(TERRAIN_ROAD | TERRAIN_WALL | TERRAIN_AQUEDUCT)) != 0;
+        if (!blocked || data.constructing) {
+            draw_tile_glass(&glass, start_x, start_y, blocked ? PLACE_BLOCKED_COLOR : PLACE_OK_COLOR, blocked);
+        }
+    }
+    if (type == BUILDING_DRAGGABLE_RESERVOIR) {
+        add_reservoir_end(&glass, data.hover_x, data.hover_y);
+        if (start_x != data.hover_x || start_y != data.hover_y) {
+            add_reservoir_end(&glass, start_x, start_y);
+        }
+    }
+    if (glass.count) {
+        r3d_draw_glass(glass.v, glass.count, 0, 0, 0, 1, 0xffffff, 120);
+    }
+    draw_ghosts();
 }
 
 static void draw_highlights(void)
 {
     building_type type = building_construction_type();
+    if (data.built_there) {
+        if (!data.constructing && abs(data.pointer_x - data.built_x) + abs(data.pointer_y - data.built_y) < 8) {
+            return;
+        }
+        data.built_there = 0;
+    }
     if (type && data.hover_valid && !building_construction_is_updatable()) {
         draw_placement(data.hover_x, data.hover_y);
     } else if (type && data.hover_valid) {
-        draw_tile_outline(data.hover_x, data.hover_y, 1, PLACE_OK_COLOR);
+        draw_dragged(type);
+        draw_tile_outline(data.hover_x, data.hover_y, 1, type == BUILDING_CLEAR_LAND ? PLACE_BLOCKED_COLOR : PLACE_OK_COLOR);
     } else if (data.hover_valid && !data.dragging && data.camera.mode == CAMERA3D_ORBIT) {
         draw_tile_outline(data.hover_x, data.hover_y, 1, COLOR_FONT_YELLOW);
     }
